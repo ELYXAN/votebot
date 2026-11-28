@@ -35,6 +35,21 @@ function copyText(id) {
   }).catch(() => {});
 }
 
+// --- Belohnungen: Anzeige je Typ (Dashboard und Einrichtung) ---
+const REWARD_KIND_LABEL = { vote: "vote", random: "random", ai: "ai" };
+function rewardTag(r) {
+  return `<span class="tag ${r.kind === "vote" ? "" : esc(r.kind)}">${esc(REWARD_KIND_LABEL[r.kind] || r.kind)}</span>`;
+}
+function rewardDesc(r) {
+  if (r.kind === "random") return "Zufällige Punkte";
+  if (r.kind === "ai") return "AI-Antwort";
+  return "Gewicht: " + (r.weight || 1);
+}
+
+// Beschreibung der Belohnung auf Twitch (Zuschauer sehen sie beim Einlösen).
+// Ohne Zahlen, weil der Bereich jederzeit in den Einstellungen änderbar ist.
+const RANDOM_REWARD_PROMPT = "Spielname eingeben. Dein Vote zählt eine zufällige Anzahl Punkte!";
+
 function esc(s) {
   return (s == null ? "" : String(s)).replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"

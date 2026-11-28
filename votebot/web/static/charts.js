@@ -59,7 +59,7 @@ function renderBars(el, items, opts = {}) {
     const from = rainbowAt(i / data.length, VIVID_STOPS), to = rainbowAt((i + 1) / data.length, VIVID_STOPS);
     const fillStyle = `width:${pct}%;background:linear-gradient(90deg,${from},${to})`;
     row.innerHTML = `
-      <span class="hbar-label" title="${escC(d.name)}"><span class="hbar-rank">${rank}</span>${escC(d.name)}</span>
+      <span class="hbar-label" title="${escC(d.name)}"><span class="hbar-rank${rank <= 3 ? " r" + rank : ""}">${rank}</span>${escC(d.name)}</span>
       <span class="hbar-val">${d.votes}</span>
       <div class="hbar-track"><div class="hbar-fill" style="${fillStyle}"></div></div>`;
     row.addEventListener("mousemove", (ev) => showTip(ev, `<b>#${rank} ${escC(d.name)}</b><br>${d.votes} ${opts.unit || "Votes"}`));
@@ -96,7 +96,7 @@ function renderVoters(el, voters) {
     const games = Object.entries(r.games).sort((a, b) => b[1] - a[1])
       .map(([g, w]) => `<span class="gchip">${escC(g)} <b>${w}</b></span>`).join(" ");
     return `<tr>
-      <td class="muted">${i + 1}</td>
+      <td><span class="hbar-rank${i < 3 ? " r" + (i + 1) : ""}">${i + 1}</span></td>
       <td class="vuser">${escC(r.user)}</td>
       <td style="text-align:right">${r.count}</td>
       <td style="text-align:right">${r.weight}</td>

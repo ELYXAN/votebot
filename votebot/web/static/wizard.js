@@ -18,6 +18,7 @@ const PRESETS = [
   { id: "normal", title: "Normaler Vote", kind: "vote", cost: 100, weight: 1, checked: true },
   { id: "super", title: "Super Vote", kind: "vote", cost: 500, weight: 10, checked: true },
   { id: "ultra", title: "Ultra Vote", kind: "vote", cost: 1000, weight: 25, checked: false },
+  { id: "random", title: "Random Vote", kind: "random", cost: 300, checked: false },
   { id: "ai", title: "AI Chat", kind: "ai", cost: 1000, weight: 0, checked: false },
 ];
 
@@ -204,8 +205,8 @@ function renderPresets() {
       <div class="row" style="gap:.6rem">
         <input type="checkbox" id="pre-${p.id}" ${p.checked && !already ? "checked" : ""} ${already ? "disabled" : ""}>
         <div class="meta">
-          <span class="t">${esc(p.title)} <span class="tag ${p.kind === "ai" ? "ai" : ""}">${p.kind}</span></span>
-          <span class="s">${already ? "bereits angelegt" : "Kosten/Gewicht anpassbar"}</span>
+          <span class="t">${esc(p.title)} ${rewardTag(p)}</span>
+          <span class="s">${already ? "bereits angelegt" : (p.kind === "random" ? "zufällige Punkte, Bereich unter Einstellungen im Dashboard" : "Kosten/Gewicht anpassbar")}</span>
         </div>
       </div>
       <div class="row" style="gap:.4rem">
@@ -226,6 +227,7 @@ async function createPresetRewards() {
     if (!cb || !cb.checked || cb.disabled) continue;
     const body = { title: $(`pre-${p.id}-title`).value.trim(), kind: p.kind, cost: Number($(`pre-${p.id}-cost`).value) || p.cost };
     if (p.kind === "vote") body.weight = Number($(`pre-${p.id}-weight`).value) || 1;
+    if (p.kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
     try { await api("/api/rewards/create", "POST", body); created++; }
     catch (e) { errors.push(`${body.title}: ${e.message}`); }
   }
@@ -245,8 +247,8 @@ function renderRewardList() {
     div.className = "reward-item";
     div.innerHTML = `
       <div class="meta">
-        <span class="t">${esc(r.title)} <span class="tag ${r.kind === "ai" ? "ai" : ""}">${r.kind}</span></span>
-        <span class="s">${r.kind === "vote" ? "Gewicht: " + (r.weight || 1) : "AI-Antwort"}</span>
+        <span class="t">${esc(r.title)} ${rewardTag(r)}</span>
+        <span class="s">${esc(rewardDesc(r))}</span>
       </div>
       <button class="small danger" onclick="removeReward('${esc(r.reward_id)}')">Entfernen</button>`;
     wrap.appendChild(div);

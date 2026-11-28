@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import config as cfg_mod
 from .. import logging_setup, twitch
 from ..bot import VoteBot
+from ..sheets import is_valid_game_name
 from ..logging_setup import get_logger
 
 log = get_logger("votebot.web")
@@ -93,6 +94,7 @@ async def setup_page():
 async def api_state():
     pub = cfg_mod.public_state(state.cfg)
     pub["bot"] = state.bot.status()
+    pub["auth_problems"] = twitch.problems_for_ui()
     return pub
 
 
@@ -109,6 +111,7 @@ async def set_twitch_app(payload: dict):
     state.cfg["twitch"]["client_id"] = client_id
     if client_secret:
         state.cfg["twitch"]["client_secret"] = client_secret
+        twitch.clear_problem("client_secret")  # neues Secret sofort wieder versuchen
     cfg_mod.save_config(state.cfg)
     log.info("Twitch-App gespeichert (Client-ID: %s…).", client_id[:6])
     return {"ok": True, "redirect_uri": state.cfg["redirect_uri"]}
@@ -212,14 +215,50 @@ async def rewards_existing():
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
 
 
+# Random Vote: Standardbereich und Obergrenze der zufälligen Punkte.
+RANDOM_DEFAULT_MIN, RANDOM_DEFAULT_MAX = 1, 20
+RANDOM_LIMIT = 1000
+
+
+def _reward_entry(reward_id: str, title: str, payload: dict) -> dict:
+    """Baut den gespeicherten Reward-Eintrag aus den Formulardaten.
+    Wirft ``ValueError`` mit einer Meldung fürs Dashboard bei ungültigen Werten.
+    Der Punktebereich des Random Vote ist keine Eigenschaft der Belohnung,
+    sondern die Einstellung ``random_vote`` (siehe ``/api/settings``)."""
+    kind = payload.get("kind", "vote")
+    if kind not in ("vote", "random", "ai"):
+        raise ValueError(f"Unbekannter Typ '{kind}'.")
+    entry = {"reward_id": reward_id, "title": title, "kind": kind}
+    if kind == "vote":
+        try:
+            entry["weight"] = max(1, int(payload.get("weight", 1)))
+        except (TypeError, ValueError) as e:
+            raise ValueError("Gewicht muss eine ganze Zahl sein.") from e
+    return entry
+
+
+def _random_range(lo, hi) -> dict:
+    """Prüft den Punktebereich des Random Vote. Wirft ``ValueError``."""
+    try:
+        lo, hi = int(lo), int(hi)
+    except (TypeError, ValueError) as e:
+        raise ValueError("Random Vote: Punkte müssen ganze Zahlen sein.") from e
+    if not 1 <= lo <= hi <= RANDOM_LIMIT:
+        raise ValueError(f"Random Vote: Minimum ab 1, Maximum höchstens {RANDOM_LIMIT}, "
+                         "Minimum nicht größer als Maximum.")
+    return {"min": lo, "max": hi}
+
+
 @app.post("/api/rewards/create")
 async def rewards_create(payload: dict):
     title = (payload.get("title") or "").strip()
-    kind = payload.get("kind", "vote")
     cost = int(payload.get("cost", 100))
-    weight = int(payload.get("weight", 1))
     if not title:
         return JSONResponse({"error": "Titel erforderlich."}, status_code=400)
+    try:
+        _reward_entry("", title, payload)  # Eingaben prüfen, bevor Twitch angefragt wird
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     try:
         async with aiohttp.ClientSession() as session:
             # Vote braucht den Spielnamen, AI braucht die Frage -> immer Eingabe nötig.
@@ -230,9 +269,7 @@ async def rewards_create(payload: dict):
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": str(e)}, status_code=400)
 
-    entry = {"reward_id": reward["id"], "title": reward["title"], "kind": kind}
-    if kind == "vote":
-        entry["weight"] = weight
+    entry = _reward_entry(reward["id"], reward["title"], payload)
     _upsert_reward(entry)
     return {"ok": True, "reward": entry}
 
@@ -243,9 +280,10 @@ async def rewards_link(payload: dict):
     rid = payload.get("reward_id")
     if not rid:
         return JSONResponse({"error": "reward_id erforderlich."}, status_code=400)
-    entry = {"reward_id": rid, "title": payload.get("title", ""), "kind": payload.get("kind", "vote")}
-    if entry["kind"] == "vote":
-        entry["weight"] = int(payload.get("weight", 1))
+    try:
+        entry = _reward_entry(rid, payload.get("title", ""), payload)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     _upsert_reward(entry)
     return {"ok": True, "reward": entry}
 
@@ -319,7 +357,7 @@ async def sheets_standings(fresh: bool = False):
         if not state.bot.sheets.ready:
             await state.bot.sheets.connect(state.cfg)
         standings = await state.bot.sheets.get_standings(fresh=fresh)
-        return {"ok": True, "standings": standings}
+        return {"ok": True, "standings": standings, "issues": state.bot.sheets.issues}
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
 
@@ -339,6 +377,9 @@ async def sheets_add_game(payload: dict):
     name, system, notes = clean("name"), clean("system"), clean("notes")
     if not name:
         return JSONResponse({"error": "Spielname erforderlich."}, status_code=400)
+    if not is_valid_game_name(name):
+        return JSONResponse({"error": "Der Spielname muss mindestens einen Buchstaben enthalten."},
+                            status_code=400)
     for label, value, limit in (("Spielname", name, MAX_GAME_NAME),
                                 ("Plattform", system, MAX_GAME_SYSTEM),
                                 ("Besonderheiten", notes, MAX_GAME_NOTES)):
@@ -356,6 +397,18 @@ async def sheets_add_game(payload: dict):
     return {"ok": True, "added": result["added"]}
 
 
+@app.post("/api/sheets/cleanup")
+async def sheets_cleanup():
+    """Entfernt Zeilen ohne gültigen Spielnamen und ohne Votes aus dem Sheet."""
+    try:
+        if not state.bot.sheets.ready:
+            await state.bot.sheets.connect(state.cfg)
+        result = await state.bot.sheets.cleanup()
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, "removed": result["removed"], "issues": state.bot.sheets.issues}
+
+
 # --- OpenAI / Matching / sonstige Einstellungen --------------------------
 @app.post("/api/openai")
 async def set_openai(payload: dict):
@@ -371,6 +424,14 @@ async def set_openai(payload: dict):
 
 @app.post("/api/settings")
 async def set_settings(payload: dict):
+    if "random_min" in payload or "random_max" in payload:
+        current = state.cfg.get("random_vote", {})
+        try:
+            rng = _random_range(payload.get("random_min", current.get("min", RANDOM_DEFAULT_MIN)),
+                                payload.get("random_max", current.get("max", RANDOM_DEFAULT_MAX)))
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        state.cfg["random_vote"] = rng
     if "min_match_score" in payload:
         state.cfg["matching"]["min_match_score"] = int(payload["min_match_score"])
     if "manual_vote_user" in payload:
@@ -457,6 +518,7 @@ async def ws_endpoint(ws: WebSocket):
 def _full_status() -> dict:
     pub = cfg_mod.public_state(state.cfg)
     pub["bot"] = state.bot.status()
+    pub["auth_problems"] = twitch.problems_for_ui()
     return pub
 
 

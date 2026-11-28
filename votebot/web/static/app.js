@@ -106,7 +106,9 @@ function applyStatus(s) {
     pill.innerHTML = `<span class="dot ${running ? "ok" : "off"}"></span> ${mode}`;
   }
   setText("btn-toggle", running ? "⏸ Stoppen" : "▶ Starten");
-  setText("channel-label", s.broadcaster.login ? "Kanal: " + s.broadcaster.login : "");
+  setText("channel-label", s.broadcaster.login || "");
+  $("channel-label").title = s.broadcaster.login ? "Twitch-Kanal" : "";
+  $("channel-label").classList.toggle("hidden", !s.broadcaster.login);
 
   const st = bot.stats || {};
   _kpi.status = s;
@@ -139,6 +141,13 @@ function applyStatus(s) {
   if (changed("rewards", rewards)) renderRewards(rewards);
 
   // Warnung, wenn der Chat-Account keine Schreib-Berechtigung hat.
+  // Anmeldeprobleme, die nur der Nutzer lösen kann (z. B. abgelehntes Client Secret).
+  const problems = s.auth_problems || [];
+  if (changed("auth", problems.map(p => p.key + p.message))) {
+    $("auth-warn").classList.toggle("hidden", !problems.length);
+    $("auth-warn-list").innerHTML = problems.map(p =>
+      `<li>${esc(p.message)}<br><span class="banner-action">${esc(p.action)}</span></li>`).join("");
+  }
   const needsReauth = s.status && s.status.chat && !s.status.chat_scope;
   $("scope-warn").classList.toggle("hidden", !needsReauth);
 
@@ -147,6 +156,11 @@ function applyStatus(s) {
     $("set-score").value = (s.matching && s.matching.min_match_score) || 80;
     $("set-manual-user").value = s.manual_vote_user || "Dashboard";
     $("set-autostart").checked = !!s.autostart_bot;
+    const rv = s.random_vote || {};
+    for (const [id, val] of [["set-random-min", rv.min || 1], ["set-random-max", rv.max || 20]]) {
+      $(id).value = val;
+      $(id).dispatchEvent(new Event("change"));  // Plus/Minus-Knöpfe nachziehen
+    }
     $("set-model").value = (s.openai && s.openai.model) || "gpt-4o";
     $("key-set-label").textContent = s.openai && s.openai.api_key_set ? "(gesetzt)" : "(nicht gesetzt)";
     window._settingsInit = true;
@@ -167,7 +181,8 @@ async function toggleBot() {
 // Server einen wenige Sekunden alten Stand liefern.
 async function loadStandings(fresh = false) {
   try {
-    const { standings } = await api("/api/sheets/standings" + (fresh ? "?fresh=1" : ""));
+    const { standings, issues } = await api("/api/sheets/standings" + (fresh ? "?fresh=1" : ""));
+    renderIssues(issues);
     _kpi.standings = standings || [];
     renderKpis();
     if (!changed("standings", standings)) return;  // unverändert -> nichts neu zeichnen
@@ -184,6 +199,32 @@ async function loadStandings(fresh = false) {
     $("chart-top").classList.remove("bars");
     $("chart-top").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
+}
+
+// --- Datenprüfung des Sheets ---
+// Zeigt Auffälligkeiten (Namen ohne Buchstaben, Dubletten, Votes als Text).
+// Bereinigen entfernt nur Zeilen ohne gültigen Namen UND ohne Votes.
+function renderIssues(issues) {
+  issues = issues || [];
+  $("sheet-issues").classList.toggle("hidden", !issues.length);
+  $("sheet-issues-list").innerHTML = issues.map(i => `<li>${esc(i.message)}</li>`).join("");
+  const fixable = issues.reduce((a, i) => a + (i.fixable || 0), 0);
+  const btn = $("btn-cleanup");
+  btn.classList.toggle("hidden", !fixable);
+  btn.textContent = `${fixable} leere Zeile${fixable === 1 ? "" : "n"} entfernen`;
+}
+
+async function cleanupSheet() {
+  const btn = $("btn-cleanup");
+  if (!confirm("Zeilen ohne gültigen Spielnamen und ohne Votes aus dem Google Sheet entfernen?\n" +
+               "Zeilen mit Votes bleiben stehen.")) return;
+  btn.disabled = true;
+  try {
+    const res = await api("/api/sheets/cleanup", "POST");
+    renderIssues(res.issues);
+    loadStandings();
+  } catch (e) { alert(e.message); }
+  btn.disabled = false;
 }
 
 async function resetStats() {
@@ -247,8 +288,8 @@ function renderRewards(rewards) {
     div.className = "reward-item";
     div.innerHTML = `
       <div class="meta">
-        <span class="t">${esc(r.title)} <span class="tag ${r.kind === "ai" ? "ai" : ""}">${r.kind}</span></span>
-        <span class="s">${r.kind === "vote" ? "Gewicht: " + (r.weight || 1) : "AI-Antwort"}</span>
+        <span class="t">${esc(r.title)} ${rewardTag(r)}</span>
+        <span class="s">${esc(rewardDesc(r))}</span>
       </div>
       <button class="small danger" onclick="removeReward('${esc(r.reward_id)}')">Entfernen</button>`;
     wrap.appendChild(div);
@@ -256,8 +297,15 @@ function renderRewards(rewards) {
 }
 
 function onNewKind() {
-  const isAi = $("nr-kind").value === "ai";
-  $("nr-weight-wrap").classList.toggle("hidden", isAi);
+  const kind = $("nr-kind").value;
+  $("nr-weight-wrap").classList.toggle("hidden", kind !== "vote");
+  $("nr-random-hint").classList.toggle("hidden", kind !== "random");
+  // Passenden Namen vorschlagen, solange keiner eingetragen ist.
+  const title = $("nr-title");
+  const suggested = { random: "Random Vote", ai: "AI Chat" };
+  if (!title.value.trim() || Object.values(suggested).includes(title.value.trim())) {
+    title.value = suggested[kind] || "";
+  }
 }
 
 async function createReward() {
@@ -268,6 +316,7 @@ async function createReward() {
     cost: Number($("nr-cost").value) || 500,
   };
   if (kind === "vote") body.weight = Number($("nr-weight").value) || 1;
+  if (kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
   if (!body.title) return showMsg("msg-reward", "Name fehlt.", "err");
   try {
     await api("/api/rewards/create", "POST", body);
@@ -284,11 +333,15 @@ async function removeReward(id) {
 
 // --- Einstellungen ---
 async function saveSettings() {
+  if (Number($("set-random-min").value) > Number($("set-random-max").value))
+    return showMsg("msg-settings", "Random Vote: „von“ darf nicht größer als „bis“ sein.", "err");
   try {
     await api("/api/settings", "POST", {
       min_match_score: Number($("set-score").value),
       manual_vote_user: $("set-manual-user").value.trim(),
       autostart_bot: $("set-autostart").checked,
+      random_min: Number($("set-random-min").value),
+      random_max: Number($("set-random-max").value),
     });
     showMsg("msg-settings", "Gespeichert.", "ok");
   } catch (e) { showMsg("msg-settings", e.message, "err"); }

@@ -31,7 +31,10 @@ Schritt durch alles Weitere.
 Für Windows (64 Bit) gibt es ein Setup, das Python und alle Abhängigkeiten mitbringt.
 Auf dem Zielrechner muss nichts weiter installiert sein.
 
-Bauen (unter Linux, benötigt `nsis`, `curl`, `unzip`):
+**Download:** [Neueste Version unter Releases](https://github.com/ELYXAN/votebot/releases/latest)
+→ `Tally-Setup-<Version>.exe` herunterladen und ausführen.
+
+Selbst bauen (unter Linux, benötigt `nsis`, `curl`, `unzip`):
 
 ```bash
 ./packaging/windows/build.sh      # erzeugt dist/Tally-Setup-<Version>.exe

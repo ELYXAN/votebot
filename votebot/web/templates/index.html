@@ -9,19 +9,29 @@
 </head>
 <body>
   <header class="topbar">
-    <span class="logo"><svg class="logo-mark" viewBox="0 0 48 48" fill="none" aria-hidden="true"><defs><linearGradient id="lgbg" x1="5" y1="5" x2="43" y2="43" gradientUnits="userSpaceOnUse"><stop stop-color="#34d6c6"/><stop offset=".3" stop-color="#4a9eff"/><stop offset=".55" stop-color="#8b7bff"/><stop offset=".78" stop-color="#e46fd1"/><stop offset="1" stop-color="#ff9a63"/></linearGradient><linearGradient id="lghi" x1="24" y1="3" x2="24" y2="26" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".4"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><rect x="3" y="3" width="42" height="42" rx="12" fill="url(#lgbg)"/><rect x="3" y="3" width="42" height="22" rx="12" fill="url(#lghi)"/><g stroke="#fff" stroke-width="3" stroke-linecap="round"><line x1="16" y1="16" x2="16" y2="32"/><line x1="21.3" y1="16" x2="21.3" y2="32"/><line x1="26.6" y1="16" x2="26.6" y2="32"/><line x1="31.9" y1="16" x2="31.9" y2="32"/><line x1="13" y1="33.5" x2="35" y2="14.5"/></g></svg></span>
-    <h1>Tally</h1>
+    <img class="logo" src="/static/favicon.svg" alt="" width="40" height="40">
+    <h1 class="wordmark">Tally</h1>
     <span class="pill stop" id="bot-pill"><span class="dot off"></span> gestoppt</span>
     <span class="spacer"></span>
-    <span class="muted" id="channel-label"></span>
+    <span class="pill channel hidden" id="channel-label"></span>
     <button id="btn-toggle" onclick="toggleBot()">▶ Starten</button>
-    <a href="/setup" class="pill">⚙ Einrichtung</a>
+    <a href="/setup" class="pill"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg> Einrichtung</a>
   </header>
 
   <div class="container wide">
     <div class="banner warn hidden" id="scope-warn">
       ⚠️ Dem Chat-Account fehlt die Schreib-Berechtigung. Vote-Benachrichtigungen können nicht gepostet werden.
       <a href="/setup">Jetzt in der Einrichtung neu anmelden →</a>
+    </div>
+
+    <div class="banner error hidden" id="auth-warn">
+      <div class="grow"><strong>Twitch-Anmeldung gestört:</strong><ul id="auth-warn-list"></ul></div>
+      <a href="/setup" class="pill">Zur Einrichtung →</a>
+    </div>
+
+    <div class="banner warn hidden" id="sheet-issues">
+      <div class="grow"><strong>Sheet-Prüfung:</strong><ul id="sheet-issues-list"></ul></div>
+      <button class="secondary hidden" id="btn-cleanup" onclick="cleanupSheet()">Bereinigen</button>
     </div>
 
     <!-- KPI-Kacheln: große Zahl, kein Icon -->
@@ -103,12 +113,14 @@
               <div style="flex:1 1 100%"><label>Typ</label>
                 <select id="nr-kind" onchange="onNewKind()">
                   <option value="vote">Vote (zählt ins Sheet)</option>
+                  <option value="random">Random Vote (zufällige Punkte)</option>
                   <option value="ai">AI-Chat</option>
                 </select>
               </div>
               <div style="flex:1 1 4.5rem"><label>Kosten</label><input type="number" id="nr-cost" value="500" min="0" step="50"></div>
               <div style="flex:1 1 4.5rem" id="nr-weight-wrap"><label>Gewicht</label><input type="number" id="nr-weight" value="5" min="1"></div>
             </div>
+            <p class="hint hidden" id="nr-random-hint" style="margin:.7rem 0 0">Bei jeder Einlösung wird neu gewürfelt, der Chat zeigt die gewürfelten Punkte an. Wie viele Punkte möglich sind, legst du unter Einstellungen → Random Vote fest.</p>
             <div class="row mt"><button onclick="createReward()">Auf Twitch anlegen</button></div>
             <div class="msg" id="msg-reward"></div>
           </div>
@@ -124,6 +136,11 @@
             <input type="number" id="set-score" min="0" max="100" value="80">
             <label>Name für manuelle Votes</label>
             <input type="text" id="set-manual-user" placeholder="Dashboard">
+            <label>Random Vote: zufällige Punkte pro Einlösung</label>
+            <div class="row">
+              <div style="flex:1 1 4.5rem"><label class="first">von</label><input type="number" id="set-random-min" value="1" min="1" max="1000"></div>
+              <div style="flex:1 1 4.5rem"><label class="first">bis</label><input type="number" id="set-random-max" value="20" min="1" max="1000"></div>
+            </div>
             <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer">
               <input type="checkbox" id="set-autostart" style="width:auto"> Bot beim Start automatisch starten
             </label>

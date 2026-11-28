@@ -23,6 +23,50 @@ _refresh_locks: dict[str, asyncio.Lock] = {}
 VALIDATE_URL = "https://id.twitch.tv/oauth2/validate"
 HELIX = "https://api.twitch.tv/helix"
 
+# Twitch verlangt, dass Apps ihre Tokens regelmäßig (mindestens stündlich)
+# prüfen. Dabei fällt auch ein vorzeitig widerrufenes Token auf.
+VALIDATE_INTERVAL = 3600.0
+_last_validated: dict[str, float] = {}
+
+# Lehnt Twitch das Client Secret ab, hilft kein Wiederholen im Sekundentakt:
+# Mit demselben Secret wird erst nach dieser Pause erneut gefragt. Ein neu
+# eingetragenes Secret wird sofort versucht.
+SECRET_RETRY_INTERVAL = 300.0
+_secret_rejected: dict[str, tuple[str, float]] = {}
+
+# Probleme, die nur der Nutzer lösen kann (fürs Dashboard), je Schlüssel
+# ``client_secret`` bzw. Account-Name: {"message", "action", "since"}.
+auth_problems: dict[str, dict] = {}
+
+
+def _set_problem(key: str, message: str, action: str) -> bool:
+    """Merkt ein Anmeldeproblem. True, wenn es neu ist (dann laut loggen)."""
+    new = key not in auth_problems
+    if new:
+        auth_problems[key] = {"message": message, "action": action, "since": time.time()}
+    return new
+
+
+def clear_problem(key: str) -> None:
+    auth_problems.pop(key, None)
+    if key == "client_secret":
+        _secret_rejected.clear()
+
+
+def problems_for_ui() -> list[dict]:
+    return [dict(v, key=k) for k, v in auth_problems.items()]
+
+
+def invalidate_access_token(cfg: dict, account: str) -> None:
+    """Twitch hat das Access-Token abgelehnt (401), obwohl es laut Ablaufzeit
+    noch gilt (z. B. widerrufen nach Passwortänderung). Als abgelaufen
+    markieren, damit der nächste Aufruf es per Refresh-Token erneuert."""
+    acc = cfg.get(account, {})
+    if acc.get("token_expiry"):
+        log.warning("Twitch hat das Token für %s abgelehnt - wird erneuert.", account)
+        acc["token_expiry"] = ""
+    _last_validated.pop(account, None)
+
 
 class TwitchError(Exception):
     pass
@@ -71,6 +115,9 @@ async def exchange_code(session: aiohttp.ClientSession, cfg: dict, account: str,
         cfg[account]["login"] = info["login"]
 
     cfg_mod.save_config(cfg)
+    _last_validated[account] = time.time()
+    clear_problem(account)
+    clear_problem("client_secret")  # Austausch klappte -> Secret ist gültig
     log.info("Account '%s' erfolgreich verknüpft (%s).", account, cfg[account].get("login", "?"))
     return body
 
@@ -95,6 +142,10 @@ async def refresh_token(session: aiohttp.ClientSession, cfg: dict, account: str)
     rt = cfg.get(account, {}).get("refresh_token")
     if not rt:
         return False
+    secret = cfg["twitch"]["client_secret"]
+    rejected = _secret_rejected.get(account)
+    if rejected and rejected[0] == secret and time.time() - rejected[1] < SECRET_RETRY_INTERVAL:
+        return False  # gleiches, bereits abgelehntes Secret: noch nicht erneut fragen
     data = {
         "grant_type": "refresh_token",
         "refresh_token": rt,
@@ -111,14 +162,42 @@ async def refresh_token(session: aiohttp.ClientSession, cfg: dict, account: str)
                     cfg[account]["refresh_token"] = body["refresh_token"]
                 cfg[account]["token_expiry"] = cfg_mod.token_expiry_iso(body.get("expires_in", 3600))
                 cfg_mod.save_config(cfg)
+                _last_validated[account] = time.time()
+                clear_problem(account)
+                clear_problem("client_secret")
                 log.info("Token für %s erneuert.", account)
                 return True
-            if resp.status in (400, 401) and "Invalid refresh token" in text:
+            lowered = text.lower()
+            if "invalid client" in lowered:
+                # "invalid client secret" (403) bzw. "invalid client" (400):
+                # Die App-Zugangsdaten stimmen nicht mehr, meist weil in der
+                # Twitch-Entwicklerkonsole ein neues Secret erzeugt wurde.
+                # Die Tokens bleiben erhalten, ein neues Secret genügt oft.
+                _secret_rejected[account] = (secret, time.time())
+                what = "Client Secret" if "secret" in lowered else "Client-ID"
+                if _set_problem(
+                    "client_secret",
+                    f"Twitch lehnt das {what} der Twitch-App ab. Wurde in der Twitch-"
+                    "Entwicklerkonsole ein neues Secret erzeugt? Dann gilt das alte nicht mehr.",
+                    "Einrichtung → Schritt 1 „Twitch-App“: unter dev.twitch.tv/console bei deiner "
+                    "App „Neues Secret“ erzeugen und hier eintragen.",
+                ):
+                    log.error("Twitch lehnt das %s ab (%s) - Token kann nicht erneuert werden. "
+                              "Bitte in der Einrichtung ein neues Secret eintragen. "
+                              "Nächster Versuch mit diesem Secret in %d Minuten.",
+                              what, resp.status, SECRET_RETRY_INTERVAL // 60)
+            elif resp.status in (400, 401) and "invalid refresh token" in lowered:
                 log.warning("Refresh-Token für %s ungültig - erneute Anmeldung nötig.", account)
                 cfg[account]["access_token"] = ""
                 cfg[account]["refresh_token"] = ""
                 cfg[account]["token_expiry"] = ""
                 cfg_mod.save_config(cfg)
+                label = "Streamer" if account == "broadcaster" else "Chat-Bot"
+                _set_problem(
+                    account,
+                    f"Die Twitch-Anmeldung ({label}) ist abgelaufen oder wurde widerrufen.",
+                    "Einrichtung → Schritt „" + label + "“: Account neu anmelden.",
+                )
             else:
                 log.error("Token-Refresh für %s fehlgeschlagen (%s): %s", account, resp.status, text)
             return False
@@ -132,15 +211,37 @@ async def ensure_valid_token(session: aiohttp.ClientSession, cfg: dict, account:
 
     Mehrere Tasks (Listener, Chat, Redemption) können gleichzeitig hier ankommen.
     Die Sperre sorgt dafür, dass ein abgelaufenes Token nur einmal erneuert wird."""
-    if check_token_validity(cfg, account):
+    if check_token_validity(cfg, account) and not _validation_due(account):
         return True
     lock = _refresh_locks.setdefault(account, asyncio.Lock())
     async with lock:
         if check_token_validity(cfg, account):  # ein anderer Task war schneller
-            return True
+            if not _validation_due(account):
+                return True
+            if await _validate(session, cfg, account):
+                return True
+            invalidate_access_token(cfg, account)
         if cfg.get(account, {}).get("refresh_token"):
             return await refresh_token(session, cfg, account)
     return False
+
+
+def _validation_due(account: str) -> bool:
+    return time.time() - _last_validated.get(account, 0.0) > VALIDATE_INTERVAL
+
+
+async def _validate(session: aiohttp.ClientSession, cfg: dict, account: str) -> bool:
+    """Fragt Twitch, ob das Access-Token noch gilt. Nur ein klares 401 zählt
+    als ungültig; bei Netzwerkfehlern wird das Token weiter genutzt."""
+    token = cfg.get(account, {}).get("access_token", "")
+    try:
+        async with session.get(VALIDATE_URL, headers={"Authorization": f"OAuth {token}"}) as resp:
+            if resp.status == 401:
+                return False
+    except Exception as e:  # noqa: BLE001
+        log.warning("Token-Prüfung für %s nicht möglich (%s) - versuche es später erneut.", account, e)
+    _last_validated[account] = time.time()
+    return True
 
 
 # --- User / Broadcaster --------------------------------------------------
@@ -165,7 +266,8 @@ def _chat_account(cfg: dict) -> str:
     return "broadcaster" if cfg.get("chat_bot", {}).get("use_broadcaster") else "chat_bot"
 
 
-async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: str) -> bool:
+async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: str,
+                            _retry: bool = True) -> bool:
     account = _chat_account(cfg)
     if not await ensure_valid_token(session, cfg, account):
         log.error("Chat-Token (%s) ungültig - Nachricht nicht gesendet.", account)
@@ -203,6 +305,9 @@ async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: 
             log.warning("Chat-Nachricht abgelehnt: %s", data.get("drop_reason"))
             return False
         text = await resp.text()
+        if resp.status == 401 and _retry and "scope" not in text.lower():
+            invalidate_access_token(cfg, account)
+            return await send_chat_message(session, cfg, message, _retry=False)
         if "user:write:chat" in text or "Missing scope" in text:
             log.error(
                 "Chat-Senden fehlgeschlagen: dem sendenden Account fehlt die Chat-Berechtigung. "
@@ -224,6 +329,8 @@ async def get_custom_rewards(session: aiohttp.ClientSession, cfg: dict, only_man
         "only_manageable_rewards": "true" if only_manageable else "false",
     }
     async with session.get(f"{HELIX}/channel_points/custom_rewards", headers=headers, params=params) as resp:
+        if resp.status == 401:
+            invalidate_access_token(cfg, "broadcaster")
         if resp.status != 200:
             raise TwitchError(f"Rewards laden fehlgeschlagen ({resp.status}): {await resp.text()}")
         return (await resp.json()).get("data", [])
@@ -307,6 +414,7 @@ async def get_redemptions(
         if resp.status == 200:
             return (await resp.json()).get("data", [])
         if resp.status == 401:
+            invalidate_access_token(cfg, "broadcaster")
             raise TwitchError("401")
         if resp.status == 403:
             log.error("Redemptions lesen verweigert (403) für Reward %s - falsche client_id?", reward_id)
@@ -338,11 +446,14 @@ async def eventsub_subscribe_redemptions(
     ) as resp:
         if resp.status in (200, 202, 409):  # 409 = Abo besteht bereits
             return
+        if resp.status == 401:
+            invalidate_access_token(cfg, "broadcaster")
         raise TwitchError(f"EventSub-Abo fehlgeschlagen ({resp.status}): {await resp.text()}")
 
 
 async def fulfill_redemption(
-    session: aiohttp.ClientSession, cfg: dict, reward_id: str, redemption_id: str
+    session: aiohttp.ClientSession, cfg: dict, reward_id: str, redemption_id: str,
+    _retry: bool = True,
 ) -> bool:
     headers = _broadcaster_headers(cfg, json=True)
     params = {
@@ -362,6 +473,10 @@ async def fulfill_redemption(
             return True
         if resp.status == 400 and "already" in text.lower():
             return True
+        if resp.status == 401 and _retry:
+            invalidate_access_token(cfg, "broadcaster")
+            if await ensure_valid_token(session, cfg, "broadcaster"):
+                return await fulfill_redemption(session, cfg, reward_id, redemption_id, _retry=False)
         log.error("Redemption %s fulfillen fehlgeschlagen (%s): %s", redemption_id, resp.status, text)
         return False
 

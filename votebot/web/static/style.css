@@ -21,8 +21,8 @@
   /* Glas-Oberflächen */
   /* Silber-Panel: heller Schimmer oben, gebürstetes Grau, metallischer Rand */
   --glass:
-    linear-gradient(180deg, rgba(255,255,255,0.13), rgba(255,255,255,0) 46%),
-    linear-gradient(158deg, rgba(226,232,243,0.30), rgba(176,186,204,0.17) 48%, rgba(132,142,162,0.13));
+    linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0) 38%),
+    linear-gradient(158deg, rgba(226,232,243,0.20), rgba(176,186,204,0.10) 46%, rgba(110,120,145,0.07));
   --silver-text: linear-gradient(180deg, #ffffff 8%, #dfe5ee 48%, #9aa5b8 100%);
   --glass-strong: linear-gradient(158deg, rgba(255,255,255,0.2), rgba(255,255,255,0.06));
   --glass-input: rgba(10,13,20,0.34);
@@ -81,9 +81,32 @@ header.topbar {
   header.topbar { padding: .7rem 1rem; gap: .6rem; }
   header.topbar #channel-label { display: none; }
 }
-header.topbar .logo { width: 2.5rem; height: 2.5rem; display: block; }
-header.topbar .logo-mark { width: 100%; height: 100%; display: block; filter: drop-shadow(0 3px 8px rgba(110,130,255,0.45)); }
+/* feine Regenbogen-Linie an der Unterkante der Kopfzeile */
+header.topbar::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(61,255,227,.55) 20%, rgba(74,158,255,.6) 45%, rgba(154,100,255,.6) 70%, rgba(255,92,154,.5) 88%, transparent);
+  pointer-events: none;
+}
+header.topbar .logo {
+  width: 2.5rem; height: 2.5rem; display: block; flex-shrink: 0;
+  filter: drop-shadow(0 4px 12px rgba(122,92,255,0.45));
+  transition: transform .25s;
+}
+header.topbar .logo:hover { transform: rotate(-6deg) scale(1.06); }
 header.topbar h1 { font-size: 1.12rem; margin: 0; font-weight: 600; letter-spacing: .3px; }
+/* Schriftzug: Silber wie die Kennzahlen, kräftig und eng gesetzt */
+.wordmark {
+  font-size: 1.38rem; font-weight: 780; letter-spacing: -.035em;
+  background: linear-gradient(180deg, #ffffff 15%, #d9e0eb 55%, #a3aec1);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+header.topbar h1.wordmark, header.topbar h1 .wordmark { font-size: 1.42rem; font-weight: 780; letter-spacing: -.035em; }
+.pill .ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.pill.channel { color: var(--text); font-weight: 600; }
+.pill.channel::before { /* Twitch-Lila */
+  content: ""; width: 8px; height: 8px; border-radius: 2px; background: #a970ff;
+  box-shadow: 0 0 8px rgba(169,112,255,.8);
+}
 header.topbar .spacer { flex: 1; }
 
 /* --- Container --- */
@@ -113,7 +136,13 @@ header.topbar .spacer { flex: 1; }
 .card.fill { height: 100%; }
 .card h2 {
   margin: 0 0 1rem; font-size: .76rem; font-weight: 700;
-  letter-spacing: 1.8px; text-transform: uppercase; color: var(--muted);
+  letter-spacing: 1.8px; text-transform: uppercase; color: var(--text-dim);
+  display: flex; align-items: center; gap: .6rem;
+}
+.card h2::before {
+  content: ""; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%;
+  background: linear-gradient(135deg, #3dffe3, #4a9eff 45%, #9a64ff);
+  box-shadow: 0 0 10px rgba(74,158,255,.75);
 }
 .card h3 { margin: 0 0 .85rem; font-size: .95rem; font-weight: 600; }
 .card label.first { margin-top: 0; }
@@ -302,10 +331,10 @@ ol + .code, p + .code { margin-top: .4rem; }
 .kpi { overflow: hidden; padding: 1.1rem 1.5rem 1.15rem; transition: transform .2s, border-color .2s;
   display: flex; flex-direction: column; gap: .45rem; container-type: inline-size; }
 .kpi .txt { min-width: 0; }
-.kpi:hover { transform: translateY(-3px); }
-.kpi::after { /* Lichtquelle oben rechts */
-  content: ""; position: absolute; right: -50px; top: -70px; width: 200px; height: 200px;
-  background: radial-gradient(closest-side, rgba(255,255,255,0.20), transparent); pointer-events: none;
+.kpi:hover { transform: translateY(-3px); border-color: rgba(var(--m-glow, 255,255,255), .55) rgba(255,255,255,.2) rgba(255,255,255,.16) rgba(var(--m-glow, 255,255,255), .3); }
+.kpi::after { /* Lichtquelle oben rechts, in der Metallfarbe getönt */
+  content: ""; position: absolute; right: -60px; top: -80px; width: 240px; height: 240px;
+  background: radial-gradient(closest-side, rgba(var(--m-glow, 255,255,255), 0.22), transparent); pointer-events: none;
 }
 .kpi .k { font-size: .78rem; font-weight: 700; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1.8px; }
 .kpi .v {
@@ -322,10 +351,36 @@ ol + .code, p + .code { margin-top: .4rem; }
 /* Jede Kachel hat ihren eigenen kräftigen Verlauf. Er läuft schräg von oben
    nach unten durch drei Farben, damit er auch auf einer einzelnen Ziffer
    vollständig zu sehen ist. */
-.kpi:nth-child(4n+1) .v { background-image: linear-gradient(160deg, #3dffe3 8%, #1f8fff 52%, #7a4dff 96%); }
-.kpi:nth-child(4n+2) .v { background-image: linear-gradient(160deg, #ffd23d 8%, #ff5fa8 50%, #a44dff 96%); }
-.kpi:nth-child(4n+3) .v { background-image: linear-gradient(160deg, #fff04d 8%, #ff9a1f 50%, #ff3d5e 96%); }
-.kpi:nth-child(4n+4) .v { background-image: linear-gradient(160deg, #e6ff3d 8%, #35e07a 50%, #0fb6d8 96%); }
+/* Trophäen-Metalle wie bei PlayStation: Platin, Gold, Silber, Bronze.
+   Jedes Metall hat einen hellen Glanzstreifen in der Mitte der Ziffern
+   (--m-*), dazu passend getöntes Licht und eine Kante oben (--m-glow). */
+.kpi:nth-child(4n+1) { /* Platin: kühles, leicht bläuliches Weißmetall */
+  --m-text: linear-gradient(172deg, #ffffff 4%, #dcebfa 30%, #93b6dc 47%, #f4faff 55%, #b7cfe8 74%, #7e9fc6 100%);
+  --m-glow: 150, 196, 245; --m-edge: #cfe4ff;
+}
+.kpi:nth-child(4n+2) { /* Gold */
+  --m-text: linear-gradient(172deg, #fff6c2 4%, #ffd75a 30%, #c98d16 47%, #ffe58a 55%, #e0a72a 74%, #9a6408 100%);
+  --m-glow: 255, 196, 60; --m-edge: #ffd76a;
+}
+.kpi:nth-child(4n+3) { /* Silber */
+  --m-text: linear-gradient(172deg, #ffffff 4%, #e3e8ef 30%, #8e98a9 47%, #f5f7fa 55%, #b5bdc9 74%, #6f7a8c 100%);
+  --m-glow: 205, 214, 228; --m-edge: #e6ebf2;
+}
+.kpi:nth-child(4n+4) { /* Bronze */
+  --m-text: linear-gradient(172deg, #ffe0c4 4%, #eea46a 30%, #9d5527 47%, #f6bb88 55%, #c27740 74%, #7a3c17 100%);
+  --m-glow: 230, 140, 80; --m-edge: #f0b07e;
+}
+.kpi .v {
+  background-image: var(--m-text, var(--silver-text));
+  /* weicher Schein in der Metallfarbe, wie eine angestrahlte Trophäe */
+  filter: drop-shadow(0 3px 14px rgba(var(--m-glow, 200,210,230), .28));
+}
+/* Glanzkante oben in der Metallfarbe */
+.kpi::before {
+  content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--m-edge, #fff), transparent);
+  opacity: .75; pointer-events: none;
+}
 .kpi .sub { font-size: .82rem; margin-top: .15rem; color: var(--muted); }
 @media (max-width: 520px) { .kpi { padding: .8rem 1rem; } .kpi .k { letter-spacing: 1px; } }
 
@@ -355,9 +410,17 @@ ol + .code, p + .code { margin-top: .4rem; }
     grid-template-areas:
       "top top top top top ses ses ses ses dis dis dis"
       "vot vot vot vot vot vot vot vot man man man man"
-      "rew rew rew rew rew rew set set set set set set"
-      "log log log log log log log log log log log log";
+      "log log log log log log log log man man man man"
+      "rew rew rew rew rew rew set set set set set set";
   }
+}
+
+/* Breites Raster: Voter-Liste und Log teilen sich links die Höhe neben
+   "Manueller Vote". Beide füllen ihre Karte und scrollen darin, statt die
+   Karte mit ihrem Inhalt wachsen zu lassen. */
+@media (min-width: 1240px) {
+  .card.flexcol .voters-scroll { max-height: none; flex: 1 1 0; min-height: 220px; }
+  .card.flexcol .log { height: auto; flex: 1 1 0; min-height: 260px; }
 }
 
 /* Karten, deren Inhalt die volle Höhe füllen soll */
@@ -376,7 +439,18 @@ ol + .code, p + .code { margin-top: .4rem; }
 /* Wenige Einträge verteilen sich über die Widget-Höhe (bis zu einer Obergrenze) */
 .chart.bars .hbar-row { flex: 1 1 auto; max-height: 4.4rem; padding: .31rem 0; align-content: center; }
 .hbar-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .8rem; row-gap: .28rem; align-items: baseline; }
-.hbar-rank { display: inline-block; min-width: 1.5rem; color: var(--faint); font-variant-numeric: tabular-nums; font-size: .8rem; }
+.hbar-rank {
+  display: inline-grid; place-items: center; width: 1.45rem; height: 1.45rem; margin-right: .55rem;
+  border-radius: 7px; vertical-align: middle; position: relative; top: -1px; font-size: .72rem; font-weight: 750;
+  color: var(--muted); background: rgba(255,255,255,0.06); border: 1px solid var(--edge-soft);
+  font-variant-numeric: tabular-nums;
+}
+/* Plätze 1-3: Gold, Silber, Bronze (Top-Spiele, Session, Voter) */
+.hbar-rank.r1, .hbar-rank.r2, .hbar-rank.r3 { color: #1a1408; border: 0; box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 2px 8px rgba(0,0,0,.35); }
+.hbar-rank.r1 { background: linear-gradient(160deg, #fff3b0, #ffcf3d 45%, #d99a12); }
+.hbar-rank.r2 { background: linear-gradient(160deg, #ffffff, #d4dbe6 45%, #9aa6b8); }
+.hbar-rank.r3 { background: linear-gradient(160deg, #ffd9b8, #e39a5f 45%, #a8612c); }
+.voters-scroll .hbar-rank { margin-right: 0; }
 .hbar-label { font-size: .88rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hbar-val { font-size: .88rem; font-weight: 650; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
 .hbar-track { grid-column: 1 / -1; background: rgba(0,0,0,0.30); border-radius: 999px; height: .72rem; overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.07); }
@@ -463,6 +537,19 @@ tr:last-child td { border-bottom: 0; }
 }
 .gchip b { color: var(--accent-soft); font-weight: 700; }
 .empty { color: var(--muted); font-size: .88rem; padding: 1.5rem 0; text-align: center; }
+/* Leerer Zustand in Diagramm-/Voter-Widgets: weiches Symbol über dem Text */
+.chart .empty, .voters-scroll .empty { gap: .9rem; align-content: center; }
+.chart .empty::before, .voters-scroll .empty::before {
+  content: ""; display: block; width: 3.4rem; height: 3.4rem; margin: 0 auto;
+  border-radius: 18px; border: 1px solid var(--edge-soft);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a7b4ff' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M7 6v12M11 6v12M15 6v12M5 15.5 19 8.5' opacity='.9'/%3E%3C/svg%3E") center / 1.6rem no-repeat,
+    radial-gradient(circle at 50% 30%, rgba(122,92,255,.22), rgba(255,255,255,.03) 70%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
+}
+.voters-scroll .empty { display: grid; }
+/* Leer: volle Kartenhöhe nutzen, damit der Hinweis mittig sitzt */
+.card.flexcol .voters-scroll:has(> .empty) { max-height: none; }
 
 /* Schnellauswahl im Widget "Manueller Vote" */
 .quick { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .2rem; }
@@ -480,6 +567,7 @@ tr:last-child td { border-bottom: 0; }
 .reward-item .meta .s { font-size: .78rem; color: var(--muted); }
 .tag { font-size: .66rem; padding: .14rem .52rem; border-radius: 999px; background: rgba(90,169,255,0.2); color: #b4dbff; text-transform: uppercase; letter-spacing: .5px; font-weight: 700; }
 .tag.ai { background: rgba(150,120,240,0.22); color: #cdbcff; }
+.tag.random { background: rgba(255,170,90,0.2); color: #ffd2a6; }
 
 /* --- Steps / Wizard --- */
 .steps { display: flex; flex-wrap: wrap; gap: .55rem; margin-bottom: 1.6rem; }
@@ -515,6 +603,14 @@ tr:last-child td { border-bottom: 0; }
 .banner { border-radius: 15px; padding: .85rem 1.05rem; font-size: .88rem; margin-bottom: 1.15rem; display: flex; align-items: center; gap: .6rem; box-shadow: var(--hi); }
 .banner.warn { background: rgba(255,212,94,0.12); border: 1px solid rgba(255,212,94,0.45); color: #ffe08a; }
 .banner a { color: inherit; text-decoration: underline; cursor: pointer; }
+.banner.error { background: rgba(255,107,99,0.12); border: 1px solid rgba(255,107,99,0.5); color: #ffc3bf; }
+.banner .banner-action { color: var(--text); font-weight: 600; }
+.banner a.pill { text-decoration: none; color: var(--text); flex: 0 0 auto; }
+.banner .grow { flex: 1 1 auto; min-width: 0; }
+.banner ul { margin: .3rem 0 0; padding-left: 1.1rem; }
+.banner ul li { margin: .1rem 0; }
+.banner button { flex: 0 0 auto; }
+@media (max-width: 640px) { .banner { flex-direction: column; align-items: stretch; } }
 
 /* --- misc --- */
 hr.sep { border: 0; border-top: 1px solid var(--edge-soft); margin: 1.3rem 0; }

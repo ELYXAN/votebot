@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import time
 
 import aiohttp
@@ -37,6 +38,21 @@ def load_processed_ids() -> set[str]:
 def save_processed_id(vote_id: str) -> None:
     with open(cfg_mod.VOTE_IDS_FILE, "a", encoding="utf-8") as f:
         f.write(f"{vote_id}\n")
+
+
+def reward_weight(reward: dict, random_range: dict | None = None) -> int:
+    """Punkte, die eine Einlösung dieser Belohnung bringt. Beim Random Vote
+    wird bei jeder Einlösung neu gewürfelt, gleich verteilt im Bereich aus der
+    Einstellung ``random_vote`` (Grenzen inklusive)."""
+    kind = reward.get("kind", "vote")
+    if kind == "random":
+        rng = random_range or {}
+        lo = max(1, int(rng.get("min", 1)))
+        hi = max(lo, int(rng.get("max", 20)))
+        return random.randint(lo, hi)
+    if kind == "vote":
+        return max(1, int(reward.get("weight", 1)))
+    return 0
 
 
 def save_inaccurate_game(game_name: str) -> None:
@@ -180,16 +196,18 @@ class VoteBot:
             return False
         self.processed_ids.add(vid)
         kind = reward.get("kind", "vote")
+        weight = reward_weight(reward, self.cfg.get("random_vote"))
         self.queue.put_nowait({
             "entry": entry,
             "kind": kind,
-            "weight": int(reward.get("weight", 1)) if kind == "vote" else 0,
+            "weight": weight,
             "reward_id": reward["reward_id"],
             "reward_title": reward.get("title", ""),
         })
-        log.info("Neuer Vote von %s: '%s' (%s).",
+        log.info("Neuer Vote von %s: '%s' (%s%s).",
                  entry.get("user_name"), entry.get("user_input", ""),
-                 reward.get("title", kind))
+                 reward.get("title", kind),
+                 f", gewürfelt: +{weight}" if kind == "random" else "")
         return True
 
     async def _wait_poll(self, delay: float) -> None:
@@ -339,6 +357,17 @@ class VoteBot:
             return
 
         result = await self.sheets.register_vote(match, weight)
+        if result is None:
+            # Spiel steht nicht mehr im Blatt (gelöscht/umbenannt, Cache war alt).
+            # Der Cache ist jetzt frisch: einmal neu zuordnen statt eine Zeile anzulegen.
+            log.warning("'%s' steht nicht mehr im Sheet - ordne '%s' neu zu.", match, user_input)
+            match = self._fuzzy_match(user_input)
+            result = await self.sheets.register_vote(match, weight) if match else None
+        if result is None:
+            log.info("Kein passendes Spiel für '%s' - als ungenau gespeichert.", user_input)
+            save_inaccurate_game(user_input)
+            await self._finish_redemption(session, kind, reward_id, vote_id)
+            return
 
         self.stats["votes_processed"] += 1
         label = data.get("reward_title") or ("Manuell" if kind == "manual" else "Vote")
@@ -352,7 +381,7 @@ class VoteBot:
 
         # Chat-Nachricht und Abschluss der Einlösung sind unabhängig -> gleichzeitig.
         outcomes = await asyncio.gather(
-            self._notify_vote(session, user, match, result),
+            self._notify_vote(session, user, match, result, rolled=kind == "random"),
             self._finish_redemption(session, kind, reward_id, vote_id),
             return_exceptions=True,
         )
@@ -373,7 +402,7 @@ class VoteBot:
         log.info("Match: '%s' (Score %.0f) für Eingabe '%s'.", match, score, user_input)
         return match
 
-    async def _notify_vote(self, session, user, game, result) -> None:
+    async def _notify_vote(self, session, user, game, result, rolled: bool = False) -> None:
         rank = result["rank"]
         old_rank = result["old_rank"]
         new_votes = result["new_votes"]
@@ -381,7 +410,7 @@ class VoteBot:
 
         parts = [
             f"🗳️ @{user} hat für '{game}' gevotet!",
-            f"(+{added})",
+            f"(🎲 gewürfelt: +{added})" if rolled else f"(+{added})",
             f"➡️ Total: {new_votes} Votes",
         ]
         rank_info = f"🏆 Rang: #{rank}"

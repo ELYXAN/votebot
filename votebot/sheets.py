@@ -13,6 +13,7 @@ from google.oauth2.service_account import Credentials
 
 from . import config as cfg_mod
 from .logging_setup import get_logger
+from .matching import normalize
 
 log = get_logger("votebot.sheets")
 
@@ -34,6 +35,68 @@ POSITION_HEADERS = ("positon", "position", "platz", "rang", "pos", "#")
 TABLE_RANGE = "A1:ZZ"
 # Sekunden, die eine gelesene Rangliste fürs Dashboard wiederverwendet wird.
 STANDINGS_TTL = 10.0
+
+
+def is_valid_game_name(name) -> bool:
+    """Ein Spielname braucht mindestens einen Buchstaben. Einträge wie "0", "-"
+    oder "?" sind Reste/Tippfehler im Blatt und taugen nicht als Vote-Ziel."""
+    return any(ch.isalpha() for ch in str(name or ""))
+
+
+def find_issues(rows) -> list[dict]:
+    """Prüft ``[(votes_roh, name), ...]`` aus dem Blatt auf Datenfehler.
+
+    Rückgabe: Liste von ``{"type", "names", "message", "fixable"}``:
+    - ``invalid``: Name ohne Buchstaben (z. B. "0"). Mit 0 Votes bereinigbar.
+    - ``duplicate``: gleicher Name in mehreren Zeilen (Groß-/Kleinschreibung,
+      Satzzeichen egal). Wird nur gemeldet, weil Votes und Zusatzspalten
+      zusammengeführt werden müssten.
+    - ``votes``: Votes-Zelle ist keine ganze Zahl (zählt als 0)."""
+    issues: list[dict] = []
+    invalid = [(v, n) for v, n in rows if not is_valid_game_name(n)]
+    if invalid:
+        empty = [n for v, n in invalid if _as_int(v) == 0]
+        issues.append({
+            "type": "invalid",
+            "names": [n for _, n in invalid],
+            "count": len(invalid),
+            "fixable": len(empty),
+            "message": (f"{len(invalid)} Zeile(n) ohne gültigen Spielnamen: "
+                        + ", ".join(f'"{n}"' for _, n in invalid[:5])),
+        })
+    groups: dict[str, list[str]] = {}
+    for _, n in rows:
+        if is_valid_game_name(n):
+            groups.setdefault(normalize(n), []).append(n)
+    for names in groups.values():
+        if len(names) > 1:
+            issues.append({
+                "type": "duplicate",
+                "names": names,
+                "count": len(names),
+                "fixable": 0,
+                "message": "Doppelt im Sheet: " + " / ".join(f'"{n}"' for n in names),
+            })
+    bad_votes = [n for v, n in rows
+                 if str(v).strip() and (isinstance(v, bool) or not isinstance(v, int))
+                 and not (isinstance(v, float) and v.is_integer())]
+    if bad_votes:
+        issues.append({
+            "type": "votes",
+            "names": bad_votes,
+            "count": len(bad_votes),
+            "fixable": 0,
+            "message": ("Votes-Zelle ist keine ganze Zahl (zählt als 0) bei: "
+                        + ", ".join(f'"{n}"' for n in bad_votes[:5])),
+        })
+    return issues
+
+
+def _as_int(value) -> int:
+    try:
+        return int(value) if str(value).strip() else 0
+    except (ValueError, TypeError):
+        return 0
 
 
 def service_account_email(cfg: dict) -> str | None:
@@ -64,6 +127,8 @@ class GoogleSheets:
         self.cache_validity: int = 300
         self._standings: list[dict] | None = None
         self._standings_at: float = 0
+        # Ergebnis der letzten Datenprüfung (siehe ``find_issues``).
+        self.issues: list[dict] = []
         # Votes und das Hinzufügen von Spielen lesen das Blatt, rechnen und
         # schreiben es zurück. Die Sperre verhindert, dass sich zwei solche
         # Abläufe überholen und einer die Änderung des anderen überschreibt.
@@ -108,7 +173,8 @@ class GoogleSheets:
     async def update_games_cache(self) -> None:
         def _do():
             data = self.worksheet.get("B2:B")
-            return [row[0] for row in data if row and row[0].strip()]
+            return [row[0].strip() for row in data
+                    if row and row[0].strip() and is_valid_game_name(row[0])]
 
         self.games_list = await asyncio.to_thread(_do)
         self.last_cache_update = time.time()
@@ -127,17 +193,15 @@ class GoogleSheets:
 
         def _do():
             data = self.worksheet.get("A2:B", value_render_option="UNFORMATTED_VALUE")
-            rows = []
+            rows, raw = [], []
             for r in data:
                 if len(r) >= 2 and str(r[1]).strip():
-                    try:
-                        votes = int(r[0]) if str(r[0]).strip() else 0
-                    except (ValueError, TypeError):
-                        votes = 0
-                    rows.append({"votes": votes, "name": str(r[1]).strip()})
-            return rows
+                    name = str(r[1]).strip()
+                    rows.append({"votes": _as_int(r[0]), "name": name})
+                    raw.append((r[0], name))
+            return rows, find_issues(raw)
 
-        rows = await asyncio.to_thread(_do)
+        rows, self.issues = await asyncio.to_thread(_do)
         rows.sort(key=lambda x: (-x["votes"], x["name"]))
         self._set_standings(rows)
         return [dict(r) for r in self._standings]
@@ -227,14 +291,20 @@ class GoogleSheets:
 
     def _after_write(self, sorted_rows: list[list]) -> None:
         """Spiele-Cache und Rangliste direkt aus dem neu sortierten Stand setzen."""
-        self.games_list = [r[1] for r in sorted_rows]
+        self.games_list = [r[1] for r in sorted_rows if is_valid_game_name(r[1])]
         self.last_cache_update = time.time()
+        # Nach dem Neuschreiben sind alle Votes ganze Zahlen.
+        self.issues = find_issues([(r[0], r[1]) for r in sorted_rows])
         self._set_standings([{"votes": r[0], "name": r[1]} for r in sorted_rows])
 
     async def register_vote(self, match: str, weight: int) -> dict:
         """Verbucht einen Vote für ``match``: liest Stand, berechnet neuen Rang
         und schreibt das Ergebnis. Gibt Infos für die Chat-Nachricht zurück
         (sendet selbst NICHT).
+
+        Steht ``match`` nicht (mehr) im Blatt, etwa weil es dort gelöscht oder
+        umbenannt wurde und der Spiele-Cache veraltet ist, wird nichts
+        geschrieben und ``None`` zurückgegeben; ein Vote legt nie eine Zeile an.
 
         Pro Vote genau zwei Sheets-Aufrufe (Lesen + Schreiben). Ändert der Vote
         die Reihenfolge nicht und ist das Blatt bereits sauber sortiert, wird nur
@@ -243,7 +313,9 @@ class GoogleSheets:
         def _do():
             header, rows, clean, used_rows = self._read_table()
             hits = [i for i, r in enumerate(rows) if r[1] == match]
-            current = rows[hits[-1]][0] if hits else 0
+            if not hits:
+                return None
+            current = rows[hits[-1]][0]
 
             # Alten Rang bestimmen.
             old_rank = next((i for i, r in enumerate(self._sorted(rows), 1) if r[1] == match), 0)
@@ -253,9 +325,6 @@ class GoogleSheets:
             # Neuen Stand lokal simulieren.
             for i in hits:
                 rows[i][0] = new_votes
-            if not hits:
-                width = len(rows[0]) if rows else max(2, len(header))
-                rows.append([new_votes, match] + [""] * (width - 2))
 
             new_sorted = self._sorted(rows)
             new_rank = next((i for i, r in enumerate(new_sorted, 1) if r[1] == match), 0)
@@ -265,10 +334,6 @@ class GoogleSheets:
                 # Reihenfolge unverändert: nur die Vote-Zelle schreiben.
                 self.worksheet.update_cell(hits[0] + 2, 1, new_votes)
             else:
-                if not hits:
-                    # Neues Spiel: Zeile anhängen (erweitert bei Bedarf das Blatt).
-                    self.worksheet.append_row([new_votes, match])
-                    used_rows += 1
                 # Gesamtes Blatt sortiert zurückschreiben. Enthielt es Leer- oder
                 # Restzeilen, werden die übrig bleibenden Zeilen darunter geleert,
                 # damit kein veralteter Eintrag stehen bleibt.
@@ -284,6 +349,9 @@ class GoogleSheets:
 
         async with self._lock:
             result = await asyncio.to_thread(_do)
+            if result is None:
+                await self.update_games_cache()
+                return None
             self._after_write(result.pop("sorted"))
         return result
 
@@ -297,14 +365,15 @@ class GoogleSheets:
         wird sie rechts angelegt.
 
         Gibt ``{"added": [...], "existing": [...]}`` zurück. Ein Spiel gilt als
-        vorhanden, wenn sein Name ohne Beachtung der Groß-/Kleinschreibung schon
-        im Blatt steht; ``existing`` nennt dann die Schreibweise aus dem Blatt.
+        vorhanden, wenn sein Name ohne Beachtung von Groß-/Kleinschreibung,
+        Apostrophen und Satzzeichen schon im Blatt steht; Namen ohne Buchstaben
+        werden übergangen; ``existing`` nennt dann die Schreibweise aus dem Blatt.
         Das Blatt bleibt wie nach einem Vote sortiert (Votes absteigend, dann
         Name), neue Spiele landen also alphabetisch zwischen den 0-Vote-Spielen."""
         wanted = []
         for g in games:
             name = str(g.get("name") or "").strip()
-            if name:
+            if is_valid_game_name(name):
                 wanted.append((name, str(g.get("system") or "").strip(),
                                str(g.get("notes") or "").strip()))
 
@@ -324,10 +393,10 @@ class GoogleSheets:
                 header.append(title)
                 return len(header) - 1
 
-            known = {r[1].casefold(): r[1] for r in rows}
+            known = {normalize(r[1]): r[1] for r in rows}
             added, existing, new_rows = [], [], []
             for name, system, notes in wanted:
-                key = name.casefold()
+                key = normalize(name)
                 if key in known:
                     if known[key] not in existing and known[key] not in added:
                         existing.append(known[key])
@@ -366,6 +435,32 @@ class GoogleSheets:
         for name in added:
             log.info("Neues Spiel ins Sheet aufgenommen: %s", name)
         return {"added": added, "existing": existing}
+
+    async def cleanup(self) -> dict:
+        """Entfernt Zeilen ohne gültigen Spielnamen (siehe ``is_valid_game_name``),
+        sofern sie 0 Votes haben. Zeilen mit Votes bleiben stehen, damit keine
+        Stimmen verloren gehen; sie werden weiter in ``issues`` gemeldet.
+        Das Blatt wird dabei wie nach einem Vote sortiert neu geschrieben.
+
+        Gibt ``{"removed": [Namen]}`` zurück."""
+        def _do():
+            header, rows, _clean, used_rows = self._read_table()
+            keep = [r for r in rows if is_valid_game_name(r[1]) or r[0] != 0]
+            removed = [r[1] for r in rows if r not in keep]
+            if not removed:
+                return removed, None
+            new_sorted = self._sorted(keep)
+            self._write_table(header, new_sorted, clear_rows=used_rows - len(new_sorted))
+            return removed, new_sorted
+
+        async with self._lock:
+            removed, new_sorted = await asyncio.to_thread(_do)
+            if new_sorted is not None:
+                self._after_write(new_sorted)
+        if removed:
+            log.info("Sheet bereinigt: %d Zeile(n) ohne gültigen Spielnamen entfernt (%s).",
+                     len(removed), ", ".join(f'"{n}"' for n in removed))
+        return {"removed": removed}
 
     async def test_connection(self, cfg: dict) -> dict:
         """Prüft Zugriff ohne dauerhaften State. Für den 'Verbindung testen'-Button."""

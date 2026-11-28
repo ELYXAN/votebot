@@ -69,7 +69,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "granted_scopes": [],
     },
     # Liste statt fixer Keys -> jederzeit erweiterbar.
-    # kind: "vote" (zählt ins Sheet) oder "ai" (OpenAI-Antwort im Chat).
+    # kind: "vote" (zählt ins Sheet, festes ``weight``), "random" (zählt ins
+    # Sheet, Punkte zufällig im Bereich aus ``random_vote``) oder "ai"
+    # (OpenAI-Antwort im Chat).
     "rewards": [],
     "sheets": {
         "service_account_file": "service_account.json",
@@ -77,6 +79,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "worksheet_index": 0,
     },
     "matching": {"min_match_score": 80},
+    # Punktebereich für alle Random-Vote-Belohnungen (Grenzen inklusive),
+    # im Dashboard unter Einstellungen änderbar.
+    "random_vote": {"min": 1, "max": 20},
     "openai": {"api_key": "", "model": "gpt-4o"},
     # Anzeigename für manuell über das Dashboard abgegebene Votes.
     "manual_vote_user": "Dashboard",
@@ -219,6 +224,15 @@ def load_config() -> dict:
     if "streamer" in loaded or loaded.get("schema_version") is None:
         if "twitch" not in loaded:
             loaded = _migrate_v1(loaded)
+
+    # Random Vote: Früher stand der Bereich an der Belohnung selbst. Einen
+    # solchen Bereich als zentrale Einstellung übernehmen.
+    if "random_vote" not in loaded:
+        old = next((r for r in loaded.get("rewards", [])
+                    if r.get("kind") == "random" and r.get("weight_max")), None)
+        if old:
+            loaded["random_vote"] = {"min": int(old.get("weight_min", 1)),
+                                     "max": int(old["weight_max"])}
 
     cfg = _deep_merge_defaults(loaded, DEFAULT_CONFIG)
     # redirect_uri immer auf aktuellen Wert ziehen (Port könnte sich geändert haben).
@@ -365,6 +379,7 @@ def public_state(cfg: dict) -> dict:
         },
         "manual_vote_user": cfg.get("manual_vote_user", "Dashboard"),
         "autostart_bot": cfg.get("autostart_bot", False),
+        "random_vote": cfg.get("random_vote", {"min": 1, "max": 20}),
         "status": setup_status(cfg),
     }
 
