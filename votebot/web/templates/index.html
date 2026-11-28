@@ -17,7 +17,7 @@
     <span class="spacer"></span>
     <span class="pill channel hidden" id="channel-label"></span>
     <div class="bot-ctl">
-      <button id="btn-toggle" onclick="toggleBot()">▶ Starten</button>
+      <button id="btn-toggle" onclick="toggleBot()">Starten</button>
       <button class="power" id="btn-quit" onclick="quitTally()" title="Tally beenden" aria-label="Tally beenden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
     </div>
   </header>
@@ -230,31 +230,62 @@
       <section class="view" data-view="trophy" data-title="Trophy Hour" hidden>
         <header class="view-head">
           <div><h2>Trophy Hour</h2><p>Die Warteschlange für den Podcast: Buchungen aus den Kanalpunkten abhaken und nachsehen, welche Spiele schon besprochen wurden.</p></div>
-          <div class="head-actions"><span class="muted" id="th-sub"></span>
-            <button class="refresh-btn" data-refresh="trophy" title="Aus dem Google Sheet neu laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg><span>Aktualisieren</span></button></div>
+          <div class="head-actions">
+            <button class="refresh-btn" data-refresh="trophy" title="Aus dem Google Sheet neu laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg><span>Aktualisieren</span></button>
+          </div>
         </header>
         <div class="empty surface hidden" id="th-missing"></div>
-        <div class="split" id="th-body">
-          <div>
-            <div class="tool th-add">
-              <div class="tool-title">Buchung von Hand eintragen <span class="muted">· z. B. außerhalb der Kanalpunkte vereinbart</span></div>
-              <div class="tool-row">
-                <input type="text" id="th-new-user" maxlength="40" placeholder="Einlöser (Twitch-Name)" aria-label="Einlöser">
-                <input type="text" id="th-new-psn" maxlength="16" placeholder="PSN-ID" aria-label="PSN-ID" onkeydown="if(event.key==='Enter')trophyBook()">
-                <button onclick="trophyBook()">Eintragen</button>
-              </div>
-              <div class="msg" id="msg-th"></div>
+
+        <div id="th-body">
+          <span id="th-sub" hidden></span>
+
+          <div class="th-layout">
+            <div class="th-main-col">
+              <!-- Buchung von Hand: eigenes Panel, klar als Eingabe erkennbar -->
+              <section class="panel panel-accent">
+                <header class="panel-head">
+                  <span class="panel-icon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+                  <div class="grow"><h3>Buchung von Hand eintragen</h3><p>Für Folgen, die nicht über die Kanalpunkte gebucht wurden. Die Buchung kommt ans Ende der Warteschlange.</p></div>
+                </header>
+                <div class="panel-form">
+                  <div><label class="first" for="th-new-user">Einlöser (Twitch-Name)</label><input type="text" id="th-new-user" maxlength="40" placeholder="z. B. Streamfan"></div>
+                  <div><label class="first" for="th-new-psn">PSN-ID</label><input type="text" id="th-new-psn" maxlength="16" placeholder="z. B. Fan_PSN" onkeydown="if(event.key==='Enter')trophyBook()"></div>
+                  <div class="panel-form-act"><button onclick="trophyBook()">Zur Warteschlange hinzufügen</button></div>
+                </div>
+                <div class="msg panel-msg" id="msg-th"></div>
+              </section>
+
+              <!-- Warteschlange -->
+              <section class="panel">
+                <header class="panel-head">
+                  <div><h3>Warteschlange</h3><p>In der Reihenfolge der Liste. <b>Abgedreht</b> trägt Datum und besprochene Spiele ins Sheet ein.</p></div>
+                  <span class="panel-count" id="th-count-queue"></span>
+                </header>
+                <div class="panel-body" id="th-queue"></div>
+              </section>
             </div>
-            <h3 class="sec-title">Warteschlange</h3>
-            <p class="pane-desc">In der Reihenfolge der Liste. <b>Abgedreht</b> trägt Datum und die besprochenen Spiele ins Sheet ein.</p>
-            <div class="th-queue" id="th-queue"></div>
-          </div>
-          <div>
-            <h3 class="sec-title first">Besprochene Spiele</h3>
-            <input type="search" id="th-search" placeholder="Spiel suchen: schon besprochen?" oninput="renderTrophyGames()">
-            <div class="surface"><div class="th-games" id="th-games"></div></div>
-            <h3 class="sec-title">Zuletzt abgedreht</h3>
-            <div class="surface"><div class="th-episodes" id="th-episodes"></div></div>
+
+            <div class="th-side">
+              <!-- Besprochene Spiele -->
+              <section class="panel">
+                <header class="panel-head">
+                  <div><h3>Besprochene Spiele</h3><p>Vor einer Folge nachsehen, ob ein Spiel schon dran war.</p></div>
+                  <span class="panel-count" id="th-count-games"></span>
+                </header>
+                <div class="panel-tool">
+                  <input type="search" id="th-search" placeholder="Spiel suchen …" aria-label="Spiel suchen" oninput="renderTrophyGames()">
+                </div>
+                <div class="panel-body" id="th-games"></div>
+              </section>
+
+              <!-- Zuletzt abgedreht -->
+              <section class="panel">
+                <header class="panel-head">
+                  <div><h3>Zuletzt abgedreht</h3><p>Versehentlich abgehakt? <b>↩</b> holt die Folge zurück in die Warteschlange.</p></div>
+                </header>
+                <div class="panel-body" id="th-episodes"></div>
+              </section>
+            </div>
           </div>
         </div>
       </section>

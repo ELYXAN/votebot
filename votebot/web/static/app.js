@@ -61,6 +61,21 @@ function changed(key, data) {
   _lastData[key] = sig;
   return true;
 }
+// Start/Stopp-Knopf: Beschriftung nur bei echtem Wechsel tauschen, damit der
+// drehende Kringel beim Status-Takt (alle 2 s) nicht neu ansetzt.
+const TOGGLE_LABEL = {
+  running: "Stoppen",
+  starting: '<span class="spinner" aria-hidden="true"></span> Startet …',
+  stopped: "Starten",
+};
+function setToggleLabel(state) {
+  const btn = $("btn-toggle");
+  if (btn.dataset.state === state) return;
+  btn.dataset.state = state;
+  btn.innerHTML = TOGGLE_LABEL[state];
+  btn.setAttribute("aria-busy", state === "starting" ? "true" : "false");
+}
+
 function setText(id, value) {
   const el = $(id), text = String(value);
   if (el.textContent !== text) el.textContent = text;
@@ -121,7 +136,7 @@ function applyStatus(s) {
     pill.innerHTML = `<span class="dot ${running ? "ok" : "off"}"></span> ${mode}`;
   }
   const starting = !running && bot.starting;
-  setText("btn-toggle", running ? "⏸ Stoppen" : starting ? "⏳ Startet …" : "▶ Starten");
+  setToggleLabel(running ? "running" : starting ? "starting" : "stopped");
   if (!_toggleBusy) $("btn-toggle").disabled = !!starting;
   setText("channel-label", s.broadcaster.login || "");
   $("channel-label").title = s.broadcaster.login ? "Twitch-Kanal" : "";
@@ -219,7 +234,7 @@ async function toggleBot() {
   const btn = $("btn-toggle");
   btn.disabled = true;
   _toggleBusy = true;
-  if (!running) btn.textContent = "⏳ Startet …";
+  if (!running) setToggleLabel("starting");
   try {
     await api(running ? "/api/bot/stop" : "/api/bot/start", "POST");
   } catch (e) { showAlert(e.message, running ? "Bot konnte nicht gestoppt werden" : "Bot konnte nicht starten"); }
@@ -983,77 +998,96 @@ async function loadTrophy(fresh = false) {
   renderTrophy();
 }
 
+// Kleine Symbole für die Zeilen-Aktionen
+const TH_ICON = {
+  x: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  undo: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+  check: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+};
+
 function renderTrophy() {
   const d = _th || {};
   $("th-body").classList.toggle("hidden", !d.available);
   $("th-missing").classList.toggle("hidden", !!d.available);
   if (!d.available) {
-    setText("th-sub", "");
     $("th-missing").textContent = d.error || `Kein Blatt „${d.sheet || "Trophy Hour Liste"}“ in der Mappe. Lege ein Tabellenblatt mit diesem Namen an, mit den Spalten Einlöser, PSN ID, Folgennummer, Datum der Folge und zuletzt besprochenes Game.`;
     return;
   }
-  const q = d.queue || [];
+  const q = d.queue || [], games = d.games || [], eps = d.episodes || [];
   setBadge("nav-trophy", q.length);
-  setText("th-sub", `${q.length} in der Warteschlange` + (d.last_date ? ` · letzte Folge ${deDate(d.last_date)} (${daysAgo(d.last_date)})` : ""));
+  setText("th-count-queue", String(q.length));
+  setText("th-count-games", String(games.length));
   // Offenes Formular nicht überschreiben (Eingaben gingen sonst verloren).
   if (!(_thOpen && $("th-form"))) renderTrophyQueue();
   renderTrophyGames();
-  const eps = d.episodes || [];
   $("th-episodes").innerHTML = eps.length ? eps.map(e => `
-    <div class="th-ep" data-row="${e.row}" data-user="${esc(e.user)}" data-psn="${esc(e.psn)}">
-      <span class="th-date">${esc(deDate(e.date))}</span>
-      <span class="th-main"><b>${esc(e.user)}</b><small>${e.games.length ? esc(e.games.join(", ")) : "ohne Spiel"}</small></span>
-      <button class="small ghost" data-act="reopen" title="Versehentlich abgehakt? Zurück in die Warteschlange">↩</button>
-    </div>`).join("") : '<div class="empty">Noch keine Folge eingetragen.</div>';
+    <div class="li no-lead" data-row="${e.row}" data-user="${esc(e.user)}" data-psn="${esc(e.psn)}">
+      <span class="li-main"><b>${esc(e.user)}</b><small>${e.games.length ? esc(e.games.join(", ")) : "ohne Spiel"}</small></span>
+      <span class="li-act">
+        <span class="li-pill" title="${esc(daysAgo(e.date))}">${esc(deDate(e.date))}</span>
+        <button class="icon-btn" data-act="reopen" title="Zurück in die Warteschlange" aria-label="Zurück in die Warteschlange">${TH_ICON.undo}</button>
+      </span>
+    </div>`).join("") : '<div class="li-empty">Noch keine Folge eingetragen.</div>';
 }
 
 function renderTrophyQueue() {
   const q = (_th && _th.queue) || [];
-  $("th-queue").innerHTML = q.length ? q.map(e => `
-    <div class="th-item${e.position === 1 ? " next" : ""}" data-row="${e.row}" data-user="${esc(e.user)}" data-psn="${esc(e.psn)}">
-      <div class="th-line">
-        <span class="th-pos">${e.position}</span>
-        <span class="th-main"><b>${esc(e.user)}</b><small>PSN: ${esc(e.psn || "–")}${e.number ? ` · ${e.number}. Folge` : ""}</small></span>
-        <span class="th-actions">
-          <button class="small" data-act="done">✓ Abgedreht</button>
-          <button class="small ghost" data-act="remove" title="Buchung aus der Liste löschen">✕</button>
-        </span>
-      </div>
+  $("th-queue").innerHTML = q.length ? q.map(e => {
+    const next = e.position === 1;
+    return `<div class="li${next ? " next" : ""}${_thOpen === e.row ? " open" : ""}" data-row="${e.row}" data-user="${esc(e.user)}" data-psn="${esc(e.psn)}">
+      <span class="li-lead num">${e.position}</span>
+      <span class="li-main"><b>${esc(e.user)}${next ? ' <span class="li-tag">als Nächstes</span>' : ""}</b><small>PSN: ${esc(e.psn || "–")}${e.number ? ` · ${e.number}. Folge` : ""}</small></span>
+      <span class="li-act">
+        <button class="small${next ? "" : " secondary"}" data-act="done">${TH_ICON.check}<span>Abgedreht</span></button>
+        <button class="icon-btn danger-hover" data-act="remove" title="Buchung löschen" aria-label="Buchung löschen">${TH_ICON.x}</button>
+      </span>
       ${_thOpen === e.row ? trophyForm() : ""}
-    </div>`).join("") : '<div class="empty">Keine offenen Buchungen.</div>';
+    </div>`;
+  }).join("") : '<div class="li-empty">Keine offenen Buchungen.</div>';
   if (_thOpen && $("th-games-in")) $("th-games-in").focus();
 }
 
 function trophyForm() {
-  return `<div class="th-form" id="th-form">
-    <div class="row">
-      <div style="flex:1 1 8rem"><label class="first">Datum der Folge</label><input type="date" id="th-date" value="${localIso()}"></div>
-      <div style="flex:3 1 13rem"><label class="first">Besprochene Spiele <span class="muted">(mehrere mit Komma trennen)</span></label>
+  return `<div class="li-form" id="th-form">
+    <div class="li-form-grid">
+      <div><label class="first">Datum der Folge</label><input type="date" id="th-date" value="${localIso()}"></div>
+      <div><label class="first">Besprochene Spiele <span class="muted">(mehrere mit Komma trennen)</span></label>
         <input type="text" id="th-games-in" maxlength="300" placeholder="z. B. Far Cry 3, Dirt 2"></div>
     </div>
     <div class="th-check" id="th-check"></div>
-    <div class="row mt"><button class="small" data-act="save">Speichern</button><button class="small ghost" data-act="cancel">Abbrechen</button></div>
+    <div class="form-actions"><button class="small" data-act="save">Speichern</button><button class="small ghost" data-act="cancel">Abbrechen</button></div>
   </div>`;
 }
 
+// Ohne Suche nur die zuletzt besprochenen Spiele, aufklappbar statt Scrollbalken.
+const TH_GAMES_SHORT = 8;
+let _thGamesAll = false;
 function renderTrophyGames() {
   const games = (_th && _th.games) || [];
   const term = thKey($("th-search").value);
-  const list = term ? games.filter(g => thKey(g.name).includes(term)) : games.slice(0, 40);
+  const matches = term ? games.filter(g => thKey(g.name).includes(term)) : games;
+  const list = term || _thGamesAll ? matches : matches.slice(0, TH_GAMES_SHORT);
   if (!list.length) {
-    $("th-games").innerHTML = term
-      ? `<div class="empty">„${esc($("th-search").value.trim())}“ wurde noch in keiner Folge besprochen.</div>`
-      : '<div class="empty">Noch keine Spiele eingetragen.</div>';
+    $("th-games").innerHTML = `<div class="li-empty">${term
+      ? `„${esc($("th-search").value.trim())}“ wurde noch in keiner Folge besprochen.`
+      : "Noch keine Spiele eingetragen."}</div>`;
     return;
   }
   $("th-games").innerHTML = list.map(g => {
     const last = g.episodes[0];
-    return `<div class="th-game${g.count > 1 ? " dup" : ""}" title="${esc(g.episodes.map(e => `${deDate(e.date)} · ${e.user}`).join("\n"))}">
-      <span class="th-main"><b>${esc(g.name)}</b><small>zuletzt ${esc(deDate(last.date))} · ${esc(last.user)}</small></span>
-      ${g.count > 1 ? `<span class="tag open">${g.count}× besprochen</span>` : ""}
+    return `<div class="li no-lead${g.count > 1 ? " dup" : ""}" title="${esc(g.episodes.map(e => `${deDate(e.date)} · ${e.user}`).join("\n"))}">
+      <span class="li-main"><b>${esc(g.name)}</b><small>zuletzt ${esc(deDate(last.date))} · ${esc(last.user)}</small></span>
+      <span class="li-act">${g.count > 1 ? `<span class="li-pill warn">${g.count}× besprochen</span>` : ""}</span>
     </div>`;
-  }).join("") + (!term && games.length > list.length ? `<div class="empty">… und ${games.length - list.length} weitere. Suche oben.</div>` : "");
+  }).join("") + (!term && games.length > TH_GAMES_SHORT
+    ? `<button type="button" class="li-more" data-act="more">${_thGamesAll ? "Weniger anzeigen" : `Alle ${games.length} anzeigen`}</button>` : "");
 }
+
+$("th-games").addEventListener("click", (ev) => {
+  if (!ev.target.closest("button[data-act=more]")) return;
+  _thGamesAll = !_thGamesAll;
+  renderTrophyGames();
+});
 
 async function trophyCheck() {
   const box = $("th-check"), input = $("th-games-in");

@@ -15,13 +15,13 @@
 
   /* Clean-Rainbow Brand-Gradient (durchgängiges Design-Element) */
   --grad: linear-gradient(120deg, #34d6c6 0%, #4a9eff 28%, #8b7bff 52%, #e46fd1 76%, #ff9a63 100%);
-  /* Knöpfe: Regenbogen der Marke, aber gedämpft (weniger Sättigung, ohne
-     grelles Pink/Orange), dazu eine Glanzschicht oben. Weiße Schrift. */
-  --btn-grad: linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0) 55%),
-              linear-gradient(120deg, #33b3a9 0%, #4689dc 36%, #7468dc 68%, #a961c4 100%);
+  /* Knöpfe: kräftiges Pink-Rot → Lila, feine Glanzschicht oben, weiße Schrift. */
+  --btn-grad: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0) 55%),
+              linear-gradient(120deg, #ff2e63 0%, #f0287f 35%, #c42fc0 68%, #8a3cf0 100%);
   --btn-text: #fff;
-  --btn-glow: rgba(94,110,220,0.28);
-  --btn-glow-strong: rgba(110,120,235,0.38);
+  /* kein äußeres Leuchten mehr um Knöpfe */
+  --btn-glow: transparent;
+  --btn-glow-strong: transparent;
   --grad-bright: linear-gradient(120deg, #4ee6d6 0%, #5fb0ff 28%, #9d8bff 52%, #f582e0 76%, #ffaa74 100%);
   --grad-soft: linear-gradient(120deg, rgba(52,214,198,.16), rgba(74,158,255,.16), rgba(139,123,255,.16), rgba(228,111,209,.16), rgba(255,154,99,.16));
 
@@ -173,12 +173,10 @@ header.topbar .spacer { flex: 1; }
 /* Hover wie der Fokus auf der PS5: Kachel hebt sich leicht an und wächst,
    der Rahmen wird hell, außen ein weißer Fokusring mit Abstand und Schein,
    und ein Lichtstreifen läuft einmal über die Kachel.
-   Das passiert erst, wenn die Maus --hover-delay lang auf der Kachel bleibt.
-   Die Verzögerung gilt nur beim Hineingehen (sie steht an :hover); beim
-   Verlassen kehrt die Kachel sofort zurück. */
+   Anheben, Zoom und Rahmen reagieren sofort; nur der Lichtstreifen kommt
+   erst, wenn die Maus --hover-delay lang auf der Kachel bleibt. */
 :root { --hover-delay: 2s; }
 .card:hover, .kpi:hover {
-  transition-delay: var(--hover-delay);
   transform: translateY(-3px) scale(1.008);
   border-color: rgba(255,255,255,0.95) rgba(240,244,250,0.75) rgba(225,231,240,0.7) rgba(245,248,252,0.85);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.3), inset 0 -1px 0 rgba(0,0,0,0.22),
@@ -375,7 +373,7 @@ input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin
 /* Primärer Button = Clean-Rainbow-Gradient */
 button {
   background: var(--btn-grad);
-  background-size: 125% 125%;
+  background-size: 100% 100%;
   background-position: 0% 50%;
   /* Verlauf ab der Außenkante und ohne Kachelung: sonst wiederholt er sich
      unter dem 1px-Rand und das andere Verlaufsende blitzt an den Kanten durch. */
@@ -1249,3 +1247,180 @@ button.secondary:hover, button.ghost:hover, button.danger:hover, .seg > button:h
 /* Zurücksetzen (Session): wie Aktualisieren, beim Drüberfahren mit Warnton */
 .refresh-btn.reset-btn:hover { color: #ffd27a; border-color: rgba(255,200,100,0.5); background: rgba(255,190,90,0.10); }
 .refresh-btn.reset-btn:hover .ic { transform: rotate(-60deg); }
+
+/* ===================== Trophy Hour: aus einem Guss ===================== */
+/* Spalten: Warteschlange links, Nachschlagen rechts */
+.th-layout { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1100px) { .th-layout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
+.th-side { display: flex; flex-direction: column; gap: 1.2rem; min-width: 0; }
+
+/* Panel: Kopf, optionale Werkzeugzeile, Zeilen */
+.panel {
+  background: rgba(255,255,255,0.035); border: 1px solid var(--edge-soft); border-radius: 16px;
+  box-shadow: var(--hi); min-width: 0; overflow: hidden;
+}
+.panel-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem;
+  padding: 1rem 1.15rem .85rem; border-bottom: 1px solid var(--edge-soft);
+}
+.panel-head h3 { margin: 0; font-size: 1rem; font-weight: 700; }
+.panel-head p { margin: .2rem 0 0; font-size: .8rem; color: var(--muted); line-height: 1.45; }
+.panel-count {
+  flex: none; min-width: 1.8rem; height: 1.8rem; padding: 0 .55rem; border-radius: 999px; display: inline-grid; place-items: center;
+  font-size: .8rem; font-weight: 700; background: rgba(255,255,255,0.08); color: var(--text-dim); font-variant-numeric: tabular-nums;
+}
+.panel-count:empty { display: none; }
+.panel-tool {
+  display: flex; align-items: center; gap: .55rem; flex-wrap: wrap;
+  padding: .75rem 1.15rem; background: rgba(0,0,0,0.12); border-bottom: 1px solid var(--edge-soft);
+}
+.panel-tool-label { font-size: .78rem; font-weight: 650; color: var(--muted); margin-right: .2rem; white-space: nowrap; }
+.panel-tool > input { flex: 1 1 8rem; width: auto; min-width: 0; padding: .55rem .75rem; font-size: .88rem; }
+.panel-tool > input[type=search] { flex-basis: 100%; }
+.panel-msg { margin: 0; padding: 0 1.15rem; min-height: 0; }
+.panel-msg:not(:empty) { padding: .55rem 1.15rem; border-bottom: 1px solid var(--edge-soft); }
+.panel-body.scroll { max-height: 380px; overflow-y: auto; }
+
+/* Zeile: Marker | Titel + Unterzeile | Aktionen — gleich in allen Panels */
+.li {
+  display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) auto; align-items: center; gap: .85rem;
+  padding: .7rem 1.15rem; border-bottom: 1px solid var(--edge-soft); transition: background .15s;
+}
+.li:last-child { border-bottom: 0; }
+.li:hover { background: rgba(255,255,255,0.03); }
+.li-lead {
+  width: 2.4rem; height: 2.4rem; border-radius: 12px; display: grid; place-items: center; align-content: center;
+  background: rgba(255,255,255,0.07); color: var(--text-dim); font-weight: 700; font-size: .85rem; font-variant-numeric: tabular-nums;
+}
+.li-lead.date { line-height: 1.05; }
+.li-lead.date b { font-size: .74rem; font-weight: 700; }
+.li-lead.date small { font-size: .62rem; color: var(--muted); font-weight: 600; }
+.li-lead.count { font-size: .78rem; color: var(--muted); }
+.li.dup .li-lead.count { background: rgba(255,212,94,0.16); color: #ffe08a; }
+.li.next { background: linear-gradient(90deg, rgba(127,139,255,0.13), rgba(127,139,255,0.02) 70%); }
+.li.next .li-lead.num { background: var(--btn-grad); color: #fff; box-shadow: 0 4px 14px var(--btn-glow); }
+.li-main { display: flex; flex-direction: column; gap: .12rem; min-width: 0; }
+.li-main b { font-size: .92rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.li-main small { font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.li-tag { margin-left: .4rem; font-size: .68rem; font-weight: 700; padding: .1rem .45rem; border-radius: 999px;
+          background: rgba(127,139,255,0.22); color: var(--accent-soft); vertical-align: 1px; }
+.li-act { display: flex; align-items: center; gap: .4rem; }
+.li-act button.small { display: inline-flex; align-items: center; gap: .35rem; }
+.li-act button.small .ic { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.li-empty { padding: 1.4rem 1.15rem; color: var(--muted); font-size: .88rem; text-align: center; }
+
+/* Symbolknopf (Löschen, Zurückholen) */
+.icon-btn {
+  width: 2.1rem; height: 2.1rem; padding: 0; display: grid; place-items: center; border-radius: 10px;
+  background: transparent; border: 1px solid var(--edge-soft); color: var(--muted); box-shadow: none; text-shadow: none;
+}
+.icon-btn .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn:hover { color: var(--text); background: rgba(255,255,255,0.07); border-color: var(--edge); transform: none; filter: none; }
+.icon-btn.danger-hover:hover { color: #ff8e88; background: rgba(255,107,99,0.12); border-color: rgba(255,107,99,0.45); }
+
+/* „Abgedreht“-Formular klappt in der Zeile auf */
+.li.open { background: rgba(127,139,255,0.08); }
+.li-form { grid-column: 1 / -1; margin-top: .4rem; padding-top: .8rem; border-top: 1px dashed var(--edge-soft); }
+.li-form-grid { display: grid; gap: .8rem 1rem; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); }
+.li-form-grid label.first { margin: 0 0 .45rem; }
+@media (max-width: 640px) { .li-form-grid { grid-template-columns: minmax(0, 1fr); } }
+.li-form .form-actions { margin-top: .8rem; }
+@media (max-width: 640px) { .li { grid-template-columns: 2.2rem minmax(0, 1fr); } .li-act { grid-column: 2; } }
+
+/* Drehender Kringel (z. B. „Startet …“ im Start-Knopf) */
+.spinner {
+  display: inline-block; width: .95em; height: .95em; margin-right: .35rem; vertical-align: -.14em;
+  border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff;
+  animation: spinner-turn .75s linear infinite;
+}
+@keyframes spinner-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2s; } }
+
+/* Zeilen ohne Marker (besprochene Spiele, zuletzt abgedreht): Angaben als Tag rechts */
+.li.no-lead { grid-template-columns: minmax(0, 1fr) auto; }
+.li-pill {
+  display: inline-flex; align-items: center; height: 1.65rem; padding: 0 .65rem; border-radius: 999px; white-space: nowrap;
+  font-size: .74rem; font-weight: 650; font-variant-numeric: tabular-nums;
+  background: rgba(255,255,255,0.07); border: 1px solid var(--edge-soft); color: var(--text-dim);
+}
+.li-pill.warn { background: rgba(255,212,94,0.14); border-color: rgba(255,212,94,0.32); color: #ffe08a; }
+.li.dup .li-main b { color: #ffe08a; }
+@media (max-width: 640px) { .li.no-lead { grid-template-columns: minmax(0, 1fr) auto; } .li.no-lead .li-act { grid-column: auto; } }
+
+/* „Alle anzeigen“ unter einer gekürzten Liste */
+.li-more {
+  display: block; width: 100%; padding: .75rem 1.15rem; border: 0; border-radius: 0; box-shadow: none; text-shadow: none;
+  background: transparent; color: var(--accent-soft); font-size: .84rem; font-weight: 650; text-align: center;
+}
+.li-more:hover { background: rgba(127,139,255,0.08); color: var(--text); transform: none; filter: none; }
+
+/* Buchung von Hand: eigenes Panel mit Akzent, klar vom Listeninhalt getrennt */
+.th-main-col { display: flex; flex-direction: column; gap: 1.2rem; min-width: 0; }
+.panel-accent {
+  border-color: rgba(127,139,255,0.38);
+  background: linear-gradient(135deg, rgba(70,137,220,0.10), rgba(116,104,220,0.07) 55%, rgba(255,255,255,0.03));
+}
+.panel-accent .panel-head { align-items: center; justify-content: flex-start; border-bottom-color: rgba(127,139,255,0.22); }
+.panel-head .grow { flex: 1; min-width: 0; }
+.panel-icon {
+  flex: none; width: 2.4rem; height: 2.4rem; border-radius: 12px; display: grid; place-items: center;
+  background: var(--btn-grad); box-shadow: 0 4px 14px var(--btn-glow); color: #fff;
+}
+.panel-icon .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.panel-form {
+  display: grid; gap: .9rem 1rem; padding: 1rem 1.15rem 1.15rem; align-items: end;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.panel-form label.first { margin: 0 0 .45rem; }
+.panel-form-act { grid-column: 1 / -1; }
+@media (min-width: 1500px) {
+  .panel-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .panel-form-act { grid-column: auto; }
+}
+@media (max-width: 640px) { .panel-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* Knöpfe voll abgerundet (Enden als Halbkreis), ohne äußeres Leuchten */
+button, button.small, button.secondary, button.ghost, button.danger,
+.refresh-btn, .bot-ctl .power, .icon-btn, .pill, a.pill { border-radius: 999px; }
+button { box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), inset 0 -1px 0 rgba(0,0,0,0.18); }
+button:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,0.3), inset 0 -1px 0 rgba(0,0,0,0.18); }
+button.secondary, button.secondary:hover { box-shadow: var(--hi); }
+.bot-ctl .power, .refresh-btn.icon-only, .icon-btn { aspect-ratio: 1; }
+#btn-toggle { padding: .62rem 1.6rem; }
+
+/* ===== Bunte Knöpfe: ohne Rand, weiche Hover-Animation mit Lichtstreifen ===== */
+button {
+  position: relative; overflow: hidden; isolation: isolate;
+  border: 1px solid transparent;          /* kein sichtbarer Rand, Größe bleibt gleich */
+  box-shadow: none;
+  transition: transform .22s cubic-bezier(.2,.8,.2,1), filter .22s ease, background-color .2s, color .2s, border-color .2s;
+}
+button:hover:not(:disabled) { transform: translateY(-2px); filter: brightness(1.08) saturate(1.12); box-shadow: none; }
+button:active:not(:disabled) { transform: translateY(0) scale(.97); filter: brightness(.96); transition-duration: .08s; }
+/* Lichtstreifen: liegt über dem Verlauf, unter der Schrift */
+button::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, rgba(255,255,255,0.30) 50%, transparent 70%);
+  transform: translateX(-110%); transition: transform .65s cubic-bezier(.3,.7,.2,1);
+}
+button:hover:not(:disabled)::after { transform: translateX(110%); }
+@media (prefers-reduced-motion: reduce) {
+  button, button::after { transition: none; }
+  button:hover:not(:disabled) { transform: none; }
+}
+
+/* Schlichte und Sonder-Knöpfe: eigener Rand bleibt, kein Lichtstreifen, kein Farbfilter */
+button.secondary, button.ghost, button.danger, .seg > button, .chip-toggle button, .refresh-btn,
+.quick-grid .qp, .dd .dd-btn, .bot-ctl .power, .stepper .step, .icon-btn, .li-more, .ax {
+  isolation: auto;
+}
+button.secondary::after, button.ghost::after, button.danger::after, .seg > button::after, .chip-toggle button::after,
+.refresh-btn::after, .quick-grid .qp::after, .dd .dd-btn::after, .bot-ctl .power::after, .stepper .step::after,
+.icon-btn::after, .li-more::after, .ax::after { content: none; }
+button.secondary { border: 1px solid var(--edge); }
+button.ghost { border: 1px solid var(--edge-soft); }
+button.danger { border: 1px solid rgba(255,107,99,0.5); }
+button.secondary:hover:not(:disabled), button.ghost:hover:not(:disabled), button.danger:hover:not(:disabled) { transform: translateY(-1px); filter: none; }
+.seg > button:hover, .chip-toggle button:hover, .quick-grid .qp:hover, .dd .dd-btn:hover,
+.stepper .step:hover, .li-more:hover, .ax:hover { transform: none !important; filter: none; }
+.refresh-btn:hover:not(:disabled), .icon-btn:hover:not(:disabled), .bot-ctl .power:hover:not(:disabled) { transform: none; filter: none; }
