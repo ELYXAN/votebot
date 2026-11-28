@@ -35,3 +35,7 @@ sessions.json.tmp
 backups/
 played_rows.json
 played_rows.json.tmp
+
+# Spielvorschläge (enthält Zuschauernamen)
+suggestions.json
+suggestions.json.tmp

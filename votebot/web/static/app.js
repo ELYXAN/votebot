@@ -10,7 +10,7 @@ function connectWS() {
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "history") { appendLogs(msg.logs); }
-    else if (msg.type === "log") { appendLogs([msg.data]); }
+    else if (msg.type === "log") { appendLogs([msg.data]); noteLogLevel(msg.data); }
     else if (msg.type === "status") { applyStatus(msg.data); }
   };
   ws.onclose = () => { setTimeout(connectWS, 2000); };
@@ -36,6 +36,20 @@ function appendLogs(entries) {
 }
 
 function clearLog() { $("log").innerHTML = ""; }
+
+// Neue Warnungen/Fehler, während der Log-Bereich nicht offen ist -> Zahl am Menüpunkt.
+let _logAlerts = 0;
+function noteLogLevel(entry) {
+  if (!entry || !["WARNING", "ERROR"].includes(entry.level)) return;
+  if (!$("sidenav").querySelector('a[data-view="log"].active')) setBadge("nav-log", ++_logAlerts);
+}
+$("log-filter").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-filter]");
+  if (!b) return;
+  $("log-filter").querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+  $("log").classList.toggle("only-warn", b.dataset.filter === "warn");
+  $("log").scrollTop = $("log").scrollHeight;
+});
 
 // Der Server schickt alle 2 Sekunden den kompletten Status. Damit der Browser
 // nicht jedes Mal alle Widgets neu aufbaut und neu zeichnet, wird jedes Widget
@@ -115,7 +129,7 @@ function applyStatus(s) {
 
   if (s.update && changed("update", s.update)) renderUpdate(s.update);
   if (s.update) setText("app-version", "v" + s.update.current);
-  $("btn-quit").classList.toggle("hidden", !s.background);
+  _runMode = { background: !!s.background, service: !!s.service };
 
   // Vote-Event: Anzeige im Widget und Countdown in der Kopfzeile.
   _event = bot.event || null;
@@ -128,7 +142,9 @@ function applyStatus(s) {
 
   // Neue nicht erkannte Eingabe -> Liste nachladen.
   if (changed("unm-count", bot.unmatched_count)) loadUnmatched();
+  setBadge("nav-games", bot.suggestions_open);
   if (changed("th-version", bot.trophy_version)) loadTrophy();
+  if (changed("sug-version", bot.suggestions_version)) loadSuggestions();
 
   const st = bot.stats || {};
   _kpi.status = s;
@@ -179,6 +195,7 @@ function applyStatus(s) {
 
   // Einstellungen vorbefüllen (nur initial, nicht bei jedem Tick überschreiben).
   if (!window._settingsInit) {
+    _prefilling = true;
     $("set-score").value = (s.matching && s.matching.min_match_score) || 80;
     $("set-manual-user").value = s.manual_vote_user || "Dashboard";
     $("set-autostart").checked = !!s.autostart_bot;
@@ -194,6 +211,7 @@ function applyStatus(s) {
     $("set-model").value = (s.openai && s.openai.model) || "gpt-4o";
     $("key-set-label").textContent = s.openai && s.openai.api_key_set ? "(gesetzt)" : "(nicht gesetzt)";
     window._settingsInit = true;
+    _prefilling = false;
   }
 }
 
@@ -226,7 +244,7 @@ async function loadStandings(fresh = false) {
       [voted.reduce((a, s) => a + Number(s.votes), 0), "Votes gesamt"],
       [voted.length, "Spiele mit Votes"],
     ] : []);
-    renderQuickPicks(voted.slice(0, 8).map(s => s.name));
+    renderQuickPicks(voted.slice(0, 6));
   } catch (e) {
     delete _lastData.standings;  // nach einem Fehler beim nächsten Erfolg wieder zeichnen
     renderFoot($("foot-top"), []);
@@ -271,16 +289,19 @@ async function resetStats() {
 
 // --- Manueller Vote ---
 // Schnellauswahl: Klick auf ein Top-Spiel trägt den Namen ins Feld ein.
-function renderQuickPicks(names) {
+function renderQuickPicks(games) {
   const wrap = $("mv-quick");
-  wrap.innerHTML = "";
-  names.forEach(name => {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "secondary"; b.textContent = name; b.title = name;
-    b.onclick = () => { $("mv-game").value = name; $("mv-game").focus(); };
-    wrap.appendChild(b);
-  });
+  wrap.innerHTML = games.length ? games.map(g => `
+    <button type="button" class="qp" data-name="${esc(g.name)}" title="${esc(g.name)} in das Feld übernehmen">
+      <span class="qp-rank">${esc(g.rank)}</span><span class="qp-name">${esc(g.name)}</span><span class="qp-votes">${fmtNum(g.votes)}</span>
+    </button>`).join("") : '<div class="empty">Noch keine Spiele mit Votes.</div>';
 }
+$("mv-quick").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-name]");
+  if (!b) return;
+  $("mv-game").value = b.dataset.name;
+  $("mv-game").focus();
+});
 
 async function manualVote() {
   const game = $("mv-game").value.trim();
@@ -328,7 +349,7 @@ function gameNames() {
 
 function renderRecent(votes) {
   const active = votes.filter(v => !v.undone).length;
-  setText("rec-count", votes.length ? `${active} von ${votes.length}` : "");
+  setText("rec-count", votes.length ? String(active) : "");
   const list = $("rec-list");
   if (!votes.length) { list.innerHTML = '<div class="empty">Noch keine Votes in dieser Session.</div>'; return; }
   list.innerHTML = votes.map(v => {
@@ -428,11 +449,11 @@ function fillPlayedSelect() {
 async function loadPlayed() {
   try {
     const { played } = await api("/api/played");
-    $("pl-list").innerHTML = (played || []).length ? `<h4 class="pl-title">Zuletzt gespielt</h4>` + played.slice(0, 6).map(p => `
+    $("pl-list").innerHTML = (played || []).length ? `<h3 class="sec-title">Zuletzt gespielt</h3><div class="surface">` + played.slice(0, 8).map(p => `
       <div class="pl-item" data-game="${esc(p.game)}">
-        <span class="pl-main"><b>${esc(p.game)}</b><small>${esc(p.date)} · Platz #${esc(p.rank)} · ${fmtNum(p.votes)} Votes</small></span>
+        <span class="pl-main"><b>${esc(p.game)}</b>${(() => { const info = [p.date, p.rank ? `Platz #${p.rank}` : "", p.votes ? `${fmtNum(p.votes)} Votes` : ""].filter(Boolean).join(" · "); return info ? `<small>${esc(info)}</small>` : ""; })()}</span>
         <button class="small ghost" data-act="restore" title="Mit seinen Votes zurück in die Abstimmung">Zurückholen</button>
-      </div>`).join("") : "";
+      </div>`).join("") + "</div>" : "";
   } catch (e) { $("pl-list").innerHTML = ""; }
 }
 
@@ -594,6 +615,7 @@ function renderUpdate(u) {
     + (u.error ? " · Prüfung nicht möglich" : ""));
   const dismissed = localStorage.getItem("tally-update-dismissed") === u.latest;
   $("update-banner").classList.toggle("hidden", !u.available || dismissed);
+  $("nav-settings").classList.toggle("hidden", !u.available);
   if (!u.available) return;
   setText("upd-title", `Tally ${u.latest} ist verfügbar`);
   const inst = u.install || {};
@@ -664,16 +686,24 @@ async function pollUpdate() {
 }
 
 // --- Tally beenden (Windows-Version ohne Konsolenfenster) ---
+// Wie Tally wieder gestartet wird, hängt davon ab, wie es läuft.
+let _runMode = { background: false, service: false };
+function restartHint() {
+  if (_runMode.background) return "Wieder starten über das Startmenü oder die Desktop-Verknüpfung.";
+  if (_runMode.service) return "Tally läuft als Dienst. Wieder starten mit: systemctl --user start votebot";
+  return "Wieder starten über start.sh bzw. start.bat.";
+}
+
 async function quitTally() {
   if (!await askConfirm({ title: "Tally beenden?",
-    text: "Der Bot stoppt, Votes werden nicht mehr gezählt.\n\nWieder starten über das Startmenü oder die Desktop-Verknüpfung.",
-    ok: "Beenden", danger: true })) return;
+    text: `Das Dashboard schließt sich, der Bot stoppt und Votes werden nicht mehr gezählt.\n\n${restartHint()}`,
+    ok: "Tally beenden", danger: true })) return;
   try {
     await api("/api/app/quit", "POST");
     _quitting = true;
     $("upd-overlay").classList.remove("hidden");
     setText("uo-title", "Tally wurde beendet");
-    setText("uo-text", "Wieder starten über das Startmenü oder die Desktop-Verknüpfung. Dieses Fenster kann geschlossen werden.");
+    setText("uo-text", `${restartHint()} Dieses Fenster kann geschlossen werden.`);
     document.querySelector(".uo-bar").classList.add("hidden");
   } catch (e) { showAlert(e.message, "Tally konnte nicht beendet werden"); }
 }
@@ -730,7 +760,8 @@ function fmtTime(ts) {
 function renderUnmatched(data) {
   const groups = data.groups || [];
   const total = groups.reduce((a, g) => a + g.count, 0);
-  setText("unm-count", total ? `${total} Eingabe${total === 1 ? "" : "n"}` : "");
+  setBadge("nav-votes", groups.length);
+  setText("unm-count", total ? String(total) : "");
   const list = $("unm-list");
   if (!groups.length) {
     list.innerHTML = '<div class="empty">Alles erkannt. Hier landen Eingaben, zu denen kein Spiel passt.</div>';
@@ -846,9 +877,11 @@ function onNewKind() {
   $("nr-weight-wrap").classList.toggle("hidden", kind !== "vote");
   $("nr-random-hint").classList.toggle("hidden", kind !== "random");
   $("nr-th-hint").classList.toggle("hidden", kind !== "trophy_hour");
+  $("nr-sug-hint").classList.toggle("hidden", !kind.startsWith("suggest_"));
   // Passenden Namen vorschlagen, solange keiner eingetragen ist.
   const title = $("nr-title");
-  const suggested = { random: "Random Vote", ai: "AI Chat", trophy_hour: "Trophy Hour buchen" };
+  const suggested = { random: "Random Vote", ai: "AI Chat", trophy_hour: "Trophy Hour buchen",
+                      suggest_short: "Vorschlag Platin Playlist (kurz)", suggest_long: "Vorschlag Platin Playlist" };
   if (!title.value.trim() || Object.values(suggested).includes(title.value.trim())) {
     title.value = suggested[kind] || "";
   }
@@ -865,6 +898,7 @@ async function createReward() {
   if (kind === "vote") body.weight = Number($("nr-weight").value) || 1;
   if (kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
   if (kind === "trophy_hour") body.prompt = TROPHY_REWARD_PROMPT;
+  if (SUGGEST_REWARD_PROMPT[kind]) body.prompt = SUGGEST_REWARD_PROMPT[kind];
   if (!body.title) return showMsg("msg-reward", "Name fehlt.", "err");
   try {
     await api("/api/rewards/create", "POST", body);
@@ -882,7 +916,7 @@ async function removeReward(id) {
 // --- Einstellungen ---
 async function saveSettings() {
   if (Number($("set-random-min").value) > Number($("set-random-max").value))
-    return showMsg("msg-settings", "Random Vote: „von“ darf nicht größer als „bis“ sein.", "err");
+    return toast("Random Vote: „von“ darf nicht größer als „bis“ sein.", "err");
   try {
     await api("/api/settings", "POST", {
       min_match_score: Number($("set-score").value),
@@ -895,8 +929,8 @@ async function saveSettings() {
       random_min: Number($("set-random-min").value),
       random_max: Number($("set-random-max").value),
     });
-    showMsg("msg-settings", "Gespeichert.", "ok");
-  } catch (e) { showMsg("msg-settings", e.message, "err"); }
+    toast("✓ Gespeichert");
+  } catch (e) { toast(e.message, "err"); }
 }
 
 async function saveOpenAI() {
@@ -905,9 +939,9 @@ async function saveOpenAI() {
     const key = $("set-key").value.trim();
     if (key) body.api_key = key;
     await api("/api/openai", "POST", body);
-    showMsg("msg-ai2", "AI-Einstellungen gespeichert.", "ok");
+    showMsg("msg-ai", "AI-Einstellungen gespeichert.", "ok");
     $("set-key").value = "";
-  } catch (e) { showMsg("msg-ai2", e.message, "err"); }
+  } catch (e) { showMsg("msg-ai", e.message, "err"); }
 }
 
 async function testSheet() {
@@ -959,6 +993,7 @@ function renderTrophy() {
     return;
   }
   const q = d.queue || [];
+  setBadge("nav-trophy", q.length);
   setText("th-sub", `${q.length} in der Warteschlange` + (d.last_date ? ` · letzte Folge ${deDate(d.last_date)} (${daysAgo(d.last_date)})` : ""));
   // Offenes Formular nicht überschreiben (Eingaben gingen sonst verloren).
   if (!(_thOpen && $("th-form"))) renderTrophyQueue();
@@ -1100,6 +1135,166 @@ async function trophyBook() {
   loadTrophy(true);
 }
 
+// --- Spielvorschläge (Platin Playlist) ---
+let _sug = { open: [], recent: [] };
+
+async function loadSuggestions() {
+  try { _sug = await api("/api/suggestions"); }
+  catch (e) { return showMsg("msg-sug", e.message, "err"); }
+  renderSuggestions();
+}
+
+function renderSuggestions() {
+  const open = _sug.open || [];
+  setText("sug-count", open.length ? String(open.length) : "");
+  const list = $("sug-list");
+  // Ein Formular, in dem gerade getippt wird, nicht überschreiben.
+  if (list.contains(document.activeElement) && document.activeElement.matches("input")) return;
+  list.innerHTML = open.length ? open.map(e => `
+    <div class="sug-item" data-id="${esc(e.id)}">
+      <div class="sug-head">
+        <span class="tag ${e.kind === "suggest_short" ? "short" : "long"}">${esc(e.kind_label)}</span>
+        <span class="unm-meta">${esc(e.user)} · ${fmtTime(e.time)}</span>
+      </div>
+      ${e.similar ? `<div class="sug-similar">Ähnlich in der Liste: <b>${esc(e.similar)}</b></div>` : ""}
+      <div class="row sug-fields">
+        <div style="flex:3 1 12rem"><label class="first">Spielname</label><input type="text" data-f="name" value="${esc(e.input)}" maxlength="150"></div>
+        <div style="flex:1 1 6rem"><label class="first">Plattform</label>
+          <select data-f="system"><option value="">–</option><option>PS5</option><option>PS4</option><option>PS3</option><option>PS4/PS5</option></select></div>
+        <div style="flex:1 1 5rem"><label class="first">Dauer (h)</label><input type="number" data-f="hours" min="1" max="999" placeholder="${e.kind === "suggest_short" ? "≤ 15" : ""}"></div>
+      </div>
+      <div class="row mt">
+        <button class="small" data-act="approve">✓ Aufnehmen</button>
+        <button class="small ghost" data-act="reject">✕ Ablehnen</button>
+      </div>
+    </div>`).join("") : '<div class="empty">Keine offenen Vorschläge.</div>';
+  const recent = _sug.recent || [];
+  $("sug-recent-wrap").classList.toggle("hidden", !recent.length);
+  $("sug-recent").innerHTML = recent.map(e => `
+    <div class="pl-item"><span class="pl-main"><b>${esc(e.status === "approved" ? e.game : e.input)}</b>
+      <small>${e.status === "approved" ? "✓ aufgenommen" : "✕ abgelehnt"} · ${esc(e.kind_label)} · ${esc(e.user)} · ${fmtTime(e.decided_at)}${e.note ? " · " + esc(e.note) : ""}</small></span></div>`).join("");
+}
+
+$("sug-list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act]");
+  if (!btn) return;
+  const item = btn.closest(".sug-item"), id = item.dataset.id;
+  const entry = (_sug.open || []).find(e => e.id === id);
+  if (!entry) return;
+  const val = (f) => item.querySelector(`[data-f=${f}]`).value.trim();
+  const announce = $("sug-announce").checked;
+  if (btn.dataset.act === "approve") {
+    const name = val("name");
+    if (!name) return showMsg("msg-sug", "Spielname fehlt.", "err");
+    const hours = val("hours");
+    if (entry.kind === "suggest_short" && hours && Number(hours) > 15 &&
+        !await askConfirm({ title: "Wirklich ein kurzes Spiel?", text: `Vorgeschlagen als kurzes Spiel, eingetragen sind aber ${hours} Stunden.`, ok: "Trotzdem aufnehmen" })) return;
+    btn.disabled = true;
+    try {
+      await api(`/api/suggestions/${encodeURIComponent(id)}/approve`, "POST", { name, system: val("system"), hours, announce });
+      showMsg("msg-sug", `„${name}“ ist jetzt in der Voting-Liste.`, "ok");
+      loadStandings(true);
+    } catch (e) { showMsg("msg-sug", e.message, "err"); btn.disabled = false; return; }
+  } else {
+    if (!await askConfirm({ title: "Vorschlag ablehnen?",
+      text: `„${entry.input}“ von ${entry.user} wird nicht aufgenommen. Die Kanalpunkte werden erstattet${announce ? ", und Tally gibt im Chat Bescheid" : ""}.`,
+      ok: "Ablehnen", danger: true })) return;
+    btn.disabled = true;
+    try {
+      const r = await api(`/api/suggestions/${encodeURIComponent(id)}/reject`, "POST", { announce });
+      showMsg("msg-sug", r.refunded ? "Abgelehnt, Punkte erstattet." : "Abgelehnt. Die Punkte konnten nicht erstattet werden (Einlösung bei Twitch nicht mehr offen).", r.refunded ? "ok" : "info");
+    } catch (e) { showMsg("msg-sug", e.message, "err"); btn.disabled = false; return; }
+  }
+  loadSuggestions();
+});
+
+// --- Navigation: Bereiche als Tabs (Adresse #dashboard, #votes, …) ---
+const VIEWS = ["dashboard", "votes", "games", "trophy", "history", "log", "settings"];
+let _prefilling = false;   // Einstellungen werden gerade vorbefüllt -> nicht speichern
+
+// Adresse: #bereich oder #bereich/unterbereich (z. B. #settings/rewards).
+// Ohne Unterbereich gilt der zuletzt gewählte, sonst der erste.
+function showView(hash) {
+  let [name, pane] = String(hash || "").split("/");
+  if (!VIEWS.includes(name)) name = "dashboard";
+  document.querySelectorAll("section.view").forEach(v => { v.hidden = v.dataset.view !== name; });
+  document.querySelectorAll("#sidenav a[data-view]").forEach(a => {
+    const on = a.dataset.view === name;
+    a.classList.toggle("active", on);
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  const view = document.querySelector(`section.view[data-view="${name}"]`);
+  const seg = view.querySelector(".seg");
+  if (seg) {
+    const panes = [...seg.querySelectorAll("[data-pane]")].map(b => b.dataset.pane);
+    if (!panes.includes(pane)) pane = localStorage.getItem("tally-pane-" + name);
+    if (!panes.includes(pane)) pane = panes[0];
+    localStorage.setItem("tally-pane-" + name, pane);
+    seg.querySelectorAll("[data-pane]").forEach(b => {
+      const on = b.dataset.pane === pane;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    view.querySelectorAll(".pane").forEach(p => { p.hidden = p.dataset.pane !== pane; });
+  }
+  document.title = `Tally – ${view.dataset.title}`;
+  // Tab-Leiste (schmale Fenster): aktiven Tab sichtbar machen
+  document.querySelector(`#sidenav a[data-view="${name}"]`).scrollIntoView({ block: "nearest", inline: "nearest" });
+  // Daten, die nur in diesem Bereich zu sehen sind, frisch holen
+  if (name === "trophy") loadTrophy();
+  if (name === "games") { loadSuggestions(); loadPlayed(); }
+  if (name === "history") loadSessions();
+  if (name === "settings") loadBackups();
+  if (name === "log") {
+    _logAlerts = 0; setBadge("nav-log", 0);
+    requestAnimationFrame(() => { $("log").scrollTop = $("log").scrollHeight; });
+  }
+}
+// Unter-Tabs: Klick setzt die Adresse, showView zeigt den Bereich an.
+document.querySelectorAll(".seg").forEach(seg => seg.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-pane]");
+  if (b) location.hash = `${seg.dataset.view}/${b.dataset.pane}`;
+}));
+let _lastView = null;
+window.addEventListener("hashchange", () => {
+  const view = location.hash.slice(1).split("/")[0];
+  showView(location.hash.slice(1));
+  if (view !== _lastView) scrollTo({ top: 0 });  // nur beim Bereichswechsel nach oben
+  _lastView = view;
+});
+
+// Zahl am Navigationspunkt (0 = ausblenden)
+function setBadge(id, n) {
+  const el = $(id);
+  if (!el) return;
+  n = Number(n) || 0;
+  el.textContent = n > 99 ? "99+" : String(n);
+  el.classList.toggle("hidden", !n);
+}
+
+
+// Einstellungen speichern sich beim Ändern (Text erst beim Verlassen des Felds)
+let _saveTimer = null;
+document.querySelector('section[data-view="settings"]').addEventListener("change", (ev) => {
+  if (_prefilling || !ev.target.matches("[data-autosave]")) return;
+  clearTimeout(_saveTimer);
+  _saveTimer = setTimeout(saveSettings, 400);
+});
+
+// --- Aktualisieren-Knöpfe: drehen sich, solange geladen wird ---
+const REFRESHERS = { standings: () => loadStandings(true), trophy: () => loadTrophy(true) };
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button.refresh-btn[data-refresh]");
+  if (!btn || btn.classList.contains("busy")) return;
+  btn.classList.add("busy");
+  const started = Date.now();
+  try { await REFRESHERS[btn.dataset.refresh](); }
+  finally {
+    // mindestens eine Umdrehung zeigen, damit man das Neuladen auch sieht
+    setTimeout(() => btn.classList.remove("busy"), Math.max(0, 600 - (Date.now() - started)));
+  }
+});
+
 // --- Start ---
 connectWS();
 loadStandings();
@@ -1108,4 +1303,6 @@ loadSessions();
 loadBackups();
 loadPlayed();
 loadTrophy();
+loadSuggestions();
+showView(location.hash.slice(1));
 setInterval(loadStandings, 20000); // Ranking regelmäßig auffrischen

@@ -18,12 +18,12 @@ import time
 import uuid
 
 import aiohttp
-from . import ai, config as cfg_mod, matching, trophyhour, twitch
+from . import ai, config as cfg_mod, matching, suggestions, trophyhour, twitch
 from .commands import ChatCommands
 from .history import SESSION_GAP, SessionHistory
 from .unmatched import UnmatchedStore
 from .logging_setup import get_logger
-from .sheets import GoogleSheets
+from .sheets import GoogleSheets, is_valid_game_name as is_valid_name
 
 log = get_logger("votebot.bot")
 
@@ -95,6 +95,7 @@ class VoteBot:
         self.cfg = cfg
         self.sheets = GoogleSheets()
         self.trophy = trophyhour.TrophyHour(self.sheets)
+        self.suggestions = suggestions.SuggestionStore()
         self.queue: asyncio.Queue = asyncio.Queue()
         self.processed_ids: set[str] = load_processed_ids()
         self.unmatched = UnmatchedStore()
@@ -500,6 +501,9 @@ class VoteBot:
         if kind == "trophy_hour":
             await self._handle_trophy_hour(session, user, user_input, reward_id, vote_id)
             return
+        if kind in suggestions.KINDS:
+            await self._handle_suggestion(session, kind, user, user_input, reward_id, vote_id)
+            return
 
         if not self.sheets.ready:
             log.error("Sheet nicht verfügbar - Vote übersprungen.")
@@ -778,6 +782,108 @@ class VoteBot:
         except Exception as e:  # noqa: BLE001
             log.error("Chat-Bestätigung zur Trophy Hour fehlgeschlagen: %s", e)
 
+    # --- Spielvorschläge (Platin Playlist) ------------------------------------
+    async def _handle_suggestion(self, session, kind, user, user_input, reward_id, vote_id) -> None:
+        """Neuer Vorschlag: schon vorhanden/gespielt/ungültig -> Punkte zurück,
+        sonst in die Prüfliste. Die Einlösung bleibt bis zur Entscheidung offen."""
+        name = " ".join(user_input.split())[:suggestions.MAX_NAME]
+        same = suggestions.find_same(name, self.sheets.games_list)
+        played = suggestions.find_same(name, list(getattr(self.sheets, "played_names", []) or []))
+        pending = self.suggestions.open_same(name)
+        problem = None
+        if not is_valid_name(name):
+            problem = "bitte gib den Namen eines Spiels ein"
+        elif same:
+            rank = await self._rank_of(same)
+            problem = f"'{same}' steht schon in der Liste{f' (Platz #{rank})' if rank else ''}, vote einfach dafür"
+        elif played:
+            problem = f"'{played}' wurde schon gespielt"
+        elif pending:
+            problem = f"'{pending['input']}' wurde schon vorgeschlagen und wartet auf Freigabe"
+        if problem:
+            refunded = await self._finish_redemption(session, kind, reward_id, vote_id, cancel=True)
+            log.info("Vorschlag '%s' von %s abgelehnt: %s.", name, user, problem)
+            await self._chat(session, f"💡 @{user} {problem}." + (" Deine Kanalpunkte wurden erstattet." if refunded else ""))
+            return
+        entry = self.suggestions.add(str(user), name, kind, reward_id or "", vote_id or "")
+        if vote_id:
+            save_processed_id(vote_id)  # bleibt bei Twitch offen -> nach Neustart nicht erneut verarbeiten
+        log.info("Neuer Vorschlag (%s) von %s: '%s'.", suggestions.KINDS[kind], user, name)
+        await self._suggestion_to_sheet(entry)
+        await self._chat(session, f"💡 @{user} danke für deinen Vorschlag '{name}'! Der Streamer schaut ihn sich an.")
+
+    async def _rank_of(self, game: str) -> int | None:
+        try:
+            return next((s["rank"] for s in await self.sheets.get_standings() if s["name"] == game), None)
+        except Exception:  # noqa: BLE001
+            return None
+
+    async def _suggestion_to_sheet(self, entry: dict) -> None:
+        if getattr(self.sheets, "spreadsheet", None) is None:
+            return
+        try:
+            row = await asyncio.to_thread(suggestions.sheet_append, self.sheets.spreadsheet, entry)
+            self.suggestions.set_row(entry["id"], row)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Vorschlag konnte nicht ins Blatt '%s' geschrieben werden: %s", suggestions.SHEET_TITLE, e)
+
+    async def _suggestion_status_to_sheet(self, entry: dict) -> None:
+        if getattr(self.sheets, "spreadsheet", None) is None:
+            return
+        try:
+            await asyncio.to_thread(suggestions.sheet_update_status, self.sheets.spreadsheet, entry)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Status im Blatt '%s' nicht aktualisiert: %s", suggestions.SHEET_TITLE, e)
+
+    async def approve_suggestion(self, sid: str, name: str, system: str = "", duration: str = "",
+                                 announce: bool = True) -> dict:
+        """Nimmt einen Vorschlag in die Voting-Liste auf und schließt die Einlösung ab."""
+        entry = self.suggestions.get(sid)
+        if entry is None or entry["status"] != "open":
+            raise ValueError("Der Vorschlag ist nicht mehr offen.")
+        name = " ".join((name or entry["input"]).split())[:suggestions.MAX_NAME]
+        if not is_valid_name(name):
+            raise ValueError("Bitte einen gültigen Spielnamen eingeben.")
+        result = await self.sheets.add_games([{"name": name, "system": system, "duration": duration}])
+        if not result["added"]:
+            existing = (result.get("existing") or [name])[0]
+            raise ValueError(f"„{existing}“ steht schon in der Voting-Liste. Vorschlag ablehnen, um die Punkte zu erstatten.")
+        async with aiohttp.ClientSession() as session:
+            fulfilled = await self._finish_redemption(session, entry["kind"], entry["reward_id"], entry["redemption_id"])
+            entry = self.suggestions.decide(sid, "approved", game=name)
+            if announce:
+                await self._chat(session, f"✅ @{entry['user']} dein Vorschlag '{name}' ist jetzt in der Platin Playlist. "
+                                          "Ab sofort kann dafür gevotet werden!")
+        await self._suggestion_status_to_sheet(entry)
+        log.info("Vorschlag '%s' von %s aufgenommen%s.", name, entry["user"],
+                 "" if fulfilled or not entry["redemption_id"] else " (Einlösung bei Twitch nicht mehr offen)")
+        return {"game": name, "user": entry["user"], "fulfilled": fulfilled}
+
+    async def reject_suggestion(self, sid: str, note: str = "", announce: bool = True) -> dict:
+        """Lehnt einen Vorschlag ab und erstattet die Kanalpunkte."""
+        entry = self.suggestions.get(sid)
+        if entry is None or entry["status"] != "open":
+            raise ValueError("Der Vorschlag ist nicht mehr offen.")
+        note = " ".join((note or "").split())[:150]
+        async with aiohttp.ClientSession() as session:
+            refunded = await self._finish_redemption(session, entry["kind"], entry["reward_id"],
+                                                     entry["redemption_id"], cancel=True)
+            entry = self.suggestions.decide(sid, "rejected", note=note)
+            if announce:
+                reason = f" ({note})" if note else ""
+                await self._chat(session, f"💡 @{entry['user']} dein Vorschlag '{entry['input']}' wurde nicht aufgenommen{reason}."
+                                          + (" Deine Kanalpunkte wurden erstattet." if refunded else ""))
+        await self._suggestion_status_to_sheet(entry)
+        log.info("Vorschlag '%s' von %s abgelehnt%s.", entry["input"], entry["user"],
+                 ", Punkte erstattet" if refunded else "")
+        return {"user": entry["user"], "refunded": refunded}
+
+    async def _chat(self, session, message: str) -> None:
+        try:
+            await twitch.send_chat_message(session, self.cfg, message)
+        except Exception as e:  # noqa: BLE001
+            log.error("Chat-Nachricht fehlgeschlagen: %s", e)
+
     async def _finish_redemption(self, session, kind, reward_id, vote_id, cancel: bool = False) -> bool:
         """Schließt eine Einlösung ab: erledigt oder, mit ``cancel``, storniert
         (Twitch erstattet dann die Kanalpunkte). True bei Erfolg."""
@@ -880,6 +986,8 @@ class VoteBot:
             "games_count": len(self.sheets.games_list),
             "unmatched_count": len(self.unmatched),
             "trophy_version": self.trophy.version,
+            "suggestions_open": len(self.suggestions.open()),
+            "suggestions_version": self.suggestions.version,
             "chat_state": self.chat_state,
             "event": ({"multiplier": self.event["multiplier"], "ends_at": self.event["ends_at"]}
                       if self.event_multiplier() > 1 else None),

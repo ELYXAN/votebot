@@ -18,8 +18,9 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import config as cfg_mod
 from .. import lifecycle, logging_setup, trophyhour, twitch
+from .. import suggestions as suggest_mod
 from ..bot import VoteBot
-from ..matching import normalize, suggestions
+from ..matching import best_match, normalize, suggestions
 from ..sheets import is_valid_game_name
 from ..updates import UpdateChecker
 from ..logging_setup import get_logger
@@ -104,6 +105,8 @@ async def api_state():
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
+    # Unter systemd gestartet (Linux-Dienst)? Dann braucht der Neustart systemctl.
+    pub["service"] = bool(os.environ.get("INVOCATION_ID"))
     return pub
 
 
@@ -235,7 +238,7 @@ def _reward_entry(reward_id: str, title: str, payload: dict) -> dict:
     Der Punktebereich des Random Vote ist keine Eigenschaft der Belohnung,
     sondern die Einstellung ``random_vote`` (siehe ``/api/settings``)."""
     kind = payload.get("kind", "vote")
-    if kind not in ("vote", "random", "ai", "trophy_hour"):
+    if kind not in ("vote", "random", "ai", "trophy_hour", "suggest_short", "suggest_long"):
         raise ValueError(f"Unbekannter Typ '{kind}'.")
     entry = {"reward_id": reward_id, "title": title, "kind": kind}
     limit = payload.get("limit") or "none"
@@ -617,6 +620,55 @@ async def trophy_check(payload: dict):
     return await _th_call(_do)
 
 
+# --- Spielvorschläge (Platin Playlist) ------------------------------------------
+@app.get("/api/suggestions")
+async def suggestions_list():
+    bot = state.bot
+    games = bot.sheets.games_list
+    cutoff = 70
+
+    def view(e: dict) -> dict:
+        out = {k: e.get(k) for k in ("id", "user", "input", "kind", "time", "status", "game", "note", "decided_at")}
+        out["kind_label"] = suggest_mod.KINDS.get(e["kind"], "")
+        if e["status"] == "open":
+            hit = best_match(e["input"], games, cutoff) if games else None
+            out["similar"] = hit[0] if hit else None
+        return out
+
+    return {"open": [view(e) for e in bot.suggestions.open()],
+            "recent": [view(e) for e in bot.suggestions.recent()]}
+
+
+@app.post("/api/suggestions/{sid}/approve")
+async def suggestions_approve(sid: str, payload: dict):
+    def clean(key: str, limit: int) -> str:
+        return " ".join(str(payload.get(key) or "").split())[:limit]
+
+    hours = clean("hours", 5)
+    if hours and not hours.isdigit():
+        return JSONResponse({"error": "Dauer bitte als ganze Stunden angeben."}, status_code=400)
+    try:
+        await _ensure_sheets()
+        result = await state.bot.approve_suggestion(
+            sid, clean("name", MAX_GAME_NAME), system=clean("system", MAX_GAME_SYSTEM),
+            duration=f"{int(hours)}h" if hours else "", announce=bool(payload.get("announce", True)))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"Sheet-Fehler: {e}"}, status_code=400)
+    return {"ok": True, **result}
+
+
+@app.post("/api/suggestions/{sid}/reject")
+async def suggestions_reject(sid: str, payload: dict):
+    try:
+        result = await state.bot.reject_suggestion(sid, payload.get("note") or "",
+                                                   announce=bool(payload.get("announce", True)))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, **result}
+
+
 # --- Vote-Event ---------------------------------------------------------------
 @app.post("/api/event/start")
 async def event_start(payload: dict):
@@ -894,6 +946,8 @@ def _full_status() -> dict:
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
+    # Unter systemd gestartet (Linux-Dienst)? Dann braucht der Neustart systemctl.
+    pub["service"] = bool(os.environ.get("INVOCATION_ID"))
     return pub
 
 

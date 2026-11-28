@@ -47,6 +47,8 @@ SYSTEM_COLUMN = "System"
 SYSTEM_HEADERS = ("system", "plattform", "platform", "konsole")
 NOTES_COLUMN = "Besonderheiten"
 NOTES_HEADERS = ("besonderheiten", "besonderheit", "notizen", "anmerkungen", "hinweise")
+# Dauer (z. B. "15h") wird nur eingetragen, wenn es die Spalte schon gibt.
+DURATION_HEADERS = ("dauer", "spielzeit", "länge", "laenge", "duration")
 # Platz-Spalte: Steht eine Spalte mit einer dieser Überschriften im Blatt, hält
 # der Bot dort den aktuellen Platz jedes Spiels (1 = meiste Votes) aktuell. Es
 # ist derselbe Platz, den er im Chat nennt. Angelegt wird die Spalte nicht.
@@ -513,7 +515,8 @@ class GoogleSheets:
         (Plattform) und ``notes`` (Besonderheiten) sind optional und landen in
         den Spalten mit der passenden Überschrift (siehe ``SYSTEM_HEADERS`` /
         ``NOTES_HEADERS``). Fehlt eine solche Spalte und ist ein Wert angegeben,
-        wird sie rechts angelegt.
+        wird sie rechts angelegt. ``duration`` (z. B. "15h") landet nur in einer
+        schon vorhandenen Spalte aus ``DURATION_HEADERS``.
 
         Gibt ``{"added": [...], "existing": [...]}`` zurück. Ein Spiel gilt als
         vorhanden, wenn sein Name ohne Beachtung von Groß-/Kleinschreibung,
@@ -526,7 +529,7 @@ class GoogleSheets:
             name = str(g.get("name") or "").strip()
             if is_valid_game_name(name):
                 wanted.append((name, str(g.get("system") or "").strip(),
-                               str(g.get("notes") or "").strip()))
+                               str(g.get("notes") or "").strip(), str(g.get("duration") or "").strip()))
 
         def _do():
             header, rows, _clean, used_rows = self._read_table()
@@ -547,7 +550,7 @@ class GoogleSheets:
 
             known = {normalize(r[1]): r[1] for r in rows}
             added, existing, new_rows = [], [], []
-            for name, system, notes in wanted:
+            for name, system, notes, duration in wanted:
                 key = normalize(name)
                 if key in known:
                     if known[key] not in existing and known[key] not in added:
@@ -555,21 +558,24 @@ class GoogleSheets:
                     continue
                 known[key] = name
                 added.append(name)
-                new_rows.append((name, system, notes))
+                new_rows.append((name, system, notes, duration))
 
             if not added:
                 return added, existing, None
 
-            sys_col = column(SYSTEM_HEADERS, SYSTEM_COLUMN, any(s for _, s, _ in new_rows))
-            notes_col = column(NOTES_HEADERS, NOTES_COLUMN, any(n for _, _, n in new_rows))
+            sys_col = column(SYSTEM_HEADERS, SYSTEM_COLUMN, any(r[1] for r in new_rows))
+            notes_col = column(NOTES_HEADERS, NOTES_COLUMN, any(r[2] for r in new_rows))
+            dur_col = column(DURATION_HEADERS, "", False)
             width = max([2, len(header)] + [len(r) for r in rows])
             rows = [r + [""] * (width - len(r)) for r in rows]
-            for name, system, notes in new_rows:
+            for name, system, notes, duration in new_rows:
                 row = [0, name] + [""] * (width - 2)
                 if sys_col is not None:
                     row[sys_col] = system
                 if notes_col is not None:
                     row[notes_col] = notes
+                if dur_col is not None:
+                    row[dur_col] = duration
                 rows.append(row)
 
             # Zeilen anhängen (erweitert bei Bedarf das Blatt), dann alles

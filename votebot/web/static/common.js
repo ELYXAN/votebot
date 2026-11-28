@@ -36,7 +36,8 @@ function copyText(id) {
 }
 
 // --- Belohnungen: Anzeige je Typ (Dashboard und Einrichtung) ---
-const REWARD_KIND_LABEL = { vote: "vote", random: "random", ai: "ai", trophy_hour: "trophy hour" };
+const REWARD_KIND_LABEL = { vote: "vote", random: "random", ai: "ai", trophy_hour: "trophy hour",
+                            suggest_short: "vorschlag kurz", suggest_long: "vorschlag" };
 function rewardTag(r) {
   return `<span class="tag ${r.kind === "vote" ? "" : esc(r.kind)}">${esc(REWARD_KIND_LABEL[r.kind] || r.kind)}</span>`;
 }
@@ -53,11 +54,17 @@ function rewardDesc(r) {
   if (r.kind === "random") return "Zufällige Punkte";
   if (r.kind === "ai") return "AI-Antwort";
   if (r.kind === "trophy_hour") return "Bucht eine Trophy-Hour-Folge";
+  if (r.kind === "suggest_short") return "Spielvorschlag (kurzes Spiel), wird von dir geprüft";
+  if (r.kind === "suggest_long") return "Spielvorschlag (längeres Spiel), wird von dir geprüft";
   return "Gewicht: " + (r.weight || 1);
 }
 
 // Beschreibung der Belohnung auf Twitch (Zuschauer sehen sie beim Einlösen).
 // Ohne Zahlen, weil der Bereich jederzeit in den Einstellungen änderbar ist.
+const SUGGEST_REWARD_PROMPT = {
+  suggest_short: "Welches kurze Spiel (bis ca. 15 Stunden) soll in die Platin Playlist? Der Streamer prüft deinen Vorschlag, bei Ablehnung gibt es die Punkte zurück.",
+  suggest_long: "Welches Spiel soll in die Platin Playlist? Der Streamer prüft deinen Vorschlag, bei Ablehnung gibt es die Punkte zurück.",
+};
 const TROPHY_REWARD_PROMPT = "Gib deine PSN-ID ein. Du kommst in die Warteschlange für die Trophy Hour.";
 const RANDOM_REWARD_PROMPT = "Spielname eingeben. Dein Vote zählt eine zufällige Anzahl Punkte!";
 
@@ -383,6 +390,48 @@ function askConfirm({ title = "Bist du sicher?", text = "", ok = "OK", cancel = 
   });
 }
 
+// Kurze Rückmeldung unten rechts (z. B. „Gespeichert“), verschwindet von selbst.
+let _toastTimer = null;
+function toast(text, kind = "ok") {
+  const el = $("toast");
+  if (!el) return;
+  el.textContent = text;
+  el.className = `toast show ${kind}`;
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.classList.remove("show"), kind === "err" ? 5000 : 2200);
+}
+
 function showAlert(text, title = "Das hat nicht geklappt") {
   return askConfirm({ title, text, ok: "OK", alertOnly: true });
 }
+
+// --- Seitenleiste (Dashboard und Einrichtung teilen sie) ---
+// Alle Links zeigen auf "/#bereich": Auf dem Dashboard wechselt das nur den
+// Tab, von der Einrichtung aus öffnet es das Dashboard im richtigen Bereich.
+const SIDENAV_HTML = `
+      <a href="/#dashboard" data-view="dashboard" title="Dashboard"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="9" rx="2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="2"/><rect x="3" y="15" width="7.5" height="6" rx="2"/></svg><span>Dashboard</span></a>
+      <a href="/#votes" data-view="votes" title="Votes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l4.5 4.5L20 6.5"/><path d="M4 20h16"/></svg><span>Votes</span><b class="nav-badge hidden" id="nav-votes" title="Nicht erkannte Eingaben"></b></a>
+      <a href="/#games" data-view="games" title="Spiele"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4v1.5a3.5 3.5 0 0 1-6.3 2.1L14 14.5h-4l-.7 1.1A3.5 3.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4z"/><path d="M8 10.5v3M6.5 12h3"/><circle cx="16" cy="11.2" r=".6"/><circle cx="17.6" cy="12.8" r=".6"/></svg><span>Spiele</span><b class="nav-badge hidden" id="nav-games" title="Offene Spielvorschläge"></b></a>
+      <a href="/#trophy" data-view="trophy" title="Trophy Hour"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg><span>Trophy Hour</span><b class="nav-badge hidden" id="nav-trophy" title="Buchungen in der Warteschlange"></b></a>
+      <a href="/#history" data-view="history" title="Verlauf"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Verlauf</span></a>
+      <a href="/#log" data-view="log" title="Live-Log"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12.5 15H17"/></svg><span>Live-Log</span><b class="nav-badge warn hidden" id="nav-log" title="Neue Warnungen oder Fehler"></b></a>
+      <span class="nav-gap"></span>
+      <a href="/setup" data-view="setup" title="Einrichtung"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5l5 5M4 20l5.5-1.5L19 9a2.1 2.1 0 0 0-3-3l-9.5 9.5z"/><path d="M4 4l1 2.5L7.5 7 5 8l-1 2.5L3 8 .5 7 3 6z" transform="translate(1 0)"/></svg><span>Einrichtung</span></a>
+      <a href="/#settings" data-view="settings" title="Einstellungen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Einstellungen</span><b class="nav-badge dot hidden" id="nav-settings" title="Neue Version verfügbar"></b></a>`;
+
+function buildSidenav() {
+  const nav = document.getElementById("sidenav");
+  if (!nav) return;
+  nav.innerHTML = SIDENAV_HTML;
+  const active = nav.dataset.active;
+  if (active) nav.querySelector(`a[data-view="${active}"]`)?.classList.add("active");
+}
+
+// Kopfzeilenhöhe für die klebende Navigation
+function syncTopbar() {
+  const bar = document.querySelector("header.topbar");
+  if (bar) document.documentElement.style.setProperty("--topbar-h", bar.offsetHeight + "px");
+}
+buildSidenav();
+syncTopbar();
+addEventListener("resize", syncTopbar);

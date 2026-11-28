@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header class="topbar">
+  <header class="topbar" id="topbar">
     <img class="logo" src="/static/favicon.svg" alt="" width="40" height="40">
     <h1 class="wordmark">Tally</h1>
     <span class="version-tag" id="app-version" title="Installierte Version"></span>
@@ -16,301 +16,426 @@
     <span class="pill event hidden" id="event-pill" title="Vote-Event läuft"></span>
     <span class="spacer"></span>
     <span class="pill channel hidden" id="channel-label"></span>
-    <button id="btn-toggle" onclick="toggleBot()">▶ Starten</button>
-    <a href="/setup" class="pill"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg> Einrichtung</a>
+    <div class="bot-ctl">
+      <button id="btn-toggle" onclick="toggleBot()">▶ Starten</button>
+      <button class="power" id="btn-quit" onclick="quitTally()" title="Tally beenden" aria-label="Tally beenden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
+    </div>
   </header>
 
-  <div class="container wide">
-    <div class="banner warn hidden" id="scope-warn">
-      ⚠️ Dem Chat-Account fehlt die Schreib-Berechtigung. Vote-Benachrichtigungen können nicht gepostet werden.
-      <a href="/setup">Jetzt in der Einrichtung neu anmelden →</a>
-    </div>
+  <div class="app">
+    <!-- Navigation: links als Seitenleiste, auf schmalen Fenstern als Tab-Leiste -->
+    <nav class="sidenav" id="sidenav" aria-label="Bereiche"></nav>
 
-    <div class="banner update hidden" id="update-banner">
-      <div class="grow">
-        <div><strong id="upd-title">Neue Version verfügbar</strong> <span id="upd-sub"></span></div>
-        <div class="upd-notes hidden" id="upd-notes"></div>
-      </div>
-      <div class="upd-actions">
-        <button class="small ghost" id="upd-toggle" onclick="toggleUpdateNotes()">Was ist neu?</button>
-        <button class="small hidden" id="upd-install" onclick="installUpdate()">Jetzt aktualisieren</button>
-        <a class="pill upd-dl" id="upd-link" href="#" target="_blank" rel="noopener">Zum Download →</a>
-        <button class="small ghost" onclick="dismissUpdate()" title="Bis zur nächsten Version ausblenden">Später</button>
-      </div>
-    </div>
-
-    <div class="banner warn hidden" id="cmd-warn">
-      <div class="grow"><strong>Chat-Befehle:</strong> Tally darf den Chat noch nicht lesen. Melde in der Einrichtung den Account, der in den Chat schreibt, einmal neu an (Schritt „Streamer“ bzw. „Chat“). Danach den Bot neu starten.</div>
-      <a href="/setup" class="pill">Zur Einrichtung →</a>
-    </div>
-
-    <div class="banner error hidden" id="auth-warn">
-      <div class="grow"><strong>Twitch-Anmeldung gestört:</strong><ul id="auth-warn-list"></ul></div>
-      <a href="/setup" class="pill">Zur Einrichtung →</a>
-    </div>
-
-    <div class="banner warn hidden" id="sheet-issues">
-      <div class="grow"><strong>Sheet-Prüfung:</strong><ul id="sheet-issues-list"></ul></div>
-      <button class="secondary hidden" id="btn-cleanup" onclick="cleanupSheet()">Bereinigen</button>
-    </div>
-
-    <!-- KPI-Kacheln: große Zahl, kein Icon -->
-    <div class="kpis">
-      <div class="kpi"><div class="v" id="st-total">0</div><div class="txt"><div class="k">Votes gesamt</div><div class="sub" id="sub-total">seit Messbeginn</div></div></div>
-      <div class="kpi"><div class="v" id="st-votes">0</div><div class="txt"><div class="k">Votes · Session</div><div class="sub" id="sub-votes">in dieser Session</div></div></div>
-      <div class="kpi"><div class="v" id="st-voters">0</div><div class="txt"><div class="k">Voter · Session</div><div class="sub" id="sub-voters">in dieser Session</div></div></div>
-      <div class="kpi"><div class="v" id="st-games">0</div><div class="txt"><div class="k">Spiele</div><div class="sub" id="sub-games">im Google Sheet</div></div></div>
-    </div>
-
-    <!-- Widget-Raster (Anordnung je Fensterbreite über grid-template-areas in style.css) -->
-    <div class="board">
-      <div class="card flexcol a-top">
-        <div class="row between"><h2>Top-Spiele · Gesamt</h2><button class="small secondary" onclick="loadStandings(true)" title="Aus dem Google Sheet aktualisieren">↻</button></div>
-        <div class="chart" id="chart-top"></div>
-        <div class="chart-foot" id="foot-top"></div>
+    <main class="main">
+      <!-- Hinweise gelten für alle Bereiche -->
+      <div class="banner warn hidden" id="scope-warn">
+        ⚠️ Dem Chat-Account fehlt die Schreib-Berechtigung. Vote-Benachrichtigungen können nicht gepostet werden.
+        <a href="/setup">Jetzt in der Einrichtung neu anmelden →</a>
       </div>
 
-      <div class="card flexcol a-ses">
-        <div class="row between"><h2>Meistgevotet · Session</h2><button class="small ghost" onclick="resetStats()" title="Session-Statistiken zurücksetzen (z. B. zu Stream-Beginn)">↺ Reset</button></div>
-        <div class="chart" id="chart-session"></div>
-        <div class="chart-foot" id="foot-session"></div>
-      </div>
-
-      <div class="card flexcol a-dis">
-        <h2>Vote-Verteilung · Session</h2>
-        <div class="chart" id="chart-rewards"></div>
-      </div>
-
-      <div class="card flexcol a-vot">
-        <div class="row between"><h2>Voter · Session</h2><span class="muted" id="voters-count"></span></div>
-        <div class="voters-scroll" id="voters"></div>
-      </div>
-
-      <div class="card a-man">
-        <h2>Manueller Vote</h2>
-        <p class="hint">Reiht einen Vote ein, als käme er über Kanalpunkte (Bot muss laufen).</p>
-        <div class="row">
-          <div style="flex:3 1 9rem"><label>Spielname</label><input type="text" id="mv-game" placeholder="z. B. Minecraft"></div>
-          <div style="flex:1 1 4rem"><label>Anzahl</label><input type="number" id="mv-count" value="1" min="1"></div>
+      <div class="banner update hidden" id="update-banner">
+        <div class="grow">
+          <div><strong id="upd-title">Neue Version verfügbar</strong> <span id="upd-sub"></span></div>
+          <div class="upd-notes hidden" id="upd-notes"></div>
         </div>
-        <div class="row mt"><button onclick="manualVote()">Vote einreihen</button></div>
-        <div class="msg" id="msg-mv"></div>
-        <label>Schnellauswahl · Top-Spiele</label>
-        <div class="quick" id="mv-quick"></div>
+        <div class="upd-actions">
+          <button class="small ghost" id="upd-toggle" onclick="toggleUpdateNotes()">Was ist neu?</button>
+          <button class="small hidden" id="upd-install" onclick="installUpdate()">Jetzt aktualisieren</button>
+          <a class="pill upd-dl" id="upd-link" href="#" target="_blank" rel="noopener">Zum Download →</a>
+          <button class="small ghost" onclick="dismissUpdate()" title="Bis zur nächsten Version ausblenden">Später</button>
+        </div>
+      </div>
 
-        <hr class="sep">
-        <h3>Neues Spiel aufnehmen</h3>
-        <p class="hint">Trägt ein Spiel mit 0 Votes in die Voting-Liste im Google Sheet ein, auf Wunsch mit Plattform und Besonderheiten. Danach kann sofort dafür gevotet werden.</p>
-        <div class="row">
-          <div style="flex:1 1 100%"><label class="first">Spielname</label><input type="text" id="ng-name" placeholder="Name des Spiels" maxlength="150" onkeydown="if(event.key==='Enter')addGame()"></div>
-          <div style="flex:1 1 8rem"><label>Plattform</label>
-            <select id="ng-system">
-              <option value="">Keine Angabe</option>
-              <option value="PS5">PS5</option>
-              <option value="PS4">PS4</option>
-              <option value="PS3">PS3</option>
-              <option value="PS4/PS5">PS4/PS5</option>
-            </select>
+      <div class="banner warn hidden" id="cmd-warn">
+        <div class="grow"><strong>Chat-Befehle:</strong> Tally darf den Chat noch nicht lesen. Melde in der Einrichtung den Account, der in den Chat schreibt, einmal neu an (Schritt „Streamer“ bzw. „Chat“). Danach den Bot neu starten.</div>
+        <a href="/setup" class="pill">Zur Einrichtung →</a>
+      </div>
+
+      <div class="banner error hidden" id="auth-warn">
+        <div class="grow"><strong>Twitch-Anmeldung gestört:</strong><ul id="auth-warn-list"></ul></div>
+        <a href="/setup" class="pill">Zur Einrichtung →</a>
+      </div>
+
+      <div class="banner warn hidden" id="sheet-issues">
+        <div class="grow"><strong>Sheet-Prüfung:</strong><ul id="sheet-issues-list"></ul></div>
+        <button class="secondary hidden" id="btn-cleanup" onclick="cleanupSheet()">Bereinigen</button>
+      </div>
+
+      <!-- ========== Dashboard ========== -->
+      <section class="view" data-view="dashboard" data-title="Dashboard">
+        <div class="kpis">
+          <div class="kpi"><div class="v" id="st-total">0</div><div class="txt"><div class="k">Votes gesamt</div><div class="sub" id="sub-total">seit Messbeginn</div></div></div>
+          <div class="kpi"><div class="v" id="st-votes">0</div><div class="txt"><div class="k">Votes · Session</div><div class="sub" id="sub-votes">in dieser Session</div></div></div>
+          <div class="kpi"><div class="v" id="st-voters">0</div><div class="txt"><div class="k">Voter · Session</div><div class="sub" id="sub-voters">in dieser Session</div></div></div>
+          <div class="kpi"><div class="v" id="st-games">0</div><div class="txt"><div class="k">Spiele</div><div class="sub" id="sub-games">im Google Sheet</div></div></div>
+        </div>
+
+        <div class="dash">
+          <div class="card flexcol d-top">
+            <div class="row between"><h2>Top-Spiele · Gesamt</h2><button class="refresh-btn icon-only" data-refresh="standings" title="Aus dem Google Sheet neu laden" aria-label="Aus dem Google Sheet neu laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg></button></div>
+            <div class="chart" id="chart-top"></div>
+            <div class="chart-foot" id="foot-top"></div>
           </div>
-          <div style="flex:2 1 11rem"><label>Besonderheiten</label><input type="text" id="ng-notes" placeholder="z. B. Doppelplatin möglich" maxlength="200" onkeydown="if(event.key==='Enter')addGame()"></div>
+          <div class="card flexcol d-ses">
+            <div class="row between"><h2>Meistgevotet · Session</h2><button class="refresh-btn reset-btn" onclick="resetStats()" title="Session-Statistiken zurücksetzen (z. B. zu Stream-Beginn)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4.5h4.5"/></svg><span>Zurücksetzen</span></button></div>
+            <div class="chart" id="chart-session"></div>
+            <div class="chart-foot" id="foot-session"></div>
+          </div>
+          <div class="card flexcol d-dis">
+            <h2>Vote-Verteilung · Session</h2>
+            <div class="chart" id="chart-rewards"></div>
+          </div>
+          <div class="card flexcol d-vot">
+            <div class="row between"><h2>Voter · Session</h2><span class="muted" id="voters-count"></span></div>
+            <div class="voters-scroll" id="voters"></div>
+          </div>
         </div>
-        <div class="row mt"><button class="secondary" id="btn-add-game" onclick="addGame()">Zum Sheet hinzufügen</button></div>
-        <div class="msg" id="msg-ng"></div>
-      </div>
+      </section>
 
-      <div class="card flexcol a-rec">
-        <div class="row between"><h2>Letzte Votes</h2><span class="muted" id="rec-count"></span></div>
-        <p class="hint">Falsch zugeordnet? <b>Umbuchen</b> verschiebt die Punkte auf ein anderes Spiel, <b>Rückgängig</b> nimmt sie zurück. Die Kanalpunkte bleiben dabei abgezogen.</p>
-        <div class="rec-list" id="rec-list"></div>
-        <div class="msg" id="msg-rec"></div>
-      </div>
+      <!-- ========== Live-Log ========== -->
+      <section class="view" data-view="log" data-title="Live-Log" hidden>
+        <header class="view-head">
+          <div><h2>Live-Log</h2><p>Alles, was Tally gerade tut: Votes, Chat-Nachrichten, Verbindungen und Fehler. Neue Zeilen erscheinen sofort.</p></div>
+          <div class="head-actions">
+            <div class="chip-toggle" id="log-filter" role="group" aria-label="Filter">
+              <button type="button" data-filter="all" class="active">Alle</button>
+              <button type="button" data-filter="warn">Warnungen &amp; Fehler</button>
+            </div>
+            <button class="small ghost" onclick="clearLog()">Leeren</button>
+          </div>
+        </header>
+        <div class="log log-full" id="log"></div>
+      </section>
 
-      <div class="card a-th" id="th-card">
-        <div class="row between">
-          <h2>🎙️ Trophy Hour</h2>
-          <span class="th-head"><span class="muted" id="th-sub"></span>
-            <button class="small secondary" onclick="loadTrophy(true)" title="Aus dem Google Sheet aktualisieren">↻</button></span>
+      <!-- ========== Votes ========== -->
+      <section class="view" data-view="votes" data-title="Votes" hidden>
+        <header class="view-head">
+          <div><h2>Votes</h2><p>Votes von Hand eintragen, ein Vote-Event starten, falsche Votes korrigieren und nicht erkannte Eingaben zuordnen.</p></div>
+        </header>
+
+        <div class="toolbar">
+          <div class="tool">
+            <div class="tool-title">Manueller Vote</div>
+            <div class="tool-row">
+              <input type="text" id="mv-game" placeholder="Spielname" aria-label="Spielname" onkeydown="if(event.key==='Enter')manualVote()">
+              <input type="number" id="mv-count" value="1" min="1" aria-label="Anzahl" title="Anzahl" style="width:7.5rem">
+              <button onclick="manualVote()">Einreihen</button>
+            </div>
+            <div class="msg" id="msg-mv"></div>
+            <div class="quick-label">Schnellauswahl · Top-Spiele</div>
+            <div class="quick-grid" id="mv-quick"></div>
+          </div>
+          <div class="tool">
+            <div class="tool-title">Vote-Event <span class="muted">· alle Votes zählen mehrfach, Ankündigung im Chat</span></div>
+            <div id="event-idle">
+              <div class="tool-row">
+                <select id="ev-mult" aria-label="Faktor"><option value="2">×2 doppelt</option><option value="3">×3 dreifach</option></select>
+                <input type="number" id="ev-min" value="30" min="5" max="240" step="5" aria-label="Minuten" title="Minuten" style="width:8.5rem">
+                <button onclick="startEvent()">🔥 Starten</button>
+              </div>
+            </div>
+            <div class="event-live hidden" id="event-live">
+              <div class="ev-count"><span id="ev-mult-live">×2</span><b id="ev-left">--:--</b><small>verbleibend</small></div>
+              <button class="small danger" onclick="stopEvent()">Event beenden</button>
+            </div>
+            <div class="msg" id="msg-ev"></div>
+          </div>
         </div>
-        <div class="empty hidden" id="th-missing"></div>
-        <div class="grid autofit th-grid" id="th-body">
+
+        <div class="seg" data-view="votes" role="tablist">
+          <button data-pane="recent" role="tab">Letzte Votes <span class="seg-n" id="rec-count"></span></button>
+          <button data-pane="unmatched" role="tab">Nicht erkannt <span class="seg-n" id="unm-count"></span></button>
+        </div>
+
+        <div class="pane" data-pane="recent">
+          <p class="pane-desc">Falsch zugeordnet? <b>Umbuchen</b> verschiebt die Punkte auf ein anderes Spiel, <b>Rückgängig</b> nimmt sie zurück. Die Kanalpunkte bleiben dabei abgezogen.</p>
+          <div class="surface"><div class="rec-list" id="rec-list"></div></div>
+          <div class="msg" id="msg-rec"></div>
+        </div>
+
+        <div class="pane" data-pane="unmatched" hidden>
+          <p class="pane-desc">Eingaben, zu denen Tally kein Spiel gefunden hat. <b>Zuordnen</b> merkt sich die Schreibweise für künftige Votes, <b>Als Spiel aufnehmen</b> trägt sie ins Sheet ein.</p>
+          <div class="unm-list" id="unm-list"></div>
+          <div class="msg" id="msg-unm"></div>
+          <div class="hidden" id="alias-wrap">
+            <h3 class="sec-title">Gelernte Schreibweisen</h3>
+            <div class="alias-list" id="alias-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== Spiele ========== -->
+      <section class="view" data-view="games" data-title="Spiele" hidden>
+        <header class="view-head">
+          <div><h2>Spiele</h2><p>Die Voting-Liste pflegen: Vorschläge aus dem Chat prüfen, gespielte Spiele in die Hall of Fame verschieben und neue Spiele aufnehmen.</p></div>
+        </header>
+
+        <div class="seg" data-view="games" role="tablist">
+          <button data-pane="suggestions" role="tab">Vorschläge <span class="seg-n" id="sug-count"></span></button>
+          <button data-pane="played" role="tab">Spiel gespielt</button>
+          <button data-pane="add" role="tab">Neues Spiel</button>
+        </div>
+
+        <div class="pane" data-pane="suggestions">
+          <div class="pane-bar">
+            <p class="pane-desc">Vorschläge für die Platin Playlist aus den Kanalpunkten. Die Einlösung bleibt bei Twitch offen, bis du entscheidest: <b>Aufnehmen</b> trägt das Spiel mit 0 Votes ein, <b>Ablehnen</b> erstattet die Punkte.</p>
+            <label class="inline-switch"><input type="checkbox" role="switch" id="sug-announce" checked> Im Chat Bescheid geben</label>
+          </div>
+          <div class="sug-list" id="sug-list"></div>
+          <div class="msg" id="msg-sug"></div>
+          <div class="hidden" id="sug-recent-wrap">
+            <h3 class="sec-title">Zuletzt entschieden</h3>
+            <div class="surface"><div class="sug-recent" id="sug-recent"></div></div>
+          </div>
+        </div>
+
+        <div class="pane" data-pane="played" hidden>
+          <p class="pane-desc">Nimmt das Spiel aus der Abstimmung und trägt es mit Datum und Votes ins Blatt „Hall of Fame“ ein (gibt es keins, legt Tally „Gespielt“ an). Vorher wird das Sheet gesichert.</p>
+          <div class="surface form-surface">
+            <div class="form-grid wide-row two">
+              <div class="span-2"><label class="first">Spiel</label><div class="unm-select"><select id="pl-game" aria-label="Gespieltes Spiel"></select></div></div>
+              <div class="form-actions span-2">
+                <button id="btn-played" onclick="markPlayed()">Als gespielt markieren</button>
+                <label class="inline-switch"><input type="checkbox" role="switch" id="pl-announce" checked> Im Chat ankündigen</label>
+              </div>
+            </div>
+            <div class="msg" id="msg-pl"></div>
+          </div>
+          <div class="pl-list" id="pl-list"></div>
+        </div>
+
+        <div class="pane" data-pane="add" hidden>
+          <p class="pane-desc">Trägt ein Spiel mit 0 Votes in die Voting-Liste im Google Sheet ein, auf Wunsch mit Plattform und Besonderheiten. Danach kann sofort dafür gevotet werden.</p>
+          <div class="surface form-surface">
+            <div class="form-grid wide-row">
+              <div class="span-2"><label class="first">Spielname</label><input type="text" id="ng-name" placeholder="Name des Spiels" maxlength="150" onkeydown="if(event.key==='Enter')addGame()"></div>
+              <div><label class="first">Plattform</label>
+                <select id="ng-system">
+                  <option value="">Keine Angabe</option>
+                  <option value="PS5">PS5</option>
+                  <option value="PS4">PS4</option>
+                  <option value="PS3">PS3</option>
+                  <option value="PS4/PS5">PS4/PS5</option>
+                </select>
+              </div>
+              <div><label class="first">Besonderheiten</label><input type="text" id="ng-notes" placeholder="z. B. Doppelplatin möglich" maxlength="200" onkeydown="if(event.key==='Enter')addGame()"></div>
+              <div class="form-actions span-2"><button id="btn-add-game" onclick="addGame()">Zum Sheet hinzufügen</button></div>
+            </div>
+            <div class="msg" id="msg-ng"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== Trophy Hour ========== -->
+      <section class="view" data-view="trophy" data-title="Trophy Hour" hidden>
+        <header class="view-head">
+          <div><h2>Trophy Hour</h2><p>Die Warteschlange für den Podcast: Buchungen aus den Kanalpunkten abhaken und nachsehen, welche Spiele schon besprochen wurden.</p></div>
+          <div class="head-actions"><span class="muted" id="th-sub"></span>
+            <button class="refresh-btn" data-refresh="trophy" title="Aus dem Google Sheet neu laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg><span>Aktualisieren</span></button></div>
+        </header>
+        <div class="empty surface hidden" id="th-missing"></div>
+        <div class="split" id="th-body">
           <div>
-            <h3>Warteschlange</h3>
-            <p class="hint">Gebucht über die Kanalpunkte, in der Reihenfolge der Liste. <b>Abgedreht</b> trägt Datum und die besprochenen Spiele ins Sheet ein.</p>
+            <div class="tool th-add">
+              <div class="tool-title">Buchung von Hand eintragen <span class="muted">· z. B. außerhalb der Kanalpunkte vereinbart</span></div>
+              <div class="tool-row">
+                <input type="text" id="th-new-user" maxlength="40" placeholder="Einlöser (Twitch-Name)" aria-label="Einlöser">
+                <input type="text" id="th-new-psn" maxlength="16" placeholder="PSN-ID" aria-label="PSN-ID" onkeydown="if(event.key==='Enter')trophyBook()">
+                <button onclick="trophyBook()">Eintragen</button>
+              </div>
+              <div class="msg" id="msg-th"></div>
+            </div>
+            <h3 class="sec-title">Warteschlange</h3>
+            <p class="pane-desc">In der Reihenfolge der Liste. <b>Abgedreht</b> trägt Datum und die besprochenen Spiele ins Sheet ein.</p>
             <div class="th-queue" id="th-queue"></div>
-            <details class="th-add">
-              <summary>Buchung von Hand eintragen</summary>
-              <div class="row">
-                <div style="flex:1 1 8rem"><label class="first">Einlöser (Twitch)</label><input type="text" id="th-new-user" maxlength="40"></div>
-                <div style="flex:1 1 8rem"><label class="first">PSN-ID</label><input type="text" id="th-new-psn" maxlength="16" onkeydown="if(event.key==='Enter')trophyBook()"></div>
-              </div>
-              <div class="row mt"><button class="secondary small" onclick="trophyBook()">Eintragen</button></div>
-            </details>
-            <div class="msg" id="msg-th"></div>
           </div>
           <div>
-            <h3>Besprochene Spiele</h3>
+            <h3 class="sec-title first">Besprochene Spiele</h3>
             <input type="search" id="th-search" placeholder="Spiel suchen: schon besprochen?" oninput="renderTrophyGames()">
-            <div class="th-games" id="th-games"></div>
-            <h3 class="mt-h3">Zuletzt abgedreht</h3>
-            <div class="th-episodes" id="th-episodes"></div>
+            <div class="surface"><div class="th-games" id="th-games"></div></div>
+            <h3 class="sec-title">Zuletzt abgedreht</h3>
+            <div class="surface"><div class="th-episodes" id="th-episodes"></div></div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="card a-his">
-        <div class="row between"><h2>Session-Verlauf</h2><span class="muted" id="his-sub"></span></div>
-        <div class="his-chart" id="his-chart"></div>
-        <div class="his-list" id="his-list"></div>
-      </div>
+      <!-- ========== Verlauf ========== -->
+      <section class="view" data-view="history" data-title="Verlauf" hidden>
+        <header class="view-head">
+          <div><h2>Verlauf</h2><p>Alle bisherigen Stream-Sessions mit Votes, Votern und den beliebtesten Spielen.</p></div>
+          <div class="head-actions"><span class="muted" id="his-sub"></span></div>
+        </header>
+        <div class="surface pad"><div class="his-chart" id="his-chart"></div></div>
+        <h3 class="sec-title">Sessions</h3>
+        <div class="surface"><div class="his-list" id="his-list"></div></div>
+      </section>
 
-      <div class="card a-act">
-        <h2>Aktionen</h2>
-        <h3>Vote-Event</h3>
-        <p class="hint">Eine Zeit lang zählen alle Votes mehrfach (auch Random Votes, nicht manuelle). Start und Ende werden im Chat angekündigt.</p>
-        <div id="event-idle">
-          <div class="row">
-            <div style="flex:1 1 6rem"><label class="first">Faktor</label>
-              <select id="ev-mult"><option value="2">×2 doppelt</option><option value="3">×3 dreifach</option></select></div>
-            <div style="flex:1 1 6rem"><label class="first">Minuten</label><input type="number" id="ev-min" value="30" min="5" max="240" step="5"></div>
-          </div>
-          <div class="row mt"><button onclick="startEvent()">🔥 Event starten</button></div>
-        </div>
-        <div class="event-live hidden" id="event-live">
-          <div class="ev-count"><span id="ev-mult-live">×2</span><b id="ev-left">--:--</b><small>verbleibend</small></div>
-          <button class="small danger" onclick="stopEvent()">Event beenden</button>
-        </div>
-        <div class="msg" id="msg-ev"></div>
+      <!-- ========== Einstellungen ========== -->
+      <section class="view" data-view="settings" data-title="Einstellungen" hidden>
+        <header class="view-head">
+          <div><h2>Einstellungen</h2><p>Änderungen werden sofort gespeichert. Twitch-Konten und Google-Zugang richtest du unter <a href="/setup">Einrichtung</a> ein.</p></div>
+        </header>
 
-        <hr class="sep">
-        <h3>Spiel gespielt</h3>
-        <p class="hint">Nimmt das Spiel aus der Abstimmung und trägt es mit Datum und Votes ins Blatt „Hall of Fame“ ein (gibt es keins, legt Tally „Gespielt“ an). Vorher wird das Sheet gesichert.</p>
-        <div class="unm-select"><select id="pl-game" aria-label="Gespieltes Spiel"></select></div>
-        <label class="toggle-row"><span class="tt"><span class="tl">Im Chat ankündigen</span></span>
-          <input type="checkbox" role="switch" id="pl-announce" checked></label>
-        <div class="row mt"><button class="secondary" id="btn-played" onclick="markPlayed()">Als gespielt markieren</button></div>
-        <div class="msg" id="msg-pl"></div>
-        <div class="pl-list" id="pl-list"></div>
-      </div>
+        <div class="settings">
+          <nav class="seg vertical" data-view="settings" role="tablist" aria-label="Einstellungen">
+            <button data-pane="general" role="tab">Allgemein</button>
+            <button data-pane="chat" role="tab">Chat</button>
+            <button data-pane="rewards" role="tab">Belohnungen</button>
+            <button data-pane="sheet" role="tab">Google Sheet</button>
+            <button data-pane="ai" role="tab">AI-Chat</button>
+            <button data-pane="app" role="tab">App &amp; Updates</button>
+          </nav>
 
-      <div class="card flexcol a-unm">
-        <div class="row between"><h2>Nicht erkannt</h2><span class="muted" id="unm-count"></span></div>
-        <p class="hint">Eingaben, zu denen Tally kein Spiel gefunden hat. <b>Zuordnen</b> merkt sich die Schreibweise für künftige Votes, <b>Als Spiel aufnehmen</b> trägt sie ins Sheet ein.</p>
-        <div class="unm-list" id="unm-list"></div>
-        <div class="hidden" id="alias-wrap">
-          <h3 class="alias-title">Gelernte Schreibweisen</h3>
-          <div class="alias-list" id="alias-list"></div>
-        </div>
-        <div class="msg" id="msg-unm"></div>
-      </div>
-
-      <div class="card a-rew">
-        <h2>Belohnungen</h2>
-        <div class="grid autofit">
-          <div>
-            <h3>Verknüpfte Belohnungen</h3>
-            <div id="reward-list"></div>
-          </div>
-          <div>
-            <h3>Neue Belohnung anlegen</h3>
-            <label class="first">Name</label>
-            <input type="text" id="nr-title" placeholder="z. B. Mega Vote">
-            <div class="row">
-              <div style="flex:1 1 100%"><label>Typ</label>
-                <select id="nr-kind" onchange="onNewKind()">
-                  <option value="vote">Vote (zählt ins Sheet)</option>
-                  <option value="random">Random Vote (zufällige Punkte)</option>
-                  <option value="ai">AI-Chat</option>
-                  <option value="trophy_hour">Trophy Hour (Folge buchen, Eingabe: PSN-ID)</option>
-                </select>
+          <div class="settings-body">
+            <!-- Allgemein -->
+            <div class="pane" data-pane="general">
+              <h3 class="sec-title first">Votes erkennen</h3>
+              <div class="set-list">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Fuzzy-Match-Schwelle</div><div class="sr-desc">Wie genau eine Eingabe zu einem Spiel passen muss (0–100). Höher = strenger.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="set-score" min="0" max="100" value="80" data-autosave aria-label="Fuzzy-Match-Schwelle"></div>
+                </div>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Punkte erstatten</span><span class="sr-desc">Wenn Tally zu einer Eingabe kein Spiel findet, gibt es die Kanalpunkte zurück.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="set-refund" data-autosave></span>
+                </label>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Name für manuelle Votes</div><div class="sr-desc">So erscheinen Votes aus dem Dashboard im Chat und in der Statistik.</div></div>
+                  <div class="sr-ctrl"><input type="text" id="set-manual-user" placeholder="Dashboard" data-autosave aria-label="Name für manuelle Votes"></div>
+                </div>
               </div>
-              <div style="flex:1 1 4.5rem"><label>Kosten</label><input type="number" id="nr-cost" value="500" min="0" step="50"></div>
-              <div style="flex:1 1 4.5rem" id="nr-weight-wrap"><label>Gewicht</label><input type="number" id="nr-weight" value="5" min="1"></div>
-              <div style="flex:1 1 100%"><label>Einlösbar</label>
-                <select id="nr-limit">
-                  <option value="none">Beliebig oft</option>
-                  <option value="stream">1× pro Stream (insgesamt)</option>
-                  <option value="user_stream">1× pro Zuschauer und Stream</option>
-                </select>
+              <h3 class="sec-title">Random Vote</h3>
+              <div class="set-list">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Zufällige Punkte pro Einlösung</div><div class="sr-desc">Bei jeder Einlösung wird in diesem Bereich gewürfelt (Grenzen inklusive).</div></div>
+                  <div class="sr-ctrl range">
+                    <input type="number" id="set-random-min" value="1" min="1" max="1000" data-autosave aria-label="von" title="von">
+                    <span class="muted">bis</span>
+                    <input type="number" id="set-random-max" value="20" min="1" max="1000" data-autosave aria-label="bis" title="bis">
+                  </div>
+                </div>
               </div>
             </div>
-            <p class="hint hidden" id="nr-th-hint" style="margin:.7rem 0 0">Zuschauer geben beim Einlösen ihre PSN-ID ein. Tally trägt die Buchung in das Blatt „Trophy Hour Liste“ ein und nennt im Chat den Platz in der Warteschlange.</p>
-            <p class="hint hidden" id="nr-random-hint" style="margin:.7rem 0 0">Bei jeder Einlösung wird neu gewürfelt, der Chat zeigt die gewürfelten Punkte an. Wie viele Punkte möglich sind, legst du unter Einstellungen → Random Vote fest.</p>
-            <div class="row mt"><button onclick="createReward()">Auf Twitch anlegen</button></div>
-            <div class="msg" id="msg-reward"></div>
+
+            <!-- Chat -->
+            <div class="pane" data-pane="chat" hidden>
+              <h3 class="sec-title first">Chat</h3>
+              <div class="set-list">
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Chat-Befehle <span class="muted" id="cmd-state"></span></span><span class="sr-desc">!top · !rang &lt;Spiel&gt; · !votes · !info · !th · !tally. Wirkt nach dem nächsten Bot-Start.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="set-commands" data-autosave></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Meilensteine</span><span class="sr-desc">Neuer Spitzenreiter und Votes-Marken (100, 250, 500, dann alle 500), höchstens alle 10 Minuten.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="set-milestones" data-autosave></span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Belohnungen -->
+            <div class="pane" data-pane="rewards" hidden>
+              <h3 class="sec-title first">Verknüpfte Belohnungen</h3>
+              <p class="pane-desc">„Einlösbar“ ändert die Belohnung direkt auf Twitch. „Entfernen“ trennt sie nur von Tally.</p>
+              <div class="surface"><div id="reward-list"></div></div>
+
+              <h3 class="sec-title">Neue Belohnung anlegen</h3>
+              <div class="surface form-surface">
+                <div class="form-grid">
+                  <div class="span-2"><label class="first">Typ</label>
+                    <select id="nr-kind" onchange="onNewKind()">
+                      <option value="vote">Vote (zählt ins Sheet)</option>
+                      <option value="random">Random Vote (zufällige Punkte)</option>
+                      <option value="ai">AI-Chat</option>
+                      <option value="trophy_hour">Trophy Hour (Folge buchen, Eingabe: PSN-ID)</option>
+                      <option value="suggest_short">Vorschlag Platin Playlist (kurzes Spiel)</option>
+                      <option value="suggest_long">Vorschlag Platin Playlist (längeres Spiel)</option>
+                    </select>
+                  </div>
+                  <div class="span-2"><label class="first">Name auf Twitch</label><input type="text" id="nr-title" placeholder="z. B. Mega Vote"></div>
+                  <div><label class="first">Kosten (Kanalpunkte)</label><input type="number" id="nr-cost" value="500" min="0" step="50"></div>
+                  <div id="nr-weight-wrap"><label class="first">Gewicht (zählt als … Votes)</label><input type="number" id="nr-weight" value="5" min="1"></div>
+                  <div class="span-2"><label class="first">Einlösbar</label>
+                    <select id="nr-limit">
+                      <option value="none">Beliebig oft</option>
+                      <option value="stream">1× pro Stream (insgesamt)</option>
+                      <option value="user_stream">1× pro Zuschauer und Stream</option>
+                    </select>
+                  </div>
+                  <p class="pane-desc span-2 hidden" id="nr-sug-hint">Zuschauer geben einen Spielnamen ein. Der Vorschlag landet unter <b>Spiele → Vorschläge</b>: <b>Aufnehmen</b> trägt das Spiel mit 0 Votes in die Voting-Liste ein, <b>Ablehnen</b> erstattet die Kanalpunkte. Steht das Spiel schon in der Liste, gibt es die Punkte sofort zurück.</p>
+                  <p class="pane-desc span-2 hidden" id="nr-th-hint">Zuschauer geben beim Einlösen ihre PSN-ID ein. Tally trägt die Buchung in das Blatt „Trophy Hour Liste“ ein und nennt im Chat den Platz in der Warteschlange.</p>
+                  <p class="pane-desc span-2 hidden" id="nr-random-hint">Bei jeder Einlösung wird neu gewürfelt, der Chat zeigt die gewürfelten Punkte an. Den Bereich legst du unter <b>Allgemein → Random Vote</b> fest.</p>
+                  <div class="form-actions span-2"><button onclick="createReward()">Auf Twitch anlegen</button></div>
+                </div>
+                <div class="msg" id="msg-reward"></div>
+              </div>
+            </div>
+
+            <!-- Google Sheet -->
+            <div class="pane" data-pane="sheet" hidden>
+              <h3 class="sec-title first">Verbindung</h3>
+              <div class="set-list">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Google Sheet testen</div><div class="sr-desc">Prüft, ob Tally das Sheet lesen und beschreiben kann. Ein anderes Sheet wählst du im Einrichtungs-Assistenten.</div></div>
+                  <div class="sr-ctrl"><button class="secondary small" onclick="testSheet()">Verbindung testen</button></div>
+                </div>
+              </div>
+              <div class="msg" id="msg-ai2"></div>
+              <h3 class="sec-title">Sicherungen</h3>
+              <div class="pane-bar">
+                <p class="pane-desc">Tally sichert das Sheet einmal am Tag und vor riskanten Aktionen. Wiederherstellen schreibt den gesicherten Stand zurück; der aktuelle wird vorher selbst gesichert.</p>
+                <button class="secondary small" id="btn-backup" onclick="backupNow()">Jetzt sichern</button>
+              </div>
+              <div class="surface"><div class="bk-list" id="bk-list"></div></div>
+              <div class="msg" id="msg-bk"></div>
+            </div>
+
+            <!-- AI -->
+            <div class="pane" data-pane="ai" hidden>
+              <h3 class="sec-title first">AI-Chat</h3>
+              <p class="pane-desc">Für die Belohnung „AI-Chat“: Tally beantwortet die Frage des Zuschauers mit OpenAI. Ohne Key werden die Punkte erstattet.</p>
+              <div class="set-list">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">OpenAI-Modell</div><div class="sr-desc">z. B. gpt-4o</div></div>
+                  <div class="sr-ctrl"><input type="text" id="set-model" placeholder="gpt-4o" aria-label="OpenAI-Modell"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">OpenAI API-Key <span class="muted" id="key-set-label"></span></div><div class="sr-desc">Leer lassen, um den gespeicherten Key zu behalten.</div></div>
+                  <div class="sr-ctrl"><input type="password" id="set-key" placeholder="sk-…" aria-label="OpenAI API-Key"></div>
+                </div>
+              </div>
+              <div class="form-actions"><button class="secondary" onclick="saveOpenAI()">AI speichern</button></div>
+              <div class="msg" id="msg-ai"></div>
+            </div>
+
+            <!-- App -->
+            <div class="pane" data-pane="app" hidden>
+              <h3 class="sec-title first">Start</h3>
+              <div class="set-list">
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Autostart</span><span class="sr-desc">Bot beim Start von Tally automatisch starten.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="set-autostart" data-autosave></span>
+                </label>
+              </div>
+              <h3 class="sec-title">Updates</h3>
+              <div class="set-list">
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Nach Updates suchen</span><span class="sr-desc" id="upd-info">beim Start und alle 6 Stunden auf GitHub</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="set-update" data-autosave></span>
+                </label>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Jetzt prüfen</div><div class="sr-desc">Fragt sofort bei GitHub nach einer neuen Version.</div></div>
+                  <div class="sr-ctrl"><button class="secondary small" id="btn-upd-check" onclick="checkUpdate()">Nach Updates suchen</button></div>
+                </div>
+              </div>
+              <div class="msg" id="msg-settings"></div>
+            </div>
           </div>
         </div>
-      </div>
-
-      <div class="card a-set">
-        <h2>Einstellungen</h2>
-        <div class="grid autofit">
-          <div>
-            <h3>Bot</h3>
-            <label class="first">Fuzzy-Match-Schwelle (0–100)</label>
-            <input type="number" id="set-score" min="0" max="100" value="80">
-            <label>Name für manuelle Votes</label>
-            <input type="text" id="set-manual-user" placeholder="Dashboard">
-            <label>Random Vote: zufällige Punkte pro Einlösung</label>
-            <div class="row">
-              <div style="flex:1 1 4.5rem"><label class="first">von</label><input type="number" id="set-random-min" value="1" min="1" max="1000"></div>
-              <div style="flex:1 1 4.5rem"><label class="first">bis</label><input type="number" id="set-random-max" value="20" min="1" max="1000"></div>
-            </div>
-            <div class="toggles">
-              <label class="toggle-row">
-                <span class="tt"><span class="tl">Punkte erstatten</span><span class="ts">wenn kein Spiel erkannt wird</span></span>
-                <input type="checkbox" role="switch" id="set-refund">
-              </label>
-              <label class="toggle-row">
-                <span class="tt"><span class="tl">Chat-Befehle <span class="muted" id="cmd-state"></span></span><span class="ts">!top · !rang &lt;Spiel&gt; · !votes · !th · !tally, wirkt nach dem nächsten Bot-Start</span></span>
-                <input type="checkbox" role="switch" id="set-commands">
-              </label>
-              <label class="toggle-row">
-                <span class="tt"><span class="tl">Meilensteine im Chat</span><span class="ts">neuer Spitzenreiter, Votes-Marken (100, 250, 500, dann alle 500); höchstens alle 10 Minuten</span></span>
-                <input type="checkbox" role="switch" id="set-milestones">
-              </label>
-              <label class="toggle-row">
-                <span class="tt"><span class="tl">Autostart</span><span class="ts">Bot beim Start von Tally automatisch starten</span></span>
-                <input type="checkbox" role="switch" id="set-autostart">
-              </label>
-              <label class="toggle-row">
-                <span class="tt"><span class="tl">Nach Updates suchen</span><span class="ts" id="upd-info">beim Start und alle 6 Stunden auf GitHub</span></span>
-                <input type="checkbox" role="switch" id="set-update">
-              </label>
-            </div>
-            <div class="row mt">
-              <button class="secondary" onclick="saveSettings()">Speichern</button>
-              <button class="ghost" id="btn-upd-check" onclick="checkUpdate()">Jetzt nach Updates suchen</button>
-              <button class="danger hidden" id="btn-quit" onclick="quitTally()" title="Tally läuft im Hintergrund. Hier oder über das Tally-Symbol neben der Uhr beenden.">Tally beenden</button>
-            </div>
-            <div class="msg" id="msg-settings"></div>
-          </div>
-          <div>
-            <h3>AI &amp; Sheet</h3>
-            <label class="first">OpenAI-Modell</label>
-            <input type="text" id="set-model" placeholder="gpt-4o">
-            <label>OpenAI API-Key <span class="muted" id="key-set-label"></span></label>
-            <input type="password" id="set-key" placeholder="leer lassen = unverändert">
-            <div class="row mt">
-              <button class="secondary" onclick="saveOpenAI()">AI speichern</button>
-              <button class="ghost" onclick="testSheet()">Sheet testen</button>
-            </div>
-            <div class="msg" id="msg-ai2"></div>
-
-            <h3 class="mt-h3">Sheet-Sicherung</h3>
-            <p class="hint">Tally sichert das Sheet einmal am Tag und vor riskanten Aktionen. Wiederherstellen schreibt den gesicherten Stand zurück; der aktuelle wird vorher selbst gesichert.</p>
-            <div class="bk-list" id="bk-list"></div>
-            <div class="row mt"><button class="secondary small" id="btn-backup" onclick="backupNow()">Jetzt sichern</button></div>
-            <div class="msg" id="msg-bk"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card flexcol a-log">
-        <div class="row between"><h2>Live-Log</h2><button class="small ghost" onclick="clearLog()">Leeren</button></div>
-        <div class="log" id="log"></div>
-      </div>
-    </div>
+      </section>
+    </main>
   </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Während des Ein-Klick-Updates: Tally beendet sich und startet neu -->
   <div class="update-overlay hidden" id="upd-overlay" role="status" aria-live="polite">

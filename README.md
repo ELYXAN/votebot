@@ -123,18 +123,29 @@ Um selbst wieder in den Entwickler-Modus zu wechseln: `app_credentials.json` lö
 
 ## 📊 Dashboard
 
-Nach der Einrichtung bietet das Dashboard:
+Links eine Seitenleiste mit Bereichen (auf schmalen Fenstern als Tab-Leiste).
+Jeder Bereich hat eine eigene Adresse, z. B. `localhost:17563/#trophy`.
 
-- **Start/Stopp** des Bots per Knopfdruck
-- **Live-Log** aller Ereignisse in Echtzeit
-- **Ranking** direkt aus dem Google Sheet
-- **Manueller Vote** (z. B. für Votes außerhalb von Twitch)
-- **Belohnungen verwalten** – jederzeit neue hinzufügen oder entfernen
+- **Dashboard** – Kennzahlen, Top-Spiele, Meistgevotet und Vote-Verteilung der Session, Voter
+- **Votes** – Manueller Vote, Vote-Event (×2/×3), letzte Votes umbuchen/zurücknehmen, nicht erkannte Eingaben zuordnen
+- **Spiele** – Spielvorschläge prüfen, Spiel gespielt (Hall of Fame), neues Spiel aufnehmen
 - **Trophy Hour** – Warteschlange für den Podcast: Zuschauer buchen eine Folge per
   Kanalpunkte (Eingabe: PSN-ID), im Dashboard wird die Folge abgehakt, mit Datum
   und besprochenen Spielen; Tally warnt, wenn ein Spiel schon besprochen wurde.
   Im Chat zeigt `!th` den eigenen Platz.
-- **Einstellungen** – Fuzzy-Match-Schwelle, AI-Modell/Key, Sheet-Test
+- **Verlauf** – alle Stream-Sessions
+- **Live-Log** – alle Ereignisse in Echtzeit, Filter für Warnungen und Fehler
+- **Einrichtung** – der Assistent für Twitch, Chat, Belohnungen und Google Sheet
+- **Einstellungen** – Bot, Chat, Belohnungen (inkl. Einlöse-Grenze), Sheet-Sicherungen, AI, Updates; speichern sich sofort
+
+**Spielvorschläge:** Mit den Belohnungsarten „Vorschlag Platin Playlist (kurz)“
+und „Vorschlag Platin Playlist“ schlagen Zuschauer Spiele vor. Steht das Spiel
+schon in der Liste oder wurde es schon gespielt, gibt es die Punkte sofort zurück.
+Sonst landet der Vorschlag unter *Spiele → Vorschläge*: **Aufnehmen** trägt das
+Spiel mit 0 Votes ein, **Ablehnen** erstattet die Kanalpunkte. Alle Vorschläge
+stehen zusätzlich im Blatt „Vorschläge“.
+
+Oben rechts startet und stoppt man den Bot; der Ein/Aus-Knopf daneben beendet Tally.
 
 ---
 
@@ -173,6 +184,7 @@ votebot/
   ai.py             OpenAI-Chat + Websuche
   bot.py            Kern-Bot (Listener + Verarbeitung)
   trophyhour.py     Trophy-Hour-Warteschlange (Blatt „Trophy Hour Liste“)
+  suggestions.py    Spielvorschläge per Kanalpunkte (Prüfliste, Blatt „Vorschläge“)
   logging_setup.py  Live-Log fürs Dashboard
   web/              FastAPI-App, Wizard & Dashboard
 run.py              Einstiegspunkt

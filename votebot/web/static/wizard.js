@@ -20,6 +20,8 @@ const PRESETS = [
   { id: "ultra", title: "Ultra Vote", kind: "vote", cost: 1000, weight: 25, checked: false },
   { id: "random", title: "Random Vote", kind: "random", cost: 300, checked: false },
   { id: "ai", title: "AI Chat", kind: "ai", cost: 1000, weight: 0, checked: false },
+  { id: "sugshort", title: "Vorschlag Platin Playlist (kurz)", kind: "suggest_short", cost: 2000, checked: false },
+  { id: "suglong", title: "Vorschlag Platin Playlist", kind: "suggest_long", cost: 3000, checked: false },
 ];
 
 function domStep() { return activeSteps[pos]; }
@@ -206,7 +208,7 @@ function renderPresets() {
         <input type="checkbox" id="pre-${p.id}" ${p.checked && !already ? "checked" : ""} ${already ? "disabled" : ""}>
         <div class="meta">
           <span class="t">${esc(p.title)} ${rewardTag(p)}</span>
-          <span class="s">${already ? "bereits angelegt" : (p.kind === "random" ? "zufällige Punkte, Bereich unter Einstellungen im Dashboard" : "Kosten/Gewicht anpassbar")}</span>
+          <span class="s">${already ? "bereits angelegt" : (p.kind === "random" ? "zufällige Punkte, Bereich unter Einstellungen im Dashboard" : p.kind.startsWith("suggest_") ? "Spielvorschlag, du prüfst ihn im Dashboard" : "Kosten/Gewicht anpassbar")}</span>
         </div>
       </div>
       <div class="row" style="gap:.4rem">
@@ -230,6 +232,7 @@ async function createPresetRewards() {
                    limit: $(`pre-${p.id}-limit`).value };
     if (p.kind === "vote") body.weight = Number($(`pre-${p.id}-weight`).value) || 1;
     if (p.kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
+    if (SUGGEST_REWARD_PROMPT[p.kind]) body.prompt = SUGGEST_REWARD_PROMPT[p.kind];
     try { await api("/api/rewards/create", "POST", body); created++; }
     catch (e) { errors.push(`${body.title}: ${e.message}`); }
   }
