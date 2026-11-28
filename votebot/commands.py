@@ -3,6 +3,8 @@
 - ``!top`` / ``!top 5``   Die aktuelle Rangliste (Standard Top 3, höchstens 5)
 - ``!rang <Spiel>``      Platz und Votes eines Spiels (auch ``!rank``, ``!platz``)
 - ``!votes``             Die eigenen Votes in dieser Session (auch ``!meinevotes``)
+- ``!info <Spiel>``      Plattform, Besonderheiten usw. aus dem Sheet + Platz
+- ``!th``                Eigener Platz in der Trophy-Hour-Warteschlange (auch ``!trophyhour``)
 - ``!tally``             Übersicht der Befehle (auch ``!befehle``)
 
 Die Nachrichten kommen per EventSub (``channel.chat.message``) an. Antworten
@@ -24,6 +26,7 @@ USER_COOLDOWN = 15.0
 CHANNEL_COOLDOWN = 4.0
 TOP_DEFAULT, TOP_MAX = 3, 5
 MEDALS = ["🥇", "🥈", "🥉"]
+PERSONAL = {"cmd_votes", "cmd_trophy"}
 
 
 def fmt(n) -> str:
@@ -40,6 +43,8 @@ class ChatCommands:
             "!top": self.cmd_top,
             "!rang": self.cmd_rank, "!rank": self.cmd_rank, "!platz": self.cmd_rank,
             "!votes": self.cmd_votes, "!meinevotes": self.cmd_votes,
+            "!info": self.cmd_info,
+            "!th": self.cmd_trophy, "!trophyhour": self.cmd_trophy,
             "!tally": self.cmd_help, "!befehle": self.cmd_help,
         }
 
@@ -60,7 +65,8 @@ class ChatCommands:
         ckey = handler + "|" + matching.normalize(arg)
         if now - self._last_user.get(ukey, -1e9) < USER_COOLDOWN:
             return True
-        if handler != "cmd_votes" and now - self._last_channel.get(ckey, -1e9) < CHANNEL_COOLDOWN:
+        # Persönliche Antworten (eigene Votes, eigener Platz) nicht kanalweit sperren.
+        if handler not in PERSONAL and now - self._last_channel.get(ckey, -1e9) < CHANNEL_COOLDOWN:
             return True
         self._last_user[ukey] = now
         self._last_channel[ckey] = now
@@ -128,6 +134,54 @@ class ChatCommands:
         return (f"Du hast in dieser Session {mine['count']}× gevotet, "
                 f"zusammen {fmt(mine['weight'])} Punkte: {listed}{more}.")
 
+    async def cmd_info(self, arg: str, event: dict) -> str:
+        if not arg:
+            return "Zu welchem Spiel? Zum Beispiel: !info Bayonetta"
+        sheets = self.bot.sheets
+        game = self.bot._fuzzy_match(arg)
+        if not game:
+            played = matching.best_match(arg, getattr(sheets, "played_names", []) or [],
+                                         self.bot.cfg.get("matching", {}).get("min_match_score", 80))
+            if played:
+                return f"🎮 {played[0]} wurde schon gespielt und steht nicht mehr zur Wahl."
+            hint = matching.suggestions(arg, sheets.games_list)
+            maybe = " Meintest du " + " oder ".join(f"'{g}'" for g in hint) + "?" if hint else ""
+            return f"'{arg[:60]}' habe ich nicht in der Liste gefunden.{maybe}"
+        details = getattr(sheets, "details", {}).get(game, {})
+        parts = [f"ℹ️ {game}"] + [f"{k}: {v}" for k, v in details.items()]
+        row = next((s for s in await sheets.get_standings() if s["name"] == game), None)
+        if row:
+            parts.append(f"Platz #{row['rank']} mit {fmt(row['votes'])} Votes")
+        return " · ".join(parts)[:480]
+
+    def _trophy_enabled(self) -> bool:
+        return any(r.get("kind") == "trophy_hour" for r in self.bot.cfg.get("rewards", []))
+
+    async def cmd_trophy(self, arg: str, event: dict) -> str | None:
+        if not self._trophy_enabled() or not self.bot.sheets.ready:
+            return None
+        info = await self.bot.trophy.position_of(event.get("chatter_user_name") or "",
+                                                 event.get("chatter_user_login") or "")
+        if not info.get("available"):
+            return None
+        last = info.get("last_date")
+        last_txt = f" Letzte Folge: {_de_date(last)}." if last else ""
+        pos = info["positions"]
+        if pos:
+            places = " und ".join(str(p) for p in pos[:3])
+            nxt = " Du bist als Nächstes dran!" if pos[0] == 1 else ""
+            return f"🎙️ Trophy Hour: Du bist Platz {places} von {info['queue']} in der Warteschlange.{nxt}{last_txt}"
+        n = info["queue"]
+        queue_txt = "Die Warteschlange ist leer" if not n else f"{n} Buchung{'en' if n != 1 else ''} in der Warteschlange"
+        return f"🎙️ Trophy Hour: {queue_txt}. Buchen kannst du über die Kanalpunkte.{last_txt}"
+
     async def cmd_help(self, arg: str, event: dict) -> str:
+        th = " · !th (dein Platz in der Trophy Hour)" if self._trophy_enabled() else ""
         return ("Tally-Befehle: !top (Rangliste) · !rang <Spiel> (Platz eines Spiels) · "
-                "!votes (deine Votes in dieser Session)")
+                "!info <Spiel> (Details) · !votes (deine Votes in dieser Session)" + th)
+
+
+def _de_date(iso: str) -> str:
+    """2026-11-28 -> 28.11.2026 (andere Texte unverändert)."""
+    parts = str(iso).split("-")
+    return f"{parts[2]}.{parts[1]}.{parts[0]}" if len(parts) == 3 else str(iso)

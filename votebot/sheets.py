@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import re
 import time
 
 import gspread
@@ -14,6 +16,25 @@ from google.oauth2.service_account import Credentials
 from . import config as cfg_mod
 from .logging_setup import get_logger
 from .matching import normalize
+
+# Verbindungsaufbau: Zeitlimit pro Anfrage und Pausen zwischen den Versuchen.
+CONNECT_TIMEOUT = 20
+CONNECT_RETRY_PAUSES = (2.0, 5.0)
+TRANSIENT_STATUS = {429, 500, 502, 503, 504}
+
+
+def is_transient_error(e: Exception) -> bool:
+    """Vorübergehende Störung (Google-Serverfehler, Drosselung, Netz)?"""
+    if isinstance(e, gspread.exceptions.APIError):
+        return getattr(e, "code", None) in TRANSIENT_STATUS
+    import requests  # gspread hängt davon ab
+    return isinstance(e, (requests.ConnectionError, requests.Timeout, TimeoutError))
+
+
+def short_error(e: Exception) -> str:
+    if isinstance(e, gspread.exceptions.APIError):
+        return f"Fehler {getattr(e, 'code', '?')}"
+    return type(e).__name__
 
 log = get_logger("votebot.sheets")
 
@@ -35,6 +56,51 @@ POSITION_HEADERS = ("positon", "position", "platz", "rang", "pos", "#")
 TABLE_RANGE = "A1:ZZ"
 # Sekunden, die eine gelesene Rangliste fürs Dashboard wiederverwendet wird.
 STANDINGS_TTL = 10.0
+# Tabellenblatt für gespielte Spiele ("Spiel gespielt" im Dashboard). Gibt es
+# ein Blatt mit einem dieser Namen, wird es benutzt (Reihenfolge = Vorrang),
+# sonst wird PLAYED_TITLE angelegt.
+PLAYED_TITLE = "Gespielt"
+PLAYED_TITLES = ("Hall of Fame", "Gespielt")
+PLAYED_HEADER = ["Gespielt am", "Platz", "Votes", "Game"]
+
+# Sicherungen des Blatts im Datenordner (backups/). Einmal am Tag automatisch
+# vor dem ersten Schreiben, außerdem vor riskanten Aktionen. Die ältesten
+# fallen weg, sobald es mehr als BACKUP_KEEP sind.
+BACKUP_KEEP = 40
+BACKUP_NAME = re.compile(r"^sheet-\d{8}-\d{6}-[a-z]+(?:-[a-z]+)*(?:-\d+)?\.json$")
+BACKUP_REASONS = {
+    "taeglich": "Tägliche Sicherung",
+    "manuell": "Von Hand gesichert",
+    "vor-bereinigung": "Vor dem Bereinigen",
+    "vor-wiederherstellung": "Vor einer Wiederherstellung",
+    "vor-gespielt": "Vor „Spiel gespielt“",
+    "vor-zurueckholen": "Vor „Zurückholen“",
+}
+
+
+def backup_dir() -> str:
+    return os.path.join(cfg_mod.DATA_DIR, "backups")
+
+
+def played_archive_path() -> str:
+    """Original-Zeilen gespielter Spiele (alle Spalten), damit "Zurückholen"
+    auch Spalten wiederherstellt, die das Gespielt-Blatt nicht hat."""
+    return os.path.join(cfg_mod.DATA_DIR, "played_rows.json")
+
+
+def _load_archive() -> dict:
+    try:
+        with open(played_archive_path(), "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_archive(data: dict) -> None:
+    path = played_archive_path()
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
 
 
 def is_valid_game_name(name) -> bool:
@@ -129,6 +195,11 @@ class GoogleSheets:
         self._standings_at: float = 0
         # Ergebnis der letzten Datenprüfung (siehe ``find_issues``).
         self.issues: list[dict] = []
+        # Zusatzspalten je Spiel (System, Besonderheiten, ...) für !info.
+        self.details: dict[str, dict[str, str]] = {}
+        self._header: list = []
+        # Bereits gespielte Spiele (Blatt "Gespielt"), für Chat-Hinweise.
+        self.played_names: list[str] = []
         # Votes und das Hinzufügen von Spielen lesen das Blatt, rechnen und
         # schreiben es zurück. Die Sperre verhindert, dass sich zwei solche
         # Abläufe überholen und einer die Änderung des anderen überschreibt.
@@ -147,14 +218,29 @@ class GoogleSheets:
     async def connect(self, cfg: dict) -> None:
         def _do():
             client = self._client(cfg)
+            client.http_client.set_timeout(CONNECT_TIMEOUT)
             sid = extract_spreadsheet_id(cfg["sheets"]["spreadsheet_id"])
             ss = client.open_by_key(sid)
             ws = ss.get_worksheet(cfg["sheets"].get("worksheet_index", 0))
             return ss, ws
 
-        self.spreadsheet, self.worksheet = await asyncio.to_thread(_do)
+        # Kurze Störungen bei Google (500/503, Zeitüberschreitung) still wiederholen.
+        for attempt, pause in enumerate((*CONNECT_RETRY_PAUSES, None), start=1):
+            try:
+                self.spreadsheet, self.worksheet = await asyncio.to_thread(_do)
+                break
+            except Exception as e:  # noqa: BLE001
+                if pause is None or not is_transient_error(e):
+                    raise
+                log.warning("Google Sheets antwortet nicht (%s) - neuer Versuch %d in %.0f s.",
+                            short_error(e), attempt + 1, pause)
+                await asyncio.sleep(pause)
         await self.ensure_header()
         await self.update_games_cache()
+        try:
+            await self.list_played()  # für den Hinweis "schon gespielt"
+        except Exception as e:  # noqa: BLE001
+            log.warning("Blatt '%s' konnte nicht gelesen werden: %s", PLAYED_TITLE, e)
         log.info("Google-Sheets-Verbindung hergestellt.")
 
     async def ensure_header(self) -> None:
@@ -171,14 +257,35 @@ class GoogleSheets:
             log.info("Leeres Blatt erkannt - Kopfzeile 'Votes | Game' angelegt.")
 
     async def update_games_cache(self) -> None:
+        """Liest das ganze Blatt (ein Aufruf): Spielnamen für das Matching und
+        die Zusatzspalten für !info."""
         def _do():
-            data = self.worksheet.get("B2:B")
-            return [row[0].strip() for row in data
-                    if row and row[0].strip() and is_valid_game_name(row[0])]
+            header, rows, _clean, _used = self._read_table()
+            return header, rows
 
-        self.games_list = await asyncio.to_thread(_do)
+        header, rows = await asyncio.to_thread(_do)
+        self._header = list(header)
+        self.games_list = [r[1] for r in rows if is_valid_game_name(r[1])]
+        self._set_details(rows)
         self.last_cache_update = time.time()
         log.info("Spiele-Cache aktualisiert (%d Spiele).", len(self.games_list))
+
+    def _set_details(self, rows: list[list]) -> None:
+        """Zusatzspalten je Spiel merken: Überschrift -> Wert, ohne Platz-Spalte
+        und ohne leere Werte bzw. Platzhalter wie "-"."""
+        header = self._header
+        pos = self._position_col(header) if header else None
+        cols = [(i, str(h).strip()) for i, h in enumerate(header)
+                if i >= 2 and i != pos and str(h).strip()]
+        details = {}
+        for r in rows:
+            info = {}
+            for i, h in cols:
+                v = str(r[i]).strip() if i < len(r) else ""
+                if v and v not in ("-", "–", "—"):
+                    info[h] = v
+            details[r[1]] = info
+        self.details = details
 
     async def get_standings(self, fresh: bool = False) -> list[dict]:
         """Liefert [{rank, votes, name}] absteigend nach Votes.
@@ -259,7 +366,47 @@ class GoogleSheets:
                     if type(pos) is not int or pos != len(rows) + 1:
                         clean = False
                 rows.append([votes, name] + list(r[2:]) + [""] * (width - len(r)))
+        self._header = list(header)
         return header, rows, clean, len(body)
+
+    # --- Sicherungen (laufen im Thread) ------------------------------------
+    def _backup(self, header: list, rows: list[list], reason: str) -> str:
+        """Speichert Kopfzeile + alle Zeilen (alle Spalten) als JSON."""
+        os.makedirs(backup_dir(), exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        name, n = f"sheet-{stamp}-{reason}.json", 1
+        while os.path.exists(os.path.join(backup_dir(), name)):  # gleiche Sekunde
+            n += 1
+            name = f"sheet-{stamp}-{reason}-{n}.json"
+        path = os.path.join(backup_dir(), name)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"created": time.time(), "reason": reason,
+                       "title": getattr(self.worksheet, "title", ""),
+                       "header": list(header), "rows": [list(r) for r in rows]},
+                      f, ensure_ascii=False)
+        os.replace(path + ".tmp", path)
+        old = sorted(n for n in os.listdir(backup_dir()) if BACKUP_NAME.match(n))[:-BACKUP_KEEP]
+        for n in old:
+            try:
+                os.remove(os.path.join(backup_dir(), n))
+            except OSError:
+                pass
+        log.info("Sheet gesichert (%s): %s", BACKUP_REASONS.get(reason, reason), name)
+        return name
+
+    def _daily_backup(self, header: list, rows: list[list]) -> None:
+        """Einmal am Tag vor dem ersten Schreiben sichern (aus den ohnehin
+        gelesenen Daten, also ohne zusätzlichen Sheets-Aufruf)."""
+        today = time.strftime("%Y%m%d")
+        try:
+            existing = os.listdir(backup_dir())
+        except OSError:
+            existing = []
+        if not any(n.startswith(f"sheet-{today}-") for n in existing):
+            try:
+                self._backup(header, rows, "taeglich")
+            except OSError as e:
+                log.error("Tägliche Sheet-Sicherung fehlgeschlagen: %s", e)
 
     def _write_table(self, header: list, sorted_rows: list[list], clear_rows: int = 0) -> None:
         """Schreibt Kopfzeile + sortierte Zeilen ab A1 in voller Breite, sodass
@@ -292,6 +439,7 @@ class GoogleSheets:
     def _after_write(self, sorted_rows: list[list]) -> None:
         """Spiele-Cache und Rangliste direkt aus dem neu sortierten Stand setzen."""
         self.games_list = [r[1] for r in sorted_rows if is_valid_game_name(r[1])]
+        self._set_details(sorted_rows)
         self.last_cache_update = time.time()
         # Nach dem Neuschreiben sind alle Votes ganze Zahlen.
         self.issues = find_issues([(r[0], r[1]) for r in sorted_rows])
@@ -312,6 +460,7 @@ class GoogleSheets:
         und zwar ganze Zeilen, damit Zusatzspalten bei ihrem Spiel bleiben."""
         def _do():
             header, rows, clean, used_rows = self._read_table()
+            self._daily_backup(header, rows)
             hits = [i for i, r in enumerate(rows) if r[1] == match]
             if not hits:
                 return None
@@ -381,6 +530,7 @@ class GoogleSheets:
 
         def _do():
             header, rows, _clean, used_rows = self._read_table()
+            self._daily_backup(header, rows)
             header = list(header)
 
             def column(aliases: tuple[str, ...], title: str, needed: bool) -> int | None:
@@ -448,6 +598,8 @@ class GoogleSheets:
         def _do():
             header, rows, _clean, used_rows = self._read_table()
             keep = [r for r in rows if is_valid_game_name(r[1]) or r[0] != 0]
+            if len(keep) != len(rows):
+                self._backup(header, rows, "vor-bereinigung")
             removed = [r[1] for r in rows if r not in keep]
             if not removed:
                 return removed, None
@@ -463,6 +615,304 @@ class GoogleSheets:
             log.info("Sheet bereinigt: %d Zeile(n) ohne gültigen Spielnamen entfernt (%s).",
                      len(removed), ", ".join(f'"{n}"' for n in removed))
         return {"removed": removed}
+
+    # --- Gespielte Spiele ------------------------------------------------------
+    # Ziel ist ein vorhandenes Blatt "Hall of Fame" bzw. "Gespielt" (sonst wird
+    # "Gespielt" angelegt). Die Kopfzeile darf unter einer Titelzeile stehen;
+    # Spalten werden über ihre Überschrift erkannt (Emojis egal), z. B.
+    # "🎮 Spiel", "📊 Votes", "⏱️ Start am", "🎨 Cover". Nicht erkannte
+    # Spalten (Platin am, Playlist, ...) bleiben für den Streamer frei.
+    PLAYED_KEYS = {
+        "date": ("gespielt am", "start am", "gestartet am", "datum"),
+        "game": ("spiel", "game", "titel"),
+        "votes": ("votes", "stimmen"),
+        "rank": ("platz", "rang"),
+        "number": ("nummer", "nr"),
+        "platform": ("plattform", "platform", "system", "konsole"),
+        "cover": ("cover", "bild"),
+        "duration": ("dauer",),
+        "difficulty": ("difficulty", "schwierigkeitsgrad", "schwierigkeit"),
+        "notes": ("besonderheiten", "notizen", "anmerkungen"),
+        "followups": ("folgeprojekte",),
+        "guide": ("guide",),
+    }
+
+    @classmethod
+    def _header_kind(cls, text) -> str | None:
+        """Kategorie einer Überschrift: ganze Wörter bzw. ganze Phrasen."""
+        norm = " ".join(re.sub(r"[^\w%]+", " ", str(text).lower()).split())
+        for kind, keys in cls.PLAYED_KEYS.items():
+            for k in keys:
+                if norm == k or (" " in k and k in norm) or k in norm.split():
+                    return kind
+        return None
+
+    def _played_ws(self, create: bool):
+        """Blatt für gespielte Spiele: vorhandenes aus PLAYED_TITLES, sonst neu."""
+        titles = {ws.title: ws for ws in self.spreadsheet.worksheets()} \
+            if hasattr(self.spreadsheet, "worksheets") else {}
+        for t in PLAYED_TITLES:
+            if t in titles:
+                return titles[t]
+            try:
+                return self.spreadsheet.worksheet(t)
+            except gspread.WorksheetNotFound:
+                continue
+        if not create:
+            return None
+        return self.spreadsheet.add_worksheet(title=PLAYED_TITLE, rows=200, cols=12)
+
+    def _played_layout(self, values: list[list]) -> tuple[int, dict[str, int], list]:
+        """(Index der Kopfzeile, {Kategorie: Spalte}, Kopfzeile). Kopfzeile ist
+        die erste der ersten fünf Zeilen mit einer Spiel-Spalte."""
+        for i, row in enumerate(values[:5]):
+            kinds = {}
+            for j, h in enumerate(row):
+                k = self._header_kind(h)
+                if k and k not in kinds:
+                    kinds[k] = j
+            if "game" in kinds:
+                return i, kinds, list(row)
+        return -1, {}, []
+
+    def _data_by_kind(self, header: list, row: list) -> dict[str, object]:
+        """Werte einer Datenzeile nach Kategorie (über die Überschriften)."""
+        out = {}
+        for i, h in enumerate(header):
+            if i < 2:
+                continue
+            k = self._header_kind(h)
+            if k and k not in out and i < len(row):
+                out[k] = row[i]
+        return out
+
+    async def mark_played(self, game: str) -> dict:
+        """Nimmt ``game`` aus der Abstimmung und trägt es ins Blatt für gespielte
+        Spiele ein (Datum = heute). Vorher wird gesichert. Wirft ``ValueError``,
+        wenn das Spiel nicht im Hauptblatt steht."""
+        def _do():
+            header, rows, _clean, used_rows = self._read_table()
+            idx = next((i for i, r in enumerate(rows) if r[1] == game), None)
+            if idx is None:
+                raise ValueError(f'"{game}" steht nicht im Sheet.')
+            self._backup(header, rows, "vor-gespielt")
+            rank = next(i for i, r in enumerate(self._sorted(rows), 1) if r[1] == game)
+            row = rows.pop(idx)
+            new_sorted = self._sorted(rows)
+            archive = _load_archive()
+            archive[game] = {"header": [str(h) for h in header], "row": list(row), "at": time.time()}
+            _save_archive(archive)
+
+            ws = self._played_ws(create=True)
+            values = ws.get_all_values()
+            h_idx, cols, played_header = self._played_layout(values)
+            if h_idx < 0:
+                # Neues/leeres Blatt: Kopfzeile aus Standard + Zusatzspalten der Daten.
+                pos = self._position_col(header)
+                extra = [str(h) for i, h in enumerate(header) if i >= 2 and i != pos and str(h).strip()]
+                played_header = PLAYED_HEADER + extra
+                ws.update(range_name="A1", values=[played_header])
+                values = [played_header]
+                h_idx, cols, played_header = self._played_layout(values)
+            data = self._data_by_kind(header, row)
+            existing = [r for r in values[h_idx + 1:] if len(r) > cols["game"] and str(r[cols["game"]]).strip()]
+            out = [""] * max(len(played_header), max(cols.values()) + 1)
+            fill = {"date": time.strftime("%d.%m.%Y"), "game": row[1], "votes": row[0], "rank": rank,
+                    "number": len(existing) + 1}
+            for kind in ("platform", "duration", "difficulty", "notes", "followups", "guide"):
+                if kind in data:
+                    fill[kind] = data[kind]
+            if data.get("cover"):
+                url = str(data["cover"]).replace('"', "%22")
+                fill["cover"] = f'=IMAGE("{url}")'
+            for kind, col in cols.items():
+                if kind in fill:
+                    out[col] = fill[kind]
+            # Gleich benannte Zusatzspalten (z. B. "System" -> "System") direkt übernehmen.
+            by_name = {str(h).strip().casefold(): i for i, h in enumerate(header) if i >= 2}
+            for j, h in enumerate(played_header):
+                i = by_name.get(str(h).strip().casefold())
+                if i is not None and not out[j] and i < len(row):
+                    out[j] = row[i]
+            # Nächste Zeile nach dem letzten Eintrag (nicht append: Titelzeilen/Formate).
+            last = h_idx
+            for i, r in enumerate(values):
+                if i > h_idx and len(r) > cols["game"] and str(r[cols["game"]]).strip():
+                    last = i
+            target = last + 2  # 1-basiert, Zeile darunter
+            if target > ws.row_count:
+                ws.add_rows(target - ws.row_count + 20)
+            ws.update(range_name=f"A{target}", values=[out], value_input_option="USER_ENTERED")
+            self._write_table(header, new_sorted, clear_rows=used_rows - len(new_sorted))
+            leader = new_sorted[0][1] if new_sorted else ""
+            return ({"game": game, "votes": row[0], "rank": rank,
+                     "new_leader": leader if rank == 1 else "", "sheet": ws.title}, new_sorted)
+
+        async with self._lock:
+            result, new_sorted = await asyncio.to_thread(_do)
+            self._after_write(new_sorted)
+            if game not in self.played_names:
+                self.played_names.append(game)
+        log.info("Spiel gespielt: %s (Platz #%d, %d Votes) ins Blatt '%s' eingetragen.",
+                 game, result["rank"], result["votes"], result["sheet"])
+        return result
+
+    @staticmethod
+    def _int(v) -> int:
+        try:
+            return int(float(str(v).replace(".", "").replace(",", "."))) if str(v).strip() else 0
+        except ValueError:
+            return 0
+
+    async def list_played(self) -> list[dict]:
+        """Gespielte Spiele, zuletzt eingetragene zuerst."""
+        def _do():
+            ws = self._played_ws(create=False)
+            if ws is None:
+                return []
+            values = ws.get_all_values()
+            h_idx, cols, _h = self._played_layout(values)
+            if h_idx < 0:
+                return []
+            g = cols["game"]
+            out = []
+            for r in values[h_idx + 1:]:
+                if len(r) > g and str(r[g]).strip():
+                    cell = lambda k: r[cols[k]] if k in cols and cols[k] < len(r) else ""
+                    out.append({"game": r[g].strip(), "date": cell("date"),
+                                "rank": cell("rank") or cell("number"), "votes": self._int(cell("votes"))})
+            return out
+
+        rows = await asyncio.to_thread(_do)
+        self.played_names = [r["game"] for r in rows]
+        return list(reversed(rows))
+
+    async def restore_played(self, game: str) -> dict:
+        """Holt ein gespieltes Spiel mit seinen Votes und Zusatzspalten zurück
+        in die Abstimmung (letzter Eintrag dieses Namens)."""
+        def _do():
+            ws = self._played_ws(create=False)
+            if ws is None:
+                raise ValueError("Es gibt noch kein Blatt für gespielte Spiele.")
+            values = ws.get_all_values()
+            formulas = ws.get("A1:ZZ", value_render_option="FORMULA")
+            h_idx, cols, played_header = self._played_layout(values)
+            if h_idx < 0:
+                raise ValueError("Im Blatt für gespielte Spiele fehlt die Spalte „Spiel“.")
+            g = cols["game"]
+            idx = max((i for i, r in enumerate(values) if i > h_idx and len(r) > g and r[g].strip() == game),
+                      default=None)
+            if idx is None:
+                raise ValueError(f'"{game}" steht nicht im Blatt „{ws.title}“.')
+            prow, frow = values[idx], (formulas[idx] if idx < len(formulas) else [])
+            header, rows, _clean, used_rows = self._read_table()
+            if any(r[1] == game for r in rows):
+                raise ValueError(f'"{game}" steht schon wieder in der Abstimmung.')
+            self._backup(header, rows, "vor-zurueckholen")
+            width = max([2, len(header)] + [len(r) for r in rows])
+            new_row = [self._int(prow[cols["votes"]]) if "votes" in cols and cols["votes"] < len(prow) else 0,
+                       game] + [""] * (width - 2)
+            for i, h in enumerate(header):
+                if i < 2:
+                    continue
+                kind = self._header_kind(h)
+                j = cols.get(kind) if kind else None
+                if j is None:  # gleich benannte Spalte?
+                    j = next((k for k, ph in enumerate(played_header)
+                              if str(ph).strip().casefold() == str(h).strip().casefold()), None)
+                if j is None or j >= len(prow):
+                    continue
+                val = prow[j]
+                if kind == "cover":  # =IMAGE("url") -> url
+                    m = re.search(r'IMAGE\(\s*"([^"]+)"', str(frow[j] if j < len(frow) else ""), re.I)
+                    val = m.group(1) if m else val
+                elif re.fullmatch(r"-?\d+", str(val).strip()):
+                    val = int(str(val).strip())  # Zahlen bleiben Zahlen (z. B. Difficulty)
+                new_row[i] = val
+            # Gemerkte Original-Zeile: Spalten, die im Gespielt-Blatt fehlen
+            # (z. B. Guide), von dort übernehmen. Votes kommen aus dem Blatt.
+            archive = _load_archive()
+            saved = archive.pop(game, None)
+            if saved:
+                old = {str(h).strip().casefold(): saved["row"][i]
+                       for i, h in enumerate(saved["header"]) if i < len(saved["row"])}
+                for i, h in enumerate(header):
+                    key = str(h).strip().casefold()
+                    if i >= 2 and new_row[i] in ("", None) and old.get(key) not in ("", None):
+                        new_row[i] = old[key]
+                if "votes" not in cols:
+                    new_row[0] = int(saved["row"][0] or 0)
+            rows.append(new_row)
+            new_sorted = self._sorted(rows)
+            self._write_table(header, new_sorted, clear_rows=used_rows - len(new_sorted))
+            ws.delete_rows(idx + 1)
+            if saved:
+                _save_archive(archive)
+            rank = next(i for i, r in enumerate(new_sorted, 1) if r[1] == game)
+            return {"game": game, "votes": new_row[0], "rank": rank}, new_sorted
+
+        async with self._lock:
+            result, new_sorted = await asyncio.to_thread(_do)
+            self._after_write(new_sorted)
+            self.played_names = [n for n in self.played_names if n != game]
+        log.info("Spiel zurückgeholt: %s (%d Votes, Platz #%d).", game, result["votes"], result["rank"])
+        return result
+
+    # --- Sicherungen: Liste, jetzt sichern, wiederherstellen ----------------
+    @staticmethod
+    def list_backups() -> list[dict]:
+        """Sicherungen, neueste zuerst, mit Anzahl Spiele und Votes."""
+        out = []
+        try:
+            files = sorted((n for n in os.listdir(backup_dir()) if BACKUP_NAME.match(n)), reverse=True)
+        except OSError:
+            return out
+        for n in files:
+            try:
+                with open(os.path.join(backup_dir(), n), "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue
+            rows = data.get("rows", [])
+            out.append({"name": n, "created": data.get("created", 0), "reason": data.get("reason", ""),
+                        "label": BACKUP_REASONS.get(data.get("reason", ""), data.get("reason", "")),
+                        "games": len(rows), "votes": sum(int(r[0] or 0) for r in rows if r)})
+        return out
+
+    async def backup_now(self) -> str:
+        def _do():
+            header, rows, _clean, _used = self._read_table()
+            return self._backup(header, rows, "manuell")
+        async with self._lock:
+            return await asyncio.to_thread(_do)
+
+    async def restore_backup(self, name: str) -> dict:
+        """Schreibt den Stand einer Sicherung zurück ins Blatt (alle Spalten).
+        Der aktuelle Stand wird vorher selbst gesichert."""
+        if not BACKUP_NAME.match(name or ""):
+            raise ValueError("Unbekannte Sicherung.")
+        path = os.path.join(backup_dir(), name)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            raise ValueError("Sicherung nicht lesbar.") from e
+        header, saved = data.get("header") or [], data.get("rows") or []
+        if not saved:
+            raise ValueError("Die Sicherung ist leer.")
+
+        def _do():
+            cur_header, cur_rows, _clean, used_rows = self._read_table()
+            self._backup(cur_header, cur_rows, "vor-wiederherstellung")
+            rows = self._sorted([[int(r[0] or 0), str(r[1])] + list(r[2:]) for r in saved])
+            self._write_table(header or cur_header, rows, clear_rows=used_rows - len(rows))
+            return rows
+
+        async with self._lock:
+            rows = await asyncio.to_thread(_do)
+            self._after_write(rows)
+        log.info("Sheet aus Sicherung %s wiederhergestellt (%d Spiele).", name, len(rows))
+        return {"games": len(rows), "votes": sum(r[0] for r in rows)}
 
     async def test_connection(self, cfg: dict) -> dict:
         """Prüft Zugriff ohne dauerhaften State. Für den 'Verbindung testen'-Button."""

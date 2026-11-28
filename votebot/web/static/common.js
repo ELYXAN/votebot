@@ -36,18 +36,29 @@ function copyText(id) {
 }
 
 // --- Belohnungen: Anzeige je Typ (Dashboard und Einrichtung) ---
-const REWARD_KIND_LABEL = { vote: "vote", random: "random", ai: "ai" };
+const REWARD_KIND_LABEL = { vote: "vote", random: "random", ai: "ai", trophy_hour: "trophy hour" };
 function rewardTag(r) {
   return `<span class="tag ${r.kind === "vote" ? "" : esc(r.kind)}">${esc(REWARD_KIND_LABEL[r.kind] || r.kind)}</span>`;
+}
+// Wie oft eine Belohnung pro Stream eingelöst werden kann (Twitch-Einstellung).
+const REWARD_LIMITS = [
+  ["none", "Beliebig oft", "unbegrenzt"],
+  ["stream", "1× pro Stream (insgesamt)", "1× / Stream"],
+  ["user_stream", "1× pro Zuschauer und Stream", "1× / Zuschauer"],
+];
+function limitOptions(sel = "none", short = false) {
+  return REWARD_LIMITS.map(([v, long, s]) => `<option value="${v}"${v === sel ? " selected" : ""}>${short ? s : long}</option>`).join("");
 }
 function rewardDesc(r) {
   if (r.kind === "random") return "Zufällige Punkte";
   if (r.kind === "ai") return "AI-Antwort";
+  if (r.kind === "trophy_hour") return "Bucht eine Trophy-Hour-Folge";
   return "Gewicht: " + (r.weight || 1);
 }
 
 // Beschreibung der Belohnung auf Twitch (Zuschauer sehen sie beim Einlösen).
 // Ohne Zahlen, weil der Bereich jederzeit in den Einstellungen änderbar ist.
+const TROPHY_REWARD_PROMPT = "Gib deine PSN-ID ein. Du kommst in die Warteschlange für die Trophy Hour.";
 const RANDOM_REWARD_PROMPT = "Spielname eingeben. Dein Vote zählt eine zufällige Anzahl Punkte!";
 
 function esc(s) {
@@ -324,3 +335,54 @@ enhanceControls(document);
 new MutationObserver((muts) => {
   for (const m of muts) m.addedNodes.forEach((n) => { if (n.nodeType === 1) enhanceControls(n); });
 }).observe(document.documentElement, { childList: true, subtree: true });
+
+// --- Eigene Dialoge statt der Browser-Boxen confirm()/alert() ---
+// askConfirm(...) liefert ein Promise<boolean>, showAlert(...) ein Promise, das
+// beim Schließen erfüllt wird. Text wird nie als HTML eingefügt; Absätze per "\n\n".
+let _dlg = null;
+function _dialog() {
+  if (_dlg) return _dlg;
+  _dlg = document.createElement("dialog");
+  _dlg.className = "app-dialog";
+  _dlg.innerHTML = `<form method="dialog">
+      <h3 class="dlg-title"></h3>
+      <div class="dlg-text"></div>
+      <div class="dlg-actions">
+        <button type="submit" value="cancel" class="ghost dlg-cancel"></button>
+        <button type="submit" value="ok" class="dlg-ok"></button>
+      </div>
+    </form>`;
+  // Klick auf den abgedunkelten Hintergrund = Abbrechen
+  _dlg.addEventListener("click", (ev) => { if (ev.target === _dlg) _dlg.close("cancel"); });
+  document.body.appendChild(_dlg);
+  return _dlg;
+}
+
+function askConfirm({ title = "Bist du sicher?", text = "", ok = "OK", cancel = "Abbrechen", danger = false, alertOnly = false } = {}) {
+  const dlg = _dialog();
+  if (dlg.open) dlg.close("cancel");
+  dlg.querySelector(".dlg-title").textContent = title;
+  const body = dlg.querySelector(".dlg-text");
+  body.innerHTML = "";
+  String(text || "").split(/\n\s*\n/).filter(p => p.trim()).forEach(p => {
+    const el = document.createElement("p");
+    el.textContent = p.trim();
+    body.appendChild(el);
+  });
+  const okBtn = dlg.querySelector(".dlg-ok"), cancelBtn = dlg.querySelector(".dlg-cancel");
+  okBtn.textContent = ok;
+  okBtn.classList.toggle("danger", danger);
+  cancelBtn.textContent = cancel;
+  cancelBtn.classList.toggle("hidden", alertOnly);
+  dlg.returnValue = "cancel";
+  return new Promise((resolve) => {
+    dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true });
+    dlg.showModal();
+    // Bei riskanten Aktionen liegt der Fokus auf „Abbrechen“ (Enter löst nichts aus).
+    (danger && !alertOnly ? cancelBtn : okBtn).focus();
+  });
+}
+
+function showAlert(text, title = "Das hat nicht geklappt") {
+  return askConfirm({ title, text, ok: "OK", alertOnly: true });
+}

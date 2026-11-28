@@ -30,3 +30,8 @@ unmatched.json.tmp
 # Session-Verlauf (enthält Zuschauernamen)
 sessions.json
 sessions.json.tmp
+
+# Sicherungen des Sheets (Inhalt des Google Sheets)
+backups/
+played_rows.json
+played_rows.json.tmp

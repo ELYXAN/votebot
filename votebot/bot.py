@@ -18,7 +18,7 @@ import time
 import uuid
 
 import aiohttp
-from . import ai, config as cfg_mod, matching, twitch
+from . import ai, config as cfg_mod, matching, trophyhour, twitch
 from .commands import ChatCommands
 from .history import SESSION_GAP, SessionHistory
 from .unmatched import UnmatchedStore
@@ -29,6 +29,35 @@ log = get_logger("votebot.bot")
 
 # Abstand der Sicherheits-Abfrage, solange der Echtzeit-Push steht (Sekunden).
 SAFETY_POLL_INTERVAL = 30.0
+
+# Meilenstein-Meldungen im Chat, bewusst sparsam:
+# - neuer Spitzenreiter höchstens alle LEADER_COOLDOWN Sekunden,
+# - Votes-Marken nur bei MILESTONE_MARKS und danach alle 500,
+# - zwischen zwei Meilenstein-Meldungen immer mindestens MILESTONE_COOLDOWN.
+MILESTONE_COOLDOWN = 600
+LEADER_COOLDOWN = 900
+MILESTONE_MARKS = (100, 250, 500)
+MILESTONE_STEP = 500
+
+# Vote-Event: erlaubte Multiplikatoren und Dauer (Minuten).
+EVENT_MULTIPLIERS = (2, 3)
+EVENT_MINUTES = (5, 240)
+
+
+def crossed_mark(old: int, new: int) -> int | None:
+    """Höchste Votes-Marke, die zwischen ``old`` (exklusiv) und ``new``
+    (inklusiv) überschritten wurde: 100, 250, 500, 1000, 1500, ..."""
+    best = None
+    for m in MILESTONE_MARKS:
+        if old < m <= new:
+            best = m
+    step = MILESTONE_STEP
+    k = max(old // step + 1, 2)  # ab 1000 alle 500
+    while k * step <= new:
+        if old < k * step:
+            best = k * step
+        k += 1
+    return best
 
 
 def load_processed_ids() -> set[str]:
@@ -65,6 +94,7 @@ class VoteBot:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
         self.sheets = GoogleSheets()
+        self.trophy = trophyhour.TrophyHour(self.sheets)
         self.queue: asyncio.Queue = asyncio.Queue()
         self.processed_ids: set[str] = load_processed_ids()
         self.unmatched = UnmatchedStore()
@@ -74,7 +104,13 @@ class VoteBot:
         # "missing_scope" (Konto muss neu angemeldet werden).
         self.chat_state = "off"
         self._chat_tasks: set[asyncio.Task] = set()
+        # Vote-Event: {"multiplier", "started_at", "ends_at"} oder None
+        self.event: dict | None = None
+        self._event_task: asyncio.Task | None = None
+        self._last_milestone = 0.0
+        self._last_leader = 0.0
         self.running = False
+        self.starting = False  # Start läuft gerade (Sheets-Verbindung kann dauern)
         self._tasks: list[asyncio.Task] = []
         # True, solange die EventSub-Verbindung steht und abonniert ist.
         self.push_live = False
@@ -104,14 +140,20 @@ class VoteBot:
 
     # --- Lebenszyklus ----------------------------------------------------
     async def start(self) -> None:
-        if self.running:
+        # Ein zweiter Klick, während der erste Start noch auf Google wartet,
+        # darf keinen zweiten Satz Schleifen starten (sonst zählt jeder Vote doppelt).
+        if self.running or self.starting:
             return
-        log.info("Bot wird gestartet...")
+        self.starting = True
         try:
-            await self.sheets.connect(self.cfg)
-        except Exception as e:  # noqa: BLE001
-            log.error("Google Sheets konnte nicht verbunden werden: %s", e)
-            raise
+            log.info("Bot wird gestartet...")
+            try:
+                await self.sheets.connect(self.cfg)
+            except Exception as e:  # noqa: BLE001
+                log.error("Google Sheets konnte nicht verbunden werden: %s", e)
+                raise
+        finally:
+            self.starting = False
 
         self.running = True
         self.stats["started_at"] = time.time()
@@ -211,18 +253,22 @@ class VoteBot:
             return False
         self.processed_ids.add(vid)
         kind = reward.get("kind", "vote")
-        weight = reward_weight(reward, self.cfg.get("random_vote"))
+        base = reward_weight(reward, self.cfg.get("random_vote"))
+        boost = self.event_multiplier() if kind in ("vote", "random") else 1
+        weight = base * boost
         self.queue.put_nowait({
             "entry": entry,
             "kind": kind,
             "weight": weight,
+            "boost": boost,
             "reward_id": reward["reward_id"],
             "reward_title": reward.get("title", ""),
         })
-        log.info("Neuer Vote von %s: '%s' (%s%s).",
+        log.info("Neue Einlösung von %s: '%s' (%s%s%s).",
                  entry.get("user_name"), entry.get("user_input", ""),
                  reward.get("title", kind),
-                 f", gewürfelt: +{weight}" if kind == "random" else "")
+                 f", gewürfelt: +{base}" if kind == "random" else "",
+                 f", Event ×{boost}" if boost > 1 else "")
         return True
 
     async def _wait_poll(self, delay: float) -> None:
@@ -451,6 +497,9 @@ class VoteBot:
         if kind == "ai":
             await self._handle_ai(session, data, user, user_input, reward_id, vote_id)
             return
+        if kind == "trophy_hour":
+            await self._handle_trophy_hour(session, user, user_input, reward_id, vote_id)
+            return
 
         if not self.sheets.ready:
             log.error("Sheet nicht verfügbar - Vote übersprungen.")
@@ -489,13 +538,110 @@ class VoteBot:
 
         # Chat-Nachricht und Abschluss der Einlösung sind unabhängig -> gleichzeitig.
         outcomes = await asyncio.gather(
-            self._notify_vote(session, user, match, result, rolled=kind == "random"),
+            self._notify_vote(session, user, match, result, rolled=kind == "random",
+                              boost=int(data.get("boost", 1))),
             self._finish_redemption(session, kind, reward_id, vote_id),
             return_exceptions=True,
         )
         for step, outcome in zip(("Chat-Nachricht", "Abschluss der Einlösung"), outcomes):
             if isinstance(outcome, Exception):
                 log.error("Fehler bei %s nach verbuchtem Vote: %s", step, outcome)
+        milestone = self._milestone_message(match, result)
+        if milestone:
+            try:
+                await twitch.send_chat_message(session, self.cfg, milestone)
+            except Exception as e:  # noqa: BLE001
+                log.error("Meilenstein-Meldung fehlgeschlagen: %s", e)
+
+    # --- Meilensteine -------------------------------------------------------
+    def _milestone_message(self, game: str, result: dict, now: float | None = None) -> str | None:
+        """Höchstens eine kurze Meldung, und nur mit Abklingzeit (siehe oben)."""
+        if not self.cfg.get("milestones", True):
+            return None
+        now = now or time.time()
+        if now - self._last_milestone < MILESTONE_COOLDOWN:
+            return None
+        new = int(result.get("new_votes", 0))
+        old = new - int(result.get("added", 0))
+        msg = None
+        if (result.get("rank") == 1 and int(result.get("old_rank") or 0) > 1
+                and now - self._last_leader >= LEADER_COOLDOWN):
+            msg = f"👑 Neuer Spitzenreiter: {game} mit {new:,} Votes!".replace(",", ".")
+            self._last_leader = now
+        else:
+            mark = crossed_mark(old, new)
+            if mark:
+                msg = f"🎉 {game} hat die Marke von {mark:,} Votes geknackt!".replace(",", ".")
+        if msg:
+            self._last_milestone = now
+            log.info("Meilenstein: %s", msg)
+        return msg
+
+    # --- Vote-Event -----------------------------------------------------------
+    def event_multiplier(self) -> int:
+        ev = self.event
+        return int(ev["multiplier"]) if ev and time.time() < ev["ends_at"] else 1
+
+    async def start_event(self, multiplier: int, minutes: int, announce: bool = True) -> dict:
+        """Startet ein Vote-Event: Für ``minutes`` Minuten zählen Votes
+        (auch Random Votes) ``multiplier``-fach. Manuelle Votes nicht."""
+        if multiplier not in EVENT_MULTIPLIERS:
+            raise ValueError("Multiplikator muss ×2 oder ×3 sein.")
+        if not EVENT_MINUTES[0] <= minutes <= EVENT_MINUTES[1]:
+            raise ValueError(f"Dauer zwischen {EVENT_MINUTES[0]} und {EVENT_MINUTES[1]} Minuten.")
+        now = time.time()
+        self.event = {"multiplier": multiplier, "started_at": now, "ends_at": now + minutes * 60}
+        if self._event_task:
+            self._event_task.cancel()
+        self._event_task = asyncio.create_task(self._event_timer(), name="tally-event")
+        word = {2: "doppelt", 3: "dreifach"}[multiplier]
+        log.info("Vote-Event gestartet: ×%d für %d Minuten.", multiplier, minutes)
+        if announce:
+            await self._say(f"🔥 Vote-Event! Für die nächsten {minutes} Minuten zählt jeder Vote {word} (×{multiplier}). Jetzt voten!")
+        return dict(self.event)
+
+    async def stop_event(self, announce: bool = True) -> None:
+        if not self.event:
+            return
+        self.event = None
+        task, self._event_task = self._event_task, None
+        if task and task is not asyncio.current_task():
+            task.cancel()
+        log.info("Vote-Event beendet.")
+        if announce:
+            await self._say("⏱️ Das Vote-Event ist vorbei, Votes zählen wieder normal. Danke fürs Mitmachen!")
+
+    async def _event_timer(self) -> None:
+        ev = self.event
+        if not ev:
+            return
+        await asyncio.sleep(max(0.0, ev["ends_at"] - time.time()))
+        if self.event is ev:
+            await self.stop_event(announce=True)
+
+    async def _say(self, message: str) -> None:
+        try:
+            async with aiohttp.ClientSession() as session:
+                await twitch.send_chat_message(session, self.cfg, message)
+        except Exception as e:  # noqa: BLE001
+            log.error("Chat-Nachricht fehlgeschlagen: %s", e)
+
+    # --- Spiel gespielt -----------------------------------------------------
+    async def mark_played(self, game: str, announce: bool = True) -> dict:
+        result = await self.sheets.mark_played(game)
+        if announce:
+            msg = (f"🎮 {game} wurde gespielt und ist raus aus der Abstimmung "
+                   f"(Platz #{result['rank']} mit {result['votes']:,} Votes). Danke fürs Voten!").replace(",", ".")
+            if result.get("new_leader"):
+                msg += f" Neuer Spitzenreiter: {result['new_leader']}."
+            await self._say(msg)
+        return result
+
+    async def restore_played(self, game: str, announce: bool = False) -> dict:
+        result = await self.sheets.restore_played(game)
+        if announce:
+            await self._say(f"↩️ {game} ist zurück in der Abstimmung (Platz #{result['rank']}).")
+        return result
 
     async def _handle_unmatched(self, session, data, user, user_input, weight) -> None:
         """Kein Spiel gefunden: Einlösung stornieren (Punkte zurück, abschaltbar
@@ -515,7 +661,13 @@ class VoteBot:
         shown = user_input if len(user_input) <= 60 else user_input[:57] + "..."
         hint = matching.suggestions(user_input, self.sheets.games_list)
         maybe = (" Meintest du " + " oder ".join(f"'{g}'" for g in hint) + "?") if hint else ""
-        if refunded:
+        cutoff = self.cfg.get("matching", {}).get("min_match_score", 80)
+        played = matching.best_match(user_input, self.sheets.played_names, cutoff) \
+            if getattr(self.sheets, "played_names", None) else None
+        if played:
+            back = " deine Kanalpunkte wurden erstattet." if refunded else ""
+            msg = f"🎮 @{user} '{played[0]}' wurde schon gespielt und steht nicht mehr zur Wahl.{back}"
+        elif refunded:
             msg = f"🤔 @{user} '{shown}' habe ich nicht in der Liste gefunden, deine Kanalpunkte wurden erstattet.{maybe}"
         else:
             msg = f"🤔 @{user} '{shown}' habe ich nicht in der Liste gefunden, der Streamer schaut sich das an.{maybe}"
@@ -542,15 +694,23 @@ class VoteBot:
         log.info("Match: '%s' (Score %.0f) für Eingabe '%s'.", match, score, user_input)
         return match
 
-    async def _notify_vote(self, session, user, game, result, rolled: bool = False) -> None:
+    async def _notify_vote(self, session, user, game, result, rolled: bool = False, boost: int = 1) -> None:
         rank = result["rank"]
         old_rank = result["old_rank"]
         new_votes = result["new_votes"]
         added = result["added"]
 
+        if rolled and boost > 1:
+            points = f"(🎲 gewürfelt: +{added // boost} 🔥×{boost} = +{added})"
+        elif rolled:
+            points = f"(🎲 gewürfelt: +{added})"
+        elif boost > 1:
+            points = f"(+{added} 🔥×{boost})"
+        else:
+            points = f"(+{added})"
         parts = [
             f"🗳️ @{user} hat für '{game}' gevotet!",
-            f"(🎲 gewürfelt: +{added})" if rolled else f"(+{added})",
+            points,
             f"➡️ Total: {new_votes} Votes",
         ]
         rank_info = f"🏆 Rang: #{rank}"
@@ -587,6 +747,36 @@ class VoteBot:
         await self._finish_redemption(session, "ai", reward_id, vote_id)
         await twitch.send_chat_message(session, self.cfg, f"🤖 @{user}: {reply}")
         self.stats["ai_answered"] += 1
+
+    async def _handle_trophy_hour(self, session, user, user_input, reward_id, vote_id) -> None:
+        """Bucht eine Trophy-Hour-Folge: Zeile in der Liste, Bestätigung im Chat.
+        Ungültige PSN-ID oder fehlende Liste -> Einlösung storniert (Punkte zurück)."""
+        psn = trophyhour.valid_psn(user_input)
+        problem = None
+        if not psn:
+            problem = ("bitte gib nur deine PSN-ID ein (3 bis 16 Zeichen: Buchstaben, Zahlen, - und _)")
+        elif not self.sheets.ready:
+            problem = "die Trophy-Hour-Liste ist gerade nicht erreichbar"
+        result = None
+        if not problem:
+            try:
+                result = await self.trophy.book(str(user), psn)
+            except Exception as e:  # noqa: BLE001
+                log.error("Trophy Hour konnte nicht gebucht werden: %s", e)
+                problem = "die Buchung hat nicht geklappt"
+        if problem:
+            refunded = await self._finish_redemption(session, "trophy_hour", reward_id, vote_id, cancel=True)
+            log.info("Trophy-Hour-Buchung von %s abgelehnt ('%s'): %s.", user, user_input, problem)
+            msg = f"🎙️ @{user} {problem}." + (" Deine Kanalpunkte wurden erstattet." if refunded else "")
+        else:
+            await self._finish_redemption(session, "trophy_hour", reward_id, vote_id)
+            ahead = result["position"] - 1
+            wait = "Du bist als Nächstes dran!" if ahead == 0 else f"Platz {result['position']} in der Warteschlange."
+            msg = (f"🎙️ @{user} deine Trophy Hour ist gebucht (PSN: {psn}, deine {result['number']}. Folge). {wait}")
+        try:
+            await twitch.send_chat_message(session, self.cfg, msg)
+        except Exception as e:  # noqa: BLE001
+            log.error("Chat-Bestätigung zur Trophy Hour fehlgeschlagen: %s", e)
 
     async def _finish_redemption(self, session, kind, reward_id, vote_id, cancel: bool = False) -> bool:
         """Schließt eine Einlösung ab: erledigt oder, mit ``cancel``, storniert
@@ -681,6 +871,7 @@ class VoteBot:
     def status(self) -> dict:
         return {
             "running": self.running,
+            "starting": self.starting,
             "push_live": self.push_live,
             "sheets_ready": self.sheets.ready,
             "queue_size": self.queue.qsize(),
@@ -688,5 +879,8 @@ class VoteBot:
             "recent_votes": list(self.recent_votes),
             "games_count": len(self.sheets.games_list),
             "unmatched_count": len(self.unmatched),
+            "trophy_version": self.trophy.version,
             "chat_state": self.chat_state,
+            "event": ({"multiplier": self.event["multiplier"], "ends_at": self.event["ends_at"]}
+                      if self.event_multiplier() > 1 else None),
         }

@@ -2,6 +2,7 @@
 
 let ws = null;
 let running = false;
+let _toggleBusy = false;  // Start/Stopp-Anfrage läuft gerade
 
 function connectWS() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -105,7 +106,9 @@ function applyStatus(s) {
       : "Echtzeit-Verbindung steht gerade nicht. Votes werden alle 2 Sekunden abgefragt.");
     pill.innerHTML = `<span class="dot ${running ? "ok" : "off"}"></span> ${mode}`;
   }
-  setText("btn-toggle", running ? "⏸ Stoppen" : "▶ Starten");
+  const starting = !running && bot.starting;
+  setText("btn-toggle", running ? "⏸ Stoppen" : starting ? "⏳ Startet …" : "▶ Starten");
+  if (!_toggleBusy) $("btn-toggle").disabled = !!starting;
   setText("channel-label", s.broadcaster.login || "");
   $("channel-label").title = s.broadcaster.login ? "Twitch-Kanal" : "";
   $("channel-label").classList.toggle("hidden", !s.broadcaster.login);
@@ -114,6 +117,10 @@ function applyStatus(s) {
   if (s.update) setText("app-version", "v" + s.update.current);
   $("btn-quit").classList.toggle("hidden", !s.background);
 
+  // Vote-Event: Anzeige im Widget und Countdown in der Kopfzeile.
+  _event = bot.event || null;
+  renderEvent();
+
   // Letzte Votes und Session-Verlauf nachziehen, wenn sich etwas tut.
   if (changed("recent", bot.recent_votes)) renderRecent(bot.recent_votes || []);
   const stx = bot.stats || {};
@@ -121,6 +128,7 @@ function applyStatus(s) {
 
   // Neue nicht erkannte Eingabe -> Liste nachladen.
   if (changed("unm-count", bot.unmatched_count)) loadUnmatched();
+  if (changed("th-version", bot.trophy_version)) loadTrophy();
 
   const st = bot.stats || {};
   _kpi.status = s;
@@ -177,6 +185,7 @@ function applyStatus(s) {
     $("set-refund").checked = s.refund_unmatched !== false;
     $("set-commands").checked = s.chat_commands !== false;
     $("set-update").checked = s.update_check !== false;
+    $("set-milestones").checked = s.milestones !== false;
     const rv = s.random_vote || {};
     for (const [id, val] of [["set-random-min", rv.min || 1], ["set-random-max", rv.max || 20]]) {
       $(id).value = val;
@@ -191,9 +200,12 @@ function applyStatus(s) {
 async function toggleBot() {
   const btn = $("btn-toggle");
   btn.disabled = true;
+  _toggleBusy = true;
+  if (!running) btn.textContent = "⏳ Startet …";
   try {
     await api(running ? "/api/bot/stop" : "/api/bot/start", "POST");
-  } catch (e) { alert(e.message); }
+  } catch (e) { showAlert(e.message, running ? "Bot konnte nicht gestoppt werden" : "Bot konnte nicht starten"); }
+  _toggleBusy = false;
   btn.disabled = false;
 }
 
@@ -205,6 +217,7 @@ async function loadStandings(fresh = false) {
     const { standings, issues } = await api("/api/sheets/standings" + (fresh ? "?fresh=1" : ""));
     renderIssues(issues);
     _kpi.standings = standings || [];
+    fillPlayedSelect();
     renderKpis();
     if (!changed("standings", standings)) return;  // unverändert -> nichts neu zeichnen
     renderTopGames($("chart-top"), standings);
@@ -237,20 +250,23 @@ function renderIssues(issues) {
 
 async function cleanupSheet() {
   const btn = $("btn-cleanup");
-  if (!confirm("Zeilen ohne gültigen Spielnamen und ohne Votes aus dem Google Sheet entfernen?\n" +
-               "Zeilen mit Votes bleiben stehen.")) return;
+  if (!await askConfirm({ title: "Sheet bereinigen?",
+    text: "Zeilen ohne gültigen Spielnamen und ohne Votes werden aus dem Google Sheet entfernt.\n\nZeilen mit Votes bleiben stehen.",
+    ok: "Bereinigen" })) return;
   btn.disabled = true;
   try {
     const res = await api("/api/sheets/cleanup", "POST");
     renderIssues(res.issues);
     loadStandings();
-  } catch (e) { alert(e.message); }
+  } catch (e) { showAlert(e.message, "Bereinigen fehlgeschlagen"); }
   btn.disabled = false;
 }
 
 async function resetStats() {
-  if (!confirm("Session-Statistiken (Session-Votes, Verteilung, Zähler) zurücksetzen?")) return;
-  try { await api("/api/stats/reset", "POST"); } catch (e) { alert(e.message); }
+  if (!await askConfirm({ title: "Session zurücksetzen?",
+    text: "Session-Votes, Verteilung und Zähler beginnen wieder bei null. Die Votes im Sheet bleiben unverändert.",
+    ok: "Zurücksetzen", danger: true })) return;
+  try { await api("/api/stats/reset", "POST"); } catch (e) { showAlert(e.message, "Zurücksetzen fehlgeschlagen"); }
 }
 
 // --- Manueller Vote ---
@@ -338,7 +354,9 @@ $("rec-list").addEventListener("click", async (ev) => {
   const item = btn.closest(".rec-item"), id = item.dataset.id;
   const game = item.querySelector(".rec-game").title;
   if (btn.dataset.act === "undo") {
-    if (!confirm(`Vote für "${game}" zurücknehmen? Die Punkte werden im Sheet wieder abgezogen.`)) return;
+    if (!await askConfirm({ title: "Vote zurücknehmen?",
+      text: `Die Punkte für „${game}“ werden im Sheet wieder abgezogen. Die Kanalpunkte bekommt der Zuschauer nicht zurück.`,
+      ok: "Zurücknehmen", danger: true })) return;
     await undoVote(id, null);
   } else if (btn.dataset.act === "move") {
     // Auswahl einblenden: Spiel wählen, dann bestätigen.
@@ -363,6 +381,128 @@ async function undoVote(id, rebookTo) {
       : `${res.points} Punkte bei "${res.undone}" zurückgenommen.`, "ok");
     loadStandings(true);
   } catch (e) { showMsg("msg-rec", e.message, "err"); }
+}
+
+// --- Vote-Event ---
+let _event = null;
+function renderEvent() {
+  const ev = _event, left = ev ? Math.max(0, ev.ends_at - Date.now() / 1000) : 0;
+  const live = !!ev && left > 0;
+  $("event-idle").classList.toggle("hidden", live);
+  $("event-live").classList.toggle("hidden", !live);
+  $("event-pill").classList.toggle("hidden", !live);
+  if (!live) return;
+  const mm = Math.floor(left / 60), ss = String(Math.floor(left % 60)).padStart(2, "0");
+  setText("ev-left", `${mm}:${ss}`);
+  setText("ev-mult-live", `×${ev.multiplier}`);
+  setText("event-pill", `🔥 ×${ev.multiplier} · ${mm}:${ss}`);
+}
+setInterval(renderEvent, 1000);
+
+async function startEvent() {
+  try {
+    const r = await api("/api/event/start", "POST", { multiplier: Number($("ev-mult").value), minutes: Number($("ev-min").value) });
+    _event = r.event; renderEvent();
+    showMsg("msg-ev", "Event läuft und wurde im Chat angekündigt.", "ok");
+  } catch (e) { showMsg("msg-ev", e.message, "err"); }
+}
+
+async function stopEvent() {
+  if (!await askConfirm({ title: "Vote-Event beenden?", text: "Ab sofort zählen Votes wieder einfach. Das Ende wird im Chat angekündigt.", ok: "Event beenden", danger: true })) return;
+  try { await api("/api/event/stop", "POST", {}); _event = null; renderEvent(); showMsg("msg-ev", "Event beendet.", "ok"); }
+  catch (e) { showMsg("msg-ev", e.message, "err"); }
+}
+
+// --- Spiel gespielt ---
+function fillPlayedSelect() {
+  const sel = $("pl-game"), cur = sel.value;
+  const st = _kpi.standings || [];
+  const sig = st.map(s => s.name).join("|");
+  if (sel.dataset.sig === sig) return;
+  sel.dataset.sig = sig;
+  sel.innerHTML = st.map(s => `<option value="${esc(s.name)}">#${s.rank} · ${esc(s.name)}</option>`).join("");
+  if (cur && st.some(s => s.name === cur)) sel.value = cur;
+  sel.dispatchEvent(new Event("change"));
+}
+
+async function loadPlayed() {
+  try {
+    const { played } = await api("/api/played");
+    $("pl-list").innerHTML = (played || []).length ? `<h4 class="pl-title">Zuletzt gespielt</h4>` + played.slice(0, 6).map(p => `
+      <div class="pl-item" data-game="${esc(p.game)}">
+        <span class="pl-main"><b>${esc(p.game)}</b><small>${esc(p.date)} · Platz #${esc(p.rank)} · ${fmtNum(p.votes)} Votes</small></span>
+        <button class="small ghost" data-act="restore" title="Mit seinen Votes zurück in die Abstimmung">Zurückholen</button>
+      </div>`).join("") : "";
+  } catch (e) { $("pl-list").innerHTML = ""; }
+}
+
+async function markPlayed() {
+  const game = $("pl-game").value;
+  if (!game) return;
+  if (!await askConfirm({ title: `„${game}“ als gespielt markieren?`,
+    text: "Das Spiel verschwindet aus der Abstimmung und wird in die Hall of Fame eingetragen. Zurückholen ist jederzeit möglich.",
+    ok: "Als gespielt markieren" })) return;
+  const btn = $("btn-played");
+  btn.disabled = true;
+  try {
+    const r = await api("/api/played", "POST", { game, announce: $("pl-announce").checked });
+    showMsg("msg-pl", `"${r.game}" ist raus (war Platz #${r.rank} mit ${fmtNum(r.votes)} Votes).` + (r.new_leader ? ` Neuer Spitzenreiter: ${r.new_leader}.` : ""), "ok");
+    loadStandings(true); loadPlayed(); loadBackups();
+  } catch (e) { showMsg("msg-pl", e.message, "err"); }
+  btn.disabled = false;
+}
+
+$("pl-list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act=restore]");
+  if (!btn) return;
+  const game = btn.closest(".pl-item").dataset.game;
+  if (!await askConfirm({ title: "Zurück in die Abstimmung?", text: `„${game}“ kommt mit seinen Votes zurück in die Voting-Liste.`, ok: "Zurückholen" })) return;
+  try {
+    const r = await api("/api/played/restore", "POST", { game });
+    showMsg("msg-pl", `"${r.game}" ist zurück (Platz #${r.rank}).`, "ok");
+    loadStandings(true); loadPlayed(); loadBackups();
+  } catch (e) { showMsg("msg-pl", e.message, "err"); }
+});
+
+// --- Sheet-Sicherungen ---
+async function loadBackups() {
+  try {
+    const { backups } = await api("/api/backups");
+    const list = (backups || []).slice(0, 8);
+    $("bk-list").innerHTML = list.length ? list.map(b => {
+      const d = new Date(b.created * 1000);
+      const when = d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " +
+        d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+      return `<div class="bk-item" data-name="${esc(b.name)}">
+        <span class="bk-main"><b>${esc(when)}</b><small>${esc(b.label)} · ${fmtNum(b.games)} Spiele · ${fmtNum(b.votes)} Votes</small></span>
+        <button class="small ghost" data-act="restore">Wiederherstellen</button>
+      </div>`;
+    }).join("") : '<p class="muted" style="font-size:.84rem">Noch keine Sicherung. Die erste entsteht beim ersten Vote des Tages.</p>';
+  } catch (e) { $("bk-list").innerHTML = ""; }
+}
+
+$("bk-list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act=restore]");
+  if (!btn) return;
+  const item = btn.closest(".bk-item"), when = item.querySelector("b").textContent;
+  if (!await askConfirm({ title: `Sheet auf den Stand vom ${when} zurücksetzen?`,
+    text: "Alle Votes und Spiele seitdem gehen verloren.\n\nDer aktuelle Stand wird vorher gesichert, du kannst also zurück.",
+    ok: "Wiederherstellen", danger: true })) return;
+  btn.disabled = true;
+  try {
+    const r = await api(`/api/backups/${encodeURIComponent(item.dataset.name)}/restore`, "POST");
+    showMsg("msg-bk", `Wiederhergestellt: ${fmtNum(r.games)} Spiele, ${fmtNum(r.votes)} Votes.`, "ok");
+    loadStandings(true); loadBackups();
+  } catch (e) { showMsg("msg-bk", e.message, "err"); }
+  btn.disabled = false;
+});
+
+async function backupNow() {
+  const btn = $("btn-backup");
+  btn.disabled = true;
+  try { await api("/api/backups", "POST"); showMsg("msg-bk", "Sheet gesichert.", "ok"); loadBackups(); }
+  catch (e) { showMsg("msg-bk", e.message, "err"); }
+  btn.disabled = false;
 }
 
 // --- Session-Verlauf ---
@@ -411,7 +551,7 @@ $("his-list").addEventListener("click", async (ev) => {
   const id = btn.closest(".his-item").dataset.id;
   if (btn.dataset.act === "open") toggleSession(id);
   else if (btn.dataset.act === "delete") {
-    if (!confirm("Diese Session aus dem Verlauf löschen? Votes im Sheet bleiben unverändert.")) return;
+    if (!await askConfirm({ title: "Session löschen?", text: "Die Session verschwindet aus dem Verlauf. Die Votes im Sheet bleiben unverändert.", ok: "Löschen", danger: true })) return;
     await api(`/api/sessions/${encodeURIComponent(id)}`, "DELETE");
     if (_openSession === id) _openSession = null;
     loadSessions();
@@ -493,14 +633,15 @@ function renderNotes(md) {
 let _updatingFrom = null;
 async function installUpdate() {
   if (!_update) return;
-  if (!confirm(`Tally ${_update.latest} jetzt installieren?\n\n`
-    + "Tally lädt das Setup von GitHub, prüft es und startet danach neu. Das dauert etwa eine Minute. "
-    + "Der Bot wird dabei gestoppt, die Session-Statistik beginnt neu. Einstellungen bleiben erhalten.")) return;
+  if (!await askConfirm({ title: `Tally ${_update.latest} jetzt installieren?`,
+    text: "Tally lädt das Setup von GitHub, prüft es und startet danach neu. Das dauert etwa eine Minute.\n\n"
+      + "Der Bot wird dabei gestoppt, die Session-Statistik beginnt neu. Einstellungen bleiben erhalten.",
+    ok: "Jetzt aktualisieren" })) return;
   try {
     _updatingFrom = _update.current;
     renderUpdate(await api("/api/update/install", "POST"));
     pollUpdate();
-  } catch (e) { _updatingFrom = null; alert(e.message); }
+  } catch (e) { _updatingFrom = null; showAlert(e.message, "Update fehlgeschlagen"); }
 }
 
 async function pollUpdate() {
@@ -524,8 +665,9 @@ async function pollUpdate() {
 
 // --- Tally beenden (Windows-Version ohne Konsolenfenster) ---
 async function quitTally() {
-  if (!confirm("Tally beenden?\n\nDer Bot stoppt, Votes werden nicht mehr gezählt. "
-    + "Wieder starten über das Startmenü oder die Desktop-Verknüpfung.")) return;
+  if (!await askConfirm({ title: "Tally beenden?",
+    text: "Der Bot stoppt, Votes werden nicht mehr gezählt.\n\nWieder starten über das Startmenü oder die Desktop-Verknüpfung.",
+    ok: "Beenden", danger: true })) return;
   try {
     await api("/api/app/quit", "POST");
     _quitting = true;
@@ -533,7 +675,7 @@ async function quitTally() {
     setText("uo-title", "Tally wurde beendet");
     setText("uo-text", "Wieder starten über das Startmenü oder die Desktop-Verknüpfung. Dieses Fenster kann geschlossen werden.");
     document.querySelector(".uo-bar").classList.add("hidden");
-  } catch (e) { alert(e.message); }
+  } catch (e) { showAlert(e.message, "Tally konnte nicht beendet werden"); }
 }
 let _quitting = false;
 
@@ -680,18 +822,33 @@ function renderRewards(rewards) {
         <span class="t">${esc(r.title)} ${rewardTag(r)}</span>
         <span class="s">${esc(rewardDesc(r))}</span>
       </div>
-      <button class="small danger" onclick="removeReward('${esc(r.reward_id)}')">Entfernen</button>`;
+      <span class="rw-actions">
+        <select class="rw-limit" data-id="${esc(r.reward_id)}" title="Wie oft die Belohnung pro Stream eingelöst werden kann" aria-label="Einlösbar">${limitOptions(r.limit || "none", true)}</select>
+        <button class="small danger" onclick="removeReward('${esc(r.reward_id)}')">Entfernen</button>
+      </span>`;
     wrap.appendChild(div);
   });
 }
+
+$("reward-list").addEventListener("change", async (ev) => {
+  const sel = ev.target.closest("select.rw-limit");
+  if (!sel) return;
+  sel.disabled = true;
+  try {
+    await api(`/api/rewards/${encodeURIComponent(sel.dataset.id)}/limit`, "POST", { limit: sel.value });
+    showMsg("msg-reward", "Einlöse-Grenze auf Twitch geändert.", "ok");
+  } catch (e) { showMsg("msg-reward", e.message, "err"); }
+  sel.disabled = false;
+});
 
 function onNewKind() {
   const kind = $("nr-kind").value;
   $("nr-weight-wrap").classList.toggle("hidden", kind !== "vote");
   $("nr-random-hint").classList.toggle("hidden", kind !== "random");
+  $("nr-th-hint").classList.toggle("hidden", kind !== "trophy_hour");
   // Passenden Namen vorschlagen, solange keiner eingetragen ist.
   const title = $("nr-title");
-  const suggested = { random: "Random Vote", ai: "AI Chat" };
+  const suggested = { random: "Random Vote", ai: "AI Chat", trophy_hour: "Trophy Hour buchen" };
   if (!title.value.trim() || Object.values(suggested).includes(title.value.trim())) {
     title.value = suggested[kind] || "";
   }
@@ -703,9 +860,11 @@ async function createReward() {
     title: $("nr-title").value.trim(),
     kind,
     cost: Number($("nr-cost").value) || 500,
+    limit: $("nr-limit").value,
   };
   if (kind === "vote") body.weight = Number($("nr-weight").value) || 1;
   if (kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
+  if (kind === "trophy_hour") body.prompt = TROPHY_REWARD_PROMPT;
   if (!body.title) return showMsg("msg-reward", "Name fehlt.", "err");
   try {
     await api("/api/rewards/create", "POST", body);
@@ -715,9 +874,9 @@ async function createReward() {
 }
 
 async function removeReward(id) {
-  if (!confirm("Belohnung aus Tally entfernen? (Die Twitch-Belohnung bleibt bestehen.)")) return;
+  if (!await askConfirm({ title: "Belohnung entfernen?", text: "Tally verarbeitet sie nicht mehr. Die Belohnung auf Twitch bleibt bestehen.", ok: "Entfernen", danger: true })) return;
   try { await api(`/api/rewards/${encodeURIComponent(id)}`, "DELETE"); }
-  catch (e) { alert(e.message); }
+  catch (e) { showAlert(e.message, "Entfernen fehlgeschlagen"); }
 }
 
 // --- Einstellungen ---
@@ -732,6 +891,7 @@ async function saveSettings() {
       refund_unmatched: $("set-refund").checked,
       chat_commands: $("set-commands").checked,
       update_check: $("set-update").checked,
+      milestones: $("set-milestones").checked,
       random_min: Number($("set-random-min").value),
       random_max: Number($("set-random-max").value),
     });
@@ -760,9 +920,192 @@ async function testSheet() {
   } catch (e) { showMsg("msg-ai2", e.message, "err"); }
 }
 
+// --- Trophy Hour (Podcast-Warteschlange) ---
+let _th = null;        // letzter Stand vom Server
+let _thOpen = null;    // Zeile, deren „Abgedreht“-Formular offen ist
+let _thCheckTimer = null;
+
+function deDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : (iso || "");
+}
+function localIso(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function daysAgo(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  if (!m) return "";
+  const then = new Date(+m[1], +m[2] - 1, +m[3]), now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - then) / 86400000);
+  return days <= 0 ? "heute" : days === 1 ? "gestern" : `vor ${days} Tagen`;
+}
+// Wie im Server: Komma (nicht zwischen Ziffern) oder Semikolon trennt Spiele.
+const TH_SEP = /\s*(?:,(?!\d)|;)\s*/;
+const thKey = (t) => (t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+async function loadTrophy(fresh = false) {
+  try { _th = await api("/api/trophyhour" + (fresh ? "?fresh=1" : "")); }
+  catch (e) { return showMsg("msg-th", e.message, "err"); }
+  renderTrophy();
+}
+
+function renderTrophy() {
+  const d = _th || {};
+  $("th-body").classList.toggle("hidden", !d.available);
+  $("th-missing").classList.toggle("hidden", !!d.available);
+  if (!d.available) {
+    setText("th-sub", "");
+    $("th-missing").textContent = d.error || `Kein Blatt „${d.sheet || "Trophy Hour Liste"}“ in der Mappe. Lege ein Tabellenblatt mit diesem Namen an, mit den Spalten Einlöser, PSN ID, Folgennummer, Datum der Folge und zuletzt besprochenes Game.`;
+    return;
+  }
+  const q = d.queue || [];
+  setText("th-sub", `${q.length} in der Warteschlange` + (d.last_date ? ` · letzte Folge ${deDate(d.last_date)} (${daysAgo(d.last_date)})` : ""));
+  // Offenes Formular nicht überschreiben (Eingaben gingen sonst verloren).
+  if (!(_thOpen && $("th-form"))) renderTrophyQueue();
+  renderTrophyGames();
+  const eps = d.episodes || [];
+  $("th-episodes").innerHTML = eps.length ? eps.map(e => `
+    <div class="th-ep" data-row="${e.row}" data-user="${esc(e.user)}" data-psn="${esc(e.psn)}">
+      <span class="th-date">${esc(deDate(e.date))}</span>
+      <span class="th-main"><b>${esc(e.user)}</b><small>${e.games.length ? esc(e.games.join(", ")) : "ohne Spiel"}</small></span>
+      <button class="small ghost" data-act="reopen" title="Versehentlich abgehakt? Zurück in die Warteschlange">↩</button>
+    </div>`).join("") : '<div class="empty">Noch keine Folge eingetragen.</div>';
+}
+
+function renderTrophyQueue() {
+  const q = (_th && _th.queue) || [];
+  $("th-queue").innerHTML = q.length ? q.map(e => `
+    <div class="th-item${e.position === 1 ? " next" : ""}" data-row="${e.row}" data-user="${esc(e.user)}" data-psn="${esc(e.psn)}">
+      <div class="th-line">
+        <span class="th-pos">${e.position}</span>
+        <span class="th-main"><b>${esc(e.user)}</b><small>PSN: ${esc(e.psn || "–")}${e.number ? ` · ${e.number}. Folge` : ""}</small></span>
+        <span class="th-actions">
+          <button class="small" data-act="done">✓ Abgedreht</button>
+          <button class="small ghost" data-act="remove" title="Buchung aus der Liste löschen">✕</button>
+        </span>
+      </div>
+      ${_thOpen === e.row ? trophyForm() : ""}
+    </div>`).join("") : '<div class="empty">Keine offenen Buchungen.</div>';
+  if (_thOpen && $("th-games-in")) $("th-games-in").focus();
+}
+
+function trophyForm() {
+  return `<div class="th-form" id="th-form">
+    <div class="row">
+      <div style="flex:1 1 8rem"><label class="first">Datum der Folge</label><input type="date" id="th-date" value="${localIso()}"></div>
+      <div style="flex:3 1 13rem"><label class="first">Besprochene Spiele <span class="muted">(mehrere mit Komma trennen)</span></label>
+        <input type="text" id="th-games-in" maxlength="300" placeholder="z. B. Far Cry 3, Dirt 2"></div>
+    </div>
+    <div class="th-check" id="th-check"></div>
+    <div class="row mt"><button class="small" data-act="save">Speichern</button><button class="small ghost" data-act="cancel">Abbrechen</button></div>
+  </div>`;
+}
+
+function renderTrophyGames() {
+  const games = (_th && _th.games) || [];
+  const term = thKey($("th-search").value);
+  const list = term ? games.filter(g => thKey(g.name).includes(term)) : games.slice(0, 40);
+  if (!list.length) {
+    $("th-games").innerHTML = term
+      ? `<div class="empty">„${esc($("th-search").value.trim())}“ wurde noch in keiner Folge besprochen.</div>`
+      : '<div class="empty">Noch keine Spiele eingetragen.</div>';
+    return;
+  }
+  $("th-games").innerHTML = list.map(g => {
+    const last = g.episodes[0];
+    return `<div class="th-game${g.count > 1 ? " dup" : ""}" title="${esc(g.episodes.map(e => `${deDate(e.date)} · ${e.user}`).join("\n"))}">
+      <span class="th-main"><b>${esc(g.name)}</b><small>zuletzt ${esc(deDate(last.date))} · ${esc(last.user)}</small></span>
+      ${g.count > 1 ? `<span class="tag open">${g.count}× besprochen</span>` : ""}
+    </div>`;
+  }).join("") + (!term && games.length > list.length ? `<div class="empty">… und ${games.length - list.length} weitere. Suche oben.</div>` : "");
+}
+
+async function trophyCheck() {
+  const box = $("th-check"), input = $("th-games-in");
+  if (!box || !input) return;
+  const names = input.value.split(TH_SEP).map(s => s.trim()).filter(Boolean);
+  if (!names.length) { box.innerHTML = ""; return; }
+  try {
+    const { results } = await api("/api/trophyhour/check", "POST", { games: names });
+    box.innerHTML = results.map(r => {
+      if (r.discussed) {
+        const e = r.discussed.episodes[0];
+        return `<div class="warn">⚠️ <b>${esc(r.name)}</b> wurde schon besprochen${r.discussed.count > 1 ? ` (${r.discussed.count}×)` : ""}, zuletzt am ${esc(deDate(e.date))} mit ${esc(e.user)}.</div>`;
+      }
+      if (r.similar.length)
+        return `<div class="info">ℹ️ <b>${esc(r.name)}</b> ist neu. Ähnlich: ${r.similar.map(s => `${esc(s.name)} (${esc(deDate(s.last))})`).join(", ")}.</div>`;
+      return `<div class="ok">✓ <b>${esc(r.name)}</b> wurde noch nicht besprochen.</div>`;
+    }).join("");
+  } catch (e) { box.innerHTML = ""; }
+}
+
+function thBooking(el) {
+  const item = el.closest("[data-row]");
+  return { row: Number(item.dataset.row), user: item.dataset.user, psn: item.dataset.psn };
+}
+
+$("th-queue").addEventListener("input", (ev) => {
+  if (ev.target.id !== "th-games-in") return;
+  clearTimeout(_thCheckTimer);
+  _thCheckTimer = setTimeout(trophyCheck, 300);
+});
+$("th-queue").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && ev.target.id === "th-games-in") $("th-form").querySelector("[data-act=save]").click();
+  if (ev.key === "Escape") { _thOpen = null; renderTrophyQueue(); }
+});
+$("th-queue").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act]");
+  if (!btn) return;
+  const b = thBooking(btn), act = btn.dataset.act;
+  if (act === "done") { _thOpen = _thOpen === b.row ? null : b.row; renderTrophyQueue(); return; }
+  if (act === "cancel") { _thOpen = null; renderTrophyQueue(); return; }
+  if (act === "remove") {
+    if (!await askConfirm({ title: "Buchung löschen?", text: `Die Buchung von ${b.user} (PSN: ${b.psn || "–"}) wird aus der Trophy-Hour-Liste gelöscht.\n\nDie Kanalpunkte werden dabei nicht erstattet.`, ok: "Löschen", danger: true })) return;
+    try { await api("/api/trophyhour/remove", "POST", b); showMsg("msg-th", `Buchung von ${b.user} gelöscht.`, "ok"); }
+    catch (e) { showMsg("msg-th", e.message, "err"); }
+    return loadTrophy(true);
+  }
+  if (act === "save") {
+    const games = $("th-games-in").value.split(TH_SEP).map(s => s.trim()).filter(Boolean);
+    const date = $("th-date").value;
+    if (!date) return showMsg("msg-th", "Bitte ein Datum wählen.", "err");
+    if (!games.length && !await askConfirm({ title: "Ohne Spiel speichern?", text: "Für diese Folge ist kein besprochenes Spiel eingetragen.", ok: "Trotzdem speichern" })) return;
+    btn.disabled = true;
+    try {
+      await api("/api/trophyhour/complete", "POST", { ...b, date, games });
+      showMsg("msg-th", `Folge mit ${b.user} am ${deDate(date)} eingetragen.`, "ok");
+      _thOpen = null;
+    } catch (e) { showMsg("msg-th", e.message, "err"); btn.disabled = false; return; }
+    loadTrophy(true);
+  }
+});
+$("th-episodes").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act=reopen]");
+  if (!btn) return;
+  const b = thBooking(btn);
+  if (!await askConfirm({ title: "Zurück in die Warteschlange?", text: `Die Folge mit ${b.user} gilt wieder als offen. Datum und besprochene Spiele werden aus der Zeile gelöscht.`, ok: "Zurückholen" })) return;
+  try { await api("/api/trophyhour/reopen", "POST", b); showMsg("msg-th", `${b.user} steht wieder in der Warteschlange.`, "ok"); }
+  catch (e) { showMsg("msg-th", e.message, "err"); }
+  loadTrophy(true);
+});
+
+async function trophyBook() {
+  const user = $("th-new-user").value.trim(), psn = $("th-new-psn").value.trim();
+  if (!user || !psn) return showMsg("msg-th", "Einlöser und PSN-ID ausfüllen.", "err");
+  try {
+    const r = await api("/api/trophyhour/book", "POST", { user, psn });
+    showMsg("msg-th", `${user} ist eingetragen (${r.number}. Folge, Platz ${r.position}).`, "ok");
+    $("th-new-user").value = ""; $("th-new-psn").value = "";
+  } catch (e) { showMsg("msg-th", e.message, "err"); }
+  loadTrophy(true);
+}
+
 // --- Start ---
 connectWS();
 loadStandings();
 loadUnmatched();
 loadSessions();
+loadBackups();
+loadPlayed();
+loadTrophy();
 setInterval(loadStandings, 20000); // Ranking regelmäßig auffrischen

@@ -130,6 +130,10 @@ Nach der Einrichtung bietet das Dashboard:
 - **Ranking** direkt aus dem Google Sheet
 - **Manueller Vote** (z. B. für Votes außerhalb von Twitch)
 - **Belohnungen verwalten** – jederzeit neue hinzufügen oder entfernen
+- **Trophy Hour** – Warteschlange für den Podcast: Zuschauer buchen eine Folge per
+  Kanalpunkte (Eingabe: PSN-ID), im Dashboard wird die Folge abgehakt, mit Datum
+  und besprochenen Spielen; Tally warnt, wenn ein Spiel schon besprochen wurde.
+  Im Chat zeigt `!th` den eigenen Platz.
 - **Einstellungen** – Fuzzy-Match-Schwelle, AI-Modell/Key, Sheet-Test
 
 ---
@@ -140,6 +144,10 @@ Nach der Einrichtung bietet das Dashboard:
 - Bei einem leeren Blatt legt Tally die Kopfzeile selbst an
 - Das Sheet muss mit der **E-Mail des Service-Accounts** geteilt werden
   (als *Bearbeiter*). Die E-Mail zeigt dir der Wizard nach dem JSON-Upload an.
+- Optional: Blatt **„Trophy Hour Liste“** mit den Spalten `Einlöser | PSN ID |
+  Folgennummer | Datum der Folge | zuletzt besprochenes Game` (Reihenfolge egal,
+  erkannt an den Überschriften). Zeilen ohne Datum sind die Warteschlange,
+  mehrere Spiele stehen mit Komma getrennt in einer Zelle.
 
 So kommst du an die Service-Account-JSON: in der
 [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen →
@@ -164,6 +172,7 @@ votebot/
   sheets.py         Google-Sheets-Anbindung
   ai.py             OpenAI-Chat + Websuche
   bot.py            Kern-Bot (Listener + Verarbeitung)
+  trophyhour.py     Trophy-Hour-Warteschlange (Blatt „Trophy Hour Liste“)
   logging_setup.py  Live-Log fürs Dashboard
   web/              FastAPI-App, Wizard & Dashboard
 run.py              Einstiegspunkt

@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from .. import config as cfg_mod
-from .. import lifecycle, logging_setup, twitch
+from .. import lifecycle, logging_setup, trophyhour, twitch
 from ..bot import VoteBot
 from ..matching import normalize, suggestions
 from ..sheets import is_valid_game_name
@@ -235,9 +235,13 @@ def _reward_entry(reward_id: str, title: str, payload: dict) -> dict:
     Der Punktebereich des Random Vote ist keine Eigenschaft der Belohnung,
     sondern die Einstellung ``random_vote`` (siehe ``/api/settings``)."""
     kind = payload.get("kind", "vote")
-    if kind not in ("vote", "random", "ai"):
+    if kind not in ("vote", "random", "ai", "trophy_hour"):
         raise ValueError(f"Unbekannter Typ '{kind}'.")
     entry = {"reward_id": reward_id, "title": title, "kind": kind}
+    limit = payload.get("limit") or "none"
+    if limit not in twitch.REDEEM_LIMITS:
+        raise ValueError(f"Unbekannte Einlöse-Grenze '{limit}'.")
+    entry["limit"] = limit
     if kind == "vote":
         try:
             entry["weight"] = max(1, int(payload.get("weight", 1)))
@@ -273,12 +277,29 @@ async def rewards_create(payload: dict):
             # Vote braucht den Spielnamen, AI braucht die Frage -> immer Eingabe nötig.
             reward = await twitch.create_custom_reward(
                 session, state.cfg, title, cost, prompt=payload.get("prompt", ""),
-                require_input=True,
+                require_input=True, limit=payload.get("limit") or "none",
             )
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": str(e)}, status_code=400)
 
-    entry = _reward_entry(reward["id"], reward["title"], payload)
+    entry = _reward_entry(reward["id"], reward["title"], {**payload, "limit": twitch.limit_of(reward)})
+    _upsert_reward(entry)
+    return {"ok": True, "reward": entry}
+
+
+@app.post("/api/rewards/{reward_id}/limit")
+async def rewards_limit(reward_id: str, payload: dict):
+    """Ändert nachträglich, wie oft eine Belohnung pro Stream eingelöst werden kann."""
+    limit = payload.get("limit") or "none"
+    entry = next((r for r in state.cfg.get("rewards", []) if r.get("reward_id") == reward_id), None)
+    if entry is None:
+        return JSONResponse({"error": "Belohnung nicht gefunden."}, status_code=404)
+    try:
+        async with aiohttp.ClientSession() as session:
+            reward = await twitch.update_reward_limit(session, state.cfg, reward_id, limit)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=400)
+    entry["limit"] = twitch.limit_of(reward) if reward else limit
     _upsert_reward(entry)
     return {"ok": True, "reward": entry}
 
@@ -438,6 +459,179 @@ async def update_install():
     asyncio.create_task(upd.download_and_launch(shutdown))
     await asyncio.sleep(0)
     return upd.state()
+
+
+# --- Sheet-Sicherungen ------------------------------------------------------
+@app.get("/api/backups")
+async def backups_list():
+    return {"backups": state.bot.sheets.list_backups()}
+
+
+@app.post("/api/backups")
+async def backups_create():
+    try:
+        if not state.bot.sheets.ready:
+            await state.bot.sheets.connect(state.cfg)
+        name = await state.bot.sheets.backup_now()
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, "name": name}
+
+
+@app.post("/api/backups/{name}/restore")
+async def backups_restore(name: str):
+    try:
+        if not state.bot.sheets.ready:
+            await state.bot.sheets.connect(state.cfg)
+        result = await state.bot.sheets.restore_backup(name)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"Sheet-Fehler: {e}"}, status_code=400)
+    return {"ok": True, **result}
+
+
+# --- Spiel gespielt ---------------------------------------------------------
+async def _ensure_sheets() -> None:
+    if not state.bot.sheets.ready:
+        await state.bot.sheets.connect(state.cfg)
+
+
+@app.get("/api/played")
+async def played_list():
+    try:
+        await _ensure_sheets()
+        return {"played": await state.bot.sheets.list_played()}
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/api/played")
+async def played_mark(payload: dict):
+    """Markiert ein Spiel als gespielt: raus aus der Abstimmung, ins Blatt
+    "Gespielt", auf Wunsch mit Ankündigung im Chat."""
+    game = (payload.get("game") or "").strip()
+    if not game:
+        return JSONResponse({"error": "Spiel fehlt."}, status_code=400)
+    try:
+        await _ensure_sheets()
+        result = await state.bot.mark_played(game, announce=bool(payload.get("announce", True)))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"Sheet-Fehler: {e}"}, status_code=400)
+    return {"ok": True, **result}
+
+
+@app.post("/api/played/restore")
+async def played_restore(payload: dict):
+    game = (payload.get("game") or "").strip()
+    try:
+        await _ensure_sheets()
+        result = await state.bot.restore_played(game, announce=bool(payload.get("announce", False)))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"Sheet-Fehler: {e}"}, status_code=400)
+    return {"ok": True, **result}
+
+
+# --- Trophy Hour (Podcast-Warteschlange) ---------------------------------------
+def _th_booking(payload: dict) -> tuple[int, str, str]:
+    """Zeile + erwarteter Einlöser/PSN aus dem Dashboard (Schutz gegen ein
+    inzwischen verändertes Blatt)."""
+    try:
+        row = int(payload.get("row"))
+    except (TypeError, ValueError) as e:
+        raise ValueError("Zeile fehlt.") from e
+    return row, str(payload.get("user") or ""), str(payload.get("psn") or "")
+
+
+async def _th_call(fn):
+    try:
+        await _ensure_sheets()
+        return {"ok": True, **(await fn())}
+    except (ValueError, LookupError) as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"Sheet-Fehler: {e}"}, status_code=400)
+
+
+@app.get("/api/trophyhour")
+async def trophy_overview(fresh: bool = False):
+    return await _th_call(lambda: state.bot.trophy.overview(fresh=fresh))
+
+
+@app.post("/api/trophyhour/book")
+async def trophy_book(payload: dict):
+    """Buchung von Hand eintragen (z. B. außerhalb der Kanalpunkte vereinbart)."""
+    user = (payload.get("user") or "").strip()
+    psn = trophyhour.valid_psn(payload.get("psn") or "")
+    if not user:
+        return JSONResponse({"error": "Einlöser fehlt."}, status_code=400)
+    if not psn:
+        return JSONResponse({"error": "PSN-ID ungültig (3 bis 16 Zeichen: Buchstaben, Zahlen, - und _)."}, status_code=400)
+    return await _th_call(lambda: state.bot.trophy.book(user, psn))
+
+
+@app.post("/api/trophyhour/complete")
+async def trophy_complete(payload: dict):
+    try:
+        row, user, psn = _th_booking(payload)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    games = payload.get("games") or []
+    if isinstance(games, str):
+        games = trophyhour.split_games(games)
+    return await _th_call(lambda: state.bot.trophy.complete(row, user, psn, payload.get("date") or "", games))
+
+
+@app.post("/api/trophyhour/reopen")
+async def trophy_reopen(payload: dict):
+    try:
+        row, user, psn = _th_booking(payload)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return await _th_call(lambda: state.bot.trophy.reopen(row, user, psn))
+
+
+@app.post("/api/trophyhour/remove")
+async def trophy_remove(payload: dict):
+    try:
+        row, user, psn = _th_booking(payload)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return await _th_call(lambda: state.bot.trophy.remove(row, user, psn))
+
+
+@app.post("/api/trophyhour/check")
+async def trophy_check(payload: dict):
+    """Wurden diese Spiele schon in einer Folge besprochen?"""
+    names = payload.get("games") or []
+    if isinstance(names, str):
+        names = trophyhour.split_games(names)
+
+    async def _do():
+        entries = await state.bot.trophy.entries()
+        return {"results": trophyhour.check_games(entries, names[:10])}
+    return await _th_call(_do)
+
+
+# --- Vote-Event ---------------------------------------------------------------
+@app.post("/api/event/start")
+async def event_start(payload: dict):
+    try:
+        ev = await state.bot.start_event(int(payload.get("multiplier", 2)), int(payload.get("minutes", 30)),
+                                         announce=bool(payload.get("announce", True)))
+    except (TypeError, ValueError) as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, "event": ev}
+
+
+@app.post("/api/event/stop")
+async def event_stop(payload: dict | None = None):
+    await state.bot.stop_event(announce=bool((payload or {}).get("announce", True)))
+    return {"ok": True}
 
 
 # --- Votes korrigieren --------------------------------------------------
@@ -614,6 +808,8 @@ async def set_settings(payload: dict):
         state.cfg["chat_commands"] = bool(payload["chat_commands"])
     if "update_check" in payload:
         state.cfg["update_check"] = bool(payload["update_check"])
+    if "milestones" in payload:
+        state.cfg["milestones"] = bool(payload["milestones"])
     cfg_mod.save_config(state.cfg)
     return {"ok": True}
 

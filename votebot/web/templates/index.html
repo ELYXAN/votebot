@@ -13,6 +13,7 @@
     <h1 class="wordmark">Tally</h1>
     <span class="version-tag" id="app-version" title="Installierte Version"></span>
     <span class="pill stop" id="bot-pill"><span class="dot off"></span> gestoppt</span>
+    <span class="pill event hidden" id="event-pill" title="Vote-Event läuft"></span>
     <span class="spacer"></span>
     <span class="pill channel hidden" id="channel-label"></span>
     <button id="btn-toggle" onclick="toggleBot()">▶ Starten</button>
@@ -124,10 +125,71 @@
         <div class="msg" id="msg-rec"></div>
       </div>
 
+      <div class="card a-th" id="th-card">
+        <div class="row between">
+          <h2>🎙️ Trophy Hour</h2>
+          <span class="th-head"><span class="muted" id="th-sub"></span>
+            <button class="small secondary" onclick="loadTrophy(true)" title="Aus dem Google Sheet aktualisieren">↻</button></span>
+        </div>
+        <div class="empty hidden" id="th-missing"></div>
+        <div class="grid autofit th-grid" id="th-body">
+          <div>
+            <h3>Warteschlange</h3>
+            <p class="hint">Gebucht über die Kanalpunkte, in der Reihenfolge der Liste. <b>Abgedreht</b> trägt Datum und die besprochenen Spiele ins Sheet ein.</p>
+            <div class="th-queue" id="th-queue"></div>
+            <details class="th-add">
+              <summary>Buchung von Hand eintragen</summary>
+              <div class="row">
+                <div style="flex:1 1 8rem"><label class="first">Einlöser (Twitch)</label><input type="text" id="th-new-user" maxlength="40"></div>
+                <div style="flex:1 1 8rem"><label class="first">PSN-ID</label><input type="text" id="th-new-psn" maxlength="16" onkeydown="if(event.key==='Enter')trophyBook()"></div>
+              </div>
+              <div class="row mt"><button class="secondary small" onclick="trophyBook()">Eintragen</button></div>
+            </details>
+            <div class="msg" id="msg-th"></div>
+          </div>
+          <div>
+            <h3>Besprochene Spiele</h3>
+            <input type="search" id="th-search" placeholder="Spiel suchen: schon besprochen?" oninput="renderTrophyGames()">
+            <div class="th-games" id="th-games"></div>
+            <h3 class="mt-h3">Zuletzt abgedreht</h3>
+            <div class="th-episodes" id="th-episodes"></div>
+          </div>
+        </div>
+      </div>
+
       <div class="card a-his">
         <div class="row between"><h2>Session-Verlauf</h2><span class="muted" id="his-sub"></span></div>
         <div class="his-chart" id="his-chart"></div>
         <div class="his-list" id="his-list"></div>
+      </div>
+
+      <div class="card a-act">
+        <h2>Aktionen</h2>
+        <h3>Vote-Event</h3>
+        <p class="hint">Eine Zeit lang zählen alle Votes mehrfach (auch Random Votes, nicht manuelle). Start und Ende werden im Chat angekündigt.</p>
+        <div id="event-idle">
+          <div class="row">
+            <div style="flex:1 1 6rem"><label class="first">Faktor</label>
+              <select id="ev-mult"><option value="2">×2 doppelt</option><option value="3">×3 dreifach</option></select></div>
+            <div style="flex:1 1 6rem"><label class="first">Minuten</label><input type="number" id="ev-min" value="30" min="5" max="240" step="5"></div>
+          </div>
+          <div class="row mt"><button onclick="startEvent()">🔥 Event starten</button></div>
+        </div>
+        <div class="event-live hidden" id="event-live">
+          <div class="ev-count"><span id="ev-mult-live">×2</span><b id="ev-left">--:--</b><small>verbleibend</small></div>
+          <button class="small danger" onclick="stopEvent()">Event beenden</button>
+        </div>
+        <div class="msg" id="msg-ev"></div>
+
+        <hr class="sep">
+        <h3>Spiel gespielt</h3>
+        <p class="hint">Nimmt das Spiel aus der Abstimmung und trägt es mit Datum und Votes ins Blatt „Hall of Fame“ ein (gibt es keins, legt Tally „Gespielt“ an). Vorher wird das Sheet gesichert.</p>
+        <div class="unm-select"><select id="pl-game" aria-label="Gespieltes Spiel"></select></div>
+        <label class="toggle-row"><span class="tt"><span class="tl">Im Chat ankündigen</span></span>
+          <input type="checkbox" role="switch" id="pl-announce" checked></label>
+        <div class="row mt"><button class="secondary" id="btn-played" onclick="markPlayed()">Als gespielt markieren</button></div>
+        <div class="msg" id="msg-pl"></div>
+        <div class="pl-list" id="pl-list"></div>
       </div>
 
       <div class="card flexcol a-unm">
@@ -158,11 +220,20 @@
                   <option value="vote">Vote (zählt ins Sheet)</option>
                   <option value="random">Random Vote (zufällige Punkte)</option>
                   <option value="ai">AI-Chat</option>
+                  <option value="trophy_hour">Trophy Hour (Folge buchen, Eingabe: PSN-ID)</option>
                 </select>
               </div>
               <div style="flex:1 1 4.5rem"><label>Kosten</label><input type="number" id="nr-cost" value="500" min="0" step="50"></div>
               <div style="flex:1 1 4.5rem" id="nr-weight-wrap"><label>Gewicht</label><input type="number" id="nr-weight" value="5" min="1"></div>
+              <div style="flex:1 1 100%"><label>Einlösbar</label>
+                <select id="nr-limit">
+                  <option value="none">Beliebig oft</option>
+                  <option value="stream">1× pro Stream (insgesamt)</option>
+                  <option value="user_stream">1× pro Zuschauer und Stream</option>
+                </select>
+              </div>
             </div>
+            <p class="hint hidden" id="nr-th-hint" style="margin:.7rem 0 0">Zuschauer geben beim Einlösen ihre PSN-ID ein. Tally trägt die Buchung in das Blatt „Trophy Hour Liste“ ein und nennt im Chat den Platz in der Warteschlange.</p>
             <p class="hint hidden" id="nr-random-hint" style="margin:.7rem 0 0">Bei jeder Einlösung wird neu gewürfelt, der Chat zeigt die gewürfelten Punkte an. Wie viele Punkte möglich sind, legst du unter Einstellungen → Random Vote fest.</p>
             <div class="row mt"><button onclick="createReward()">Auf Twitch anlegen</button></div>
             <div class="msg" id="msg-reward"></div>
@@ -190,8 +261,12 @@
                 <input type="checkbox" role="switch" id="set-refund">
               </label>
               <label class="toggle-row">
-                <span class="tt"><span class="tl">Chat-Befehle <span class="muted" id="cmd-state"></span></span><span class="ts">!top · !rang &lt;Spiel&gt; · !votes · !tally, wirkt nach dem nächsten Bot-Start</span></span>
+                <span class="tt"><span class="tl">Chat-Befehle <span class="muted" id="cmd-state"></span></span><span class="ts">!top · !rang &lt;Spiel&gt; · !votes · !th · !tally, wirkt nach dem nächsten Bot-Start</span></span>
                 <input type="checkbox" role="switch" id="set-commands">
+              </label>
+              <label class="toggle-row">
+                <span class="tt"><span class="tl">Meilensteine im Chat</span><span class="ts">neuer Spitzenreiter, Votes-Marken (100, 250, 500, dann alle 500); höchstens alle 10 Minuten</span></span>
+                <input type="checkbox" role="switch" id="set-milestones">
               </label>
               <label class="toggle-row">
                 <span class="tt"><span class="tl">Autostart</span><span class="ts">Bot beim Start von Tally automatisch starten</span></span>
@@ -220,6 +295,12 @@
               <button class="ghost" onclick="testSheet()">Sheet testen</button>
             </div>
             <div class="msg" id="msg-ai2"></div>
+
+            <h3 class="mt-h3">Sheet-Sicherung</h3>
+            <p class="hint">Tally sichert das Sheet einmal am Tag und vor riskanten Aktionen. Wiederherstellen schreibt den gesicherten Stand zurück; der aktuelle wird vorher selbst gesichert.</p>
+            <div class="bk-list" id="bk-list"></div>
+            <div class="row mt"><button class="secondary small" id="btn-backup" onclick="backupNow()">Jetzt sichern</button></div>
+            <div class="msg" id="msg-bk"></div>
           </div>
         </div>
       </div>

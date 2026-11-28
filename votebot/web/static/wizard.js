@@ -213,6 +213,7 @@ function renderPresets() {
         <input type="text" id="pre-${p.id}-title" value="${esc(p.title)}" style="width:150px" ${already ? "disabled" : ""}>
         <input type="number" id="pre-${p.id}-cost" value="${p.cost}" min="0" step="50" title="Kosten (Punkte)" style="width:132px" ${already ? "disabled" : ""}>
         ${p.kind === "vote" ? `<input type="number" id="pre-${p.id}-weight" value="${p.weight}" min="1" title="Vote-Gewicht" style="width:116px" ${already ? "disabled" : ""}>` : ""}
+        <select id="pre-${p.id}-limit" title="Wie oft pro Stream einlösbar" style="width:150px" ${already ? "disabled" : ""}>${limitOptions("none", true)}</select>
       </div>`;
     wrap.appendChild(div);
   });
@@ -225,7 +226,8 @@ async function createPresetRewards() {
   for (const p of PRESETS) {
     const cb = $(`pre-${p.id}`);
     if (!cb || !cb.checked || cb.disabled) continue;
-    const body = { title: $(`pre-${p.id}-title`).value.trim(), kind: p.kind, cost: Number($(`pre-${p.id}-cost`).value) || p.cost };
+    const body = { title: $(`pre-${p.id}-title`).value.trim(), kind: p.kind, cost: Number($(`pre-${p.id}-cost`).value) || p.cost,
+                   limit: $(`pre-${p.id}-limit`).value };
     if (p.kind === "vote") body.weight = Number($(`pre-${p.id}-weight`).value) || 1;
     if (p.kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
     try { await api("/api/rewards/create", "POST", body); created++; }
@@ -256,7 +258,7 @@ function renderRewardList() {
 }
 
 async function removeReward(id) {
-  if (!confirm("Belohnung aus Tally entfernen? (Die Twitch-Belohnung bleibt bestehen.)")) return;
+  if (!await askConfirm({ title: "Belohnung entfernen?", text: "Tally verarbeitet sie nicht mehr. Die Belohnung auf Twitch bleibt bestehen.", ok: "Entfernen", danger: true })) return;
   try { await api(`/api/rewards/${encodeURIComponent(id)}`, "DELETE"); await refresh(); }
   catch (e) { showMsg("msg-rewards", e.message, "err"); }
 }

@@ -60,15 +60,25 @@ class FakeWorksheet:
     def get_all_values(self):
         return [[str(c) for c in r] for r in self._trim()]
 
-    def update(self, range_name, values):
+    @property
+    def row_count(self):
+        return max(len(self.grid), 1000)
+
+    def add_rows(self, n):
+        pass
+
+    def update(self, range_name, values, value_input_option=None):
+        """Schreibt ab der Startzelle von ``range_name`` (z. B. "A5" oder "A1:F9")."""
+        import gspread
         self.writes.append(range_name)
+        r0, c0 = gspread.utils.a1_to_rowcol(range_name.split(":")[0])
         for i, row in enumerate(values):
-            while len(self.grid) <= i:
+            while len(self.grid) <= r0 - 1 + i:
                 self.grid.append([])
-            g = self.grid[i]
-            while len(g) < len(row):
+            g = self.grid[r0 - 1 + i]
+            while len(g) < c0 - 1 + len(row):
                 g.append("")
-            g[: len(row)] = row
+            g[c0 - 1: c0 - 1 + len(row)] = row
 
     def update_cell(self, r, c, v):
         self.writes.append(f"cell{r},{c}")
@@ -82,12 +92,19 @@ class FakeWorksheet:
     def append_row(self, row, **k):
         self.append_rows([row])
 
+    def delete_rows(self, index):
+        self.writes.append(f"delete{index}")
+        del self.grid[index - 1]
+
 
 class FakeSpreadsheet:
     """Mappe mit mehreren Blättern (für "Gespielt")."""
 
     def __init__(self, main: FakeWorksheet):
         self.sheets = [main]
+
+    def worksheets(self):
+        return list(self.sheets)
 
     def worksheet(self, title):
         for ws in self.sheets:

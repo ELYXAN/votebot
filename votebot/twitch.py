@@ -340,6 +340,53 @@ async def get_custom_rewards(session: aiohttp.ClientSession, cfg: dict, only_man
         return (await resp.json()).get("data", [])
 
 
+# Einlöse-Grenzen für Belohnungen: Wie oft darf sie pro Stream eingelöst werden?
+REDEEM_LIMITS = {
+    "none": "beliebig oft",
+    "stream": "1× pro Stream (insgesamt)",
+    "user_stream": "1× pro Zuschauer und Stream",
+}
+
+
+def limit_fields(limit: str) -> dict:
+    """Twitch-Felder für eine Grenze aus ``REDEEM_LIMITS``. Wirft ``ValueError``."""
+    if limit not in REDEEM_LIMITS:
+        raise ValueError(f"Unbekannte Einlöse-Grenze '{limit}'.")
+    fields = {"is_max_per_stream_enabled": limit == "stream",
+              "is_max_per_user_per_stream_enabled": limit == "user_stream"}
+    if limit == "stream":
+        fields["max_per_stream"] = 1
+    if limit == "user_stream":
+        fields["max_per_user_per_stream"] = 1
+    return fields
+
+
+def limit_of(reward: dict) -> str:
+    """Grenze einer Twitch-Belohnung (Antwort der Helix-API) als Schlüssel."""
+    if (reward.get("max_per_stream_setting") or {}).get("is_enabled"):
+        return "stream"
+    if (reward.get("max_per_user_per_stream_setting") or {}).get("is_enabled"):
+        return "user_stream"
+    return "none"
+
+
+async def update_reward_limit(session: aiohttp.ClientSession, cfg: dict, reward_id: str, limit: str) -> dict:
+    """Ändert die Einlöse-Grenze einer (von Tally angelegten) Belohnung."""
+    fields = limit_fields(limit)
+    if not await ensure_valid_token(session, cfg, "broadcaster"):
+        raise TwitchError("Broadcaster-Token ungültig.")
+    params = {"broadcaster_id": cfg["broadcaster"]["user_id"], "id": reward_id}
+    async with session.patch(f"{HELIX}/channel_points/custom_rewards",
+                             headers=_broadcaster_headers(cfg, json=True), params=params, json=fields) as resp:
+        text = await resp.text()
+        if resp.status == 200:
+            log.info("Einlöse-Grenze von Reward %s: %s.", reward_id, REDEEM_LIMITS[limit])
+            return (await _json(text)).get("data", [{}])[0]
+        if resp.status == 403:
+            raise TwitchError("Diese Belohnung wurde nicht von Tally angelegt und kann nur auf Twitch geändert werden.")
+        raise TwitchError(f"Belohnung ändern fehlgeschlagen ({resp.status}): {text}")
+
+
 async def create_custom_reward(
     session: aiohttp.ClientSession,
     cfg: dict,
@@ -347,6 +394,7 @@ async def create_custom_reward(
     cost: int,
     prompt: str = "",
     require_input: bool = True,
+    limit: str = "none",
 ) -> dict:
     """Legt einen Reward an. Existiert bereits einer mit gleichem Titel, wird
     dieser zurückgegeben (keine Dublette)."""
@@ -359,6 +407,8 @@ async def create_custom_reward(
         for r in existing:
             if r.get("title", "").strip().lower() == title.strip().lower():
                 log.info("Reward '%s' existiert bereits - wird wiederverwendet.", title)
+                if limit_of(r) != limit:
+                    r = await update_reward_limit(session, cfg, r["id"], limit)
                 return r
     except TwitchError:
         pass
@@ -370,6 +420,7 @@ async def create_custom_reward(
         "cost": int(cost),
         "prompt": prompt,
         "is_user_input_required": require_input,
+        **limit_fields(limit),
     }
     async with session.post(
         f"{HELIX}/channel_points/custom_rewards", headers=headers, params=params, json=payload
@@ -377,7 +428,7 @@ async def create_custom_reward(
         text = await resp.text()
         if resp.status in (200, 201):
             reward = (await _json(text)).get("data", [{}])[0]
-            log.info("Reward '%s' angelegt (Kosten: %s).", title, cost)
+            log.info("Reward '%s' angelegt (Kosten: %s, %s).", title, cost, REDEEM_LIMITS[limit])
             return reward
         if resp.status == 400 and "CREATE_CUSTOM_REWARD_DUPLICATE_REWARD" in text:
             raise TwitchError(f"Ein Reward mit dem Titel '{title}' existiert bereits auf Twitch.")

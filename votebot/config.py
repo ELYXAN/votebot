@@ -94,6 +94,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "chat_commands": True,
     # Beim Start und alle paar Stunden auf GitHub nach neuen Versionen sehen.
     "update_check": True,
+    # Sparsame Chat-Meldungen bei neuem Spitzenreiter und Votes-Marken.
+    "milestones": True,
     "openai": {"api_key": "", "model": "gpt-4o"},
     # Anzeigename für manuell über das Dashboard abgegebene Votes.
     "manual_vote_user": "Dashboard",
@@ -402,6 +404,7 @@ def public_state(cfg: dict) -> dict:
         "refund_unmatched": cfg.get("refund_unmatched", True),
         "chat_commands": cfg.get("chat_commands", True),
         "update_check": cfg.get("update_check", True),
+        "milestones": cfg.get("milestones", True),
         "status": setup_status(cfg),
     }
 
