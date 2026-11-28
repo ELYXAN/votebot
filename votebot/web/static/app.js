@@ -114,6 +114,11 @@ function applyStatus(s) {
   if (s.update) setText("app-version", "v" + s.update.current);
   $("btn-quit").classList.toggle("hidden", !s.background);
 
+  // Letzte Votes und Session-Verlauf nachziehen, wenn sich etwas tut.
+  if (changed("recent", bot.recent_votes)) renderRecent(bot.recent_votes || []);
+  const stx = bot.stats || {};
+  if (changed("his-trigger", [stx.votes_processed, Object.values(stx.votes_by_game || {}).reduce((a, b) => a + b, 0)])) loadSessions();
+
   // Neue nicht erkannte Eingabe -> Liste nachladen.
   if (changed("unm-count", bot.unmatched_count)) loadUnmatched();
 
@@ -298,6 +303,144 @@ async function addGame() {
   } catch (e) { showMsg("msg-ng", e.message, "err"); }
   btn.disabled = false;
   input.focus();
+}
+
+// --- Letzte Votes: Umbuchen / Rückgängig ---
+function gameNames() {
+  return (_kpi.standings || []).map(s => s.name).sort((a, b) => a.localeCompare(b, "de"));
+}
+
+function renderRecent(votes) {
+  const active = votes.filter(v => !v.undone).length;
+  setText("rec-count", votes.length ? `${active} von ${votes.length}` : "");
+  const list = $("rec-list");
+  if (!votes.length) { list.innerHTML = '<div class="empty">Noch keine Votes in dieser Session.</div>'; return; }
+  list.innerHTML = votes.map(v => {
+    const state = v.undone
+      ? (v.moved_to ? `<span class="tag refund">→ ${esc(v.moved_to)}</span>` : '<span class="tag">rückgängig</span>')
+      : `<span class="rec-actions">
+           <button class="small secondary" data-act="move">Umbuchen</button>
+           <button class="small ghost" data-act="undo">Rückgängig</button>
+         </span>`;
+    return `<div class="rec-item${v.undone ? " undone" : ""}" data-id="${esc(v.id || "")}">
+      <span class="rec-time">${esc(v.time)}</span>
+      <span class="rec-main"><b>${esc(v.user)}</b> → <span class="rec-game" title="${esc(v.game)}">${esc(v.game)}</span></span>
+      <span class="rec-pts">+${v.weight ?? v.added}</span>
+      <span class="rec-rew">${esc(v.reward || "")}</span>
+      ${state}
+    </div>`;
+  }).join("");
+}
+
+$("rec-list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act]");
+  if (!btn) return;
+  const item = btn.closest(".rec-item"), id = item.dataset.id;
+  const game = item.querySelector(".rec-game").title;
+  if (btn.dataset.act === "undo") {
+    if (!confirm(`Vote für "${game}" zurücknehmen? Die Punkte werden im Sheet wieder abgezogen.`)) return;
+    await undoVote(id, null);
+  } else if (btn.dataset.act === "move") {
+    // Auswahl einblenden: Spiel wählen, dann bestätigen.
+    const opts = gameNames().filter(n => n !== game).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    item.querySelector(".rec-actions").outerHTML = `<span class="rec-move">
+        <span class="unm-select"><select aria-label="Neues Spiel">${opts}</select></span>
+        <button class="small" data-act="move-ok">Umbuchen</button>
+        <button class="small ghost" data-act="move-cancel">Abbrechen</button></span>`;
+  } else if (btn.dataset.act === "move-ok") {
+    await undoVote(id, item.querySelector("select").value);
+  } else if (btn.dataset.act === "move-cancel") {
+    delete _lastData.recent;
+    renderRecent((_kpi.status && _kpi.status.bot && _kpi.status.bot.recent_votes) || []);
+  }
+});
+
+async function undoVote(id, rebookTo) {
+  try {
+    const res = await api(`/api/votes/${encodeURIComponent(id)}/undo`, "POST", rebookTo ? { rebook_to: rebookTo } : {});
+    showMsg("msg-rec", res.moved_to
+      ? `${res.points} Punkte von "${res.undone}" auf "${res.moved_to}" umgebucht (jetzt Platz #${res.rank}).`
+      : `${res.points} Punkte bei "${res.undone}" zurückgenommen.`, "ok");
+    loadStandings(true);
+  } catch (e) { showMsg("msg-rec", e.message, "err"); }
+}
+
+// --- Session-Verlauf ---
+let _sessions = [], _openSession = null;
+async function loadSessions() {
+  try {
+    const data = await api("/api/sessions");
+    _sessions = data.sessions || [];
+    renderSessions();
+  } catch (e) { /* Verlauf ist Zusatz, Fehler nicht aufdrängen */ }
+}
+
+function fmtDuration(a, b) {
+  const min = Math.max(0, Math.round(((b || a) - a) / 60));
+  return min < 60 ? `${min} Min.` : `${Math.floor(min / 60)} Std. ${String(min % 60).padStart(2, "0")} Min.`;
+}
+
+function renderSessions() {
+  const s = _sessions;
+  if (s.length) {
+    const avg = Math.round(s.reduce((a, x) => a + x.points, 0) / s.length);
+    setText("his-sub", `${s.length} Session${s.length === 1 ? "" : "s"} · Ø ${fmtNum(avg)} Votes`);
+  } else setText("his-sub", "");
+  renderSessionChart($("his-chart"), s, (id) => toggleSession(id));
+  $("his-list").innerHTML = s.slice(0, 12).map(x => {
+    const d = new Date(x.started_at * 1000);
+    const date = d.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+    const t0 = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    const t1 = new Date((x.ended_at || x.started_at) * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    return `<div class="his-item${_openSession === x.id ? " open" : ""}" data-id="${esc(x.id)}">
+      <button type="button" class="his-row" data-act="open" aria-expanded="${_openSession === x.id}">
+        <span class="his-date">${esc(date)}${x.live ? ' <span class="tag refund">läuft</span>' : ""}<small>${t0}–${t1} · ${fmtDuration(x.started_at, x.ended_at)}</small></span>
+        <span class="his-num"><b>${fmtNum(x.points)}</b><small>Votes</small></span>
+        <span class="his-num"><b>${fmtNum(x.voters)}</b><small>Voter</small></span>
+        <span class="his-top">${x.top_game ? rankMark(1) + `<span>${esc(x.top_game)}</span>` : ""}</span>
+      </button>
+      <div class="his-detail" id="his-d-${esc(x.id)}"></div>
+    </div>`;
+  }).join("");
+  if (_openSession) toggleSession(_openSession, true);
+}
+
+$("his-list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-act]");
+  if (!btn) return;
+  const id = btn.closest(".his-item").dataset.id;
+  if (btn.dataset.act === "open") toggleSession(id);
+  else if (btn.dataset.act === "delete") {
+    if (!confirm("Diese Session aus dem Verlauf löschen? Votes im Sheet bleiben unverändert.")) return;
+    await api(`/api/sessions/${encodeURIComponent(id)}`, "DELETE");
+    if (_openSession === id) _openSession = null;
+    loadSessions();
+  }
+});
+
+async function toggleSession(id, keep = false) {
+  const box = document.getElementById("his-d-" + id);
+  if (!box) return;
+  if (_openSession === id && !keep) {
+    _openSession = null;
+    box.closest(".his-item").classList.remove("open");
+    box.innerHTML = "";
+    return;
+  }
+  document.querySelectorAll(".his-item.open").forEach(n => { if (n.dataset.id !== id) { n.classList.remove("open"); n.querySelector(".his-detail").innerHTML = ""; } });
+  _openSession = id;
+  box.closest(".his-item").classList.add("open");
+  try {
+    const s = await api(`/api/sessions/${encodeURIComponent(id)}`);
+    const games = Object.entries(s.by_game || {}).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const rewards = Object.entries(s.by_reward || {}).sort((a, b) => b[1] - a[1]);
+    box.innerHTML = `<div class="his-cols">
+        <div><h4>Top-Spiele</h4>${games.map(([g, p], i) => `<div class="his-line">${rankMark(i + 1)}<span class="hl-n">${esc(g)}</span><b>${fmtNum(p)}</b></div>`).join("") || '<p class="muted">–</p>'}</div>
+        <div><h4>Top-Voter</h4>${(s.top_voters || []).slice(0, 5).map((v, i) => `<div class="his-line">${rankMark(i + 1)}<span class="hl-n">${esc(v.user)}</span><b>${fmtNum(v.weight)}</b></div>`).join("") || '<p class="muted">–</p>'}</div>
+        <div><h4>Belohnungen</h4>${rewards.map(([r, n]) => `<div class="his-line"><span class="hl-n">${esc(r)}</span><b>${fmtNum(n)}×</b></div>`).join("") || '<p class="muted">–</p>'}</div>
+      </div>
+      <div class="row"><button class="small ghost" data-act="delete">Session löschen</button></div>`;
+  } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
 }
 
 // --- Updates ---
@@ -621,4 +764,5 @@ async function testSheet() {
 connectWS();
 loadStandings();
 loadUnmatched();
+loadSessions();
 setInterval(loadStandings, 20000); // Ranking regelmäßig auffrischen

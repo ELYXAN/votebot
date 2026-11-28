@@ -282,3 +282,61 @@ function renderRewardDonut(el, byReward) {
     }
   });
 }
+
+// --- Session-Verlauf: Votes je Session als Säulen (älteste links) ---
+// Eine Reihe, eine Farbe (silbrig); die laufende bzw. jüngste Session in
+// Platin hervorgehoben. Säulen höchstens 24px breit, oben 4px gerundet, am
+// Boden gerade. Werte stehen nur an der höchsten und der jüngsten Säule,
+// alle anderen im Tooltip.
+function renderSessionChart(el, sessions, onPick) {
+  const data = (sessions || []).slice(0, 12).reverse();
+  if (!data.length) {
+    el.innerHTML = '<div class="empty">Noch keine Sessions. Der Verlauf beginnt mit dem ersten Vote.</div>';
+    return;
+  }
+  const W = 640, H = 210, padL = 36, padR = 8, padT = 22, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const maxV = Math.max(...data.map(s => s.points), 1);
+  // runde Achsenteilung: 1, 2, 5 × 10^n, drei Linien
+  const raw = maxV / 3, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const top = step * 3;
+  const band = plotW / data.length, bw = Math.min(24, band * 0.6), r = Math.min(4, bw / 2);
+  const y = (v) => padT + plotH - (v / top) * plotH;
+  const fmt = (n) => Number(n).toLocaleString("de-DE");
+  const day = (ts) => new Date(ts * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+  const maxIdx = data.reduce((bi, s, i) => s.points > data[bi].points ? i : bi, 0), lastIdx = data.length - 1;
+
+  let grid = "";
+  for (let k = 0; k <= 3; k++) {
+    const v = step * k, yy = y(v).toFixed(1);
+    grid += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" class="hc-grid${k ? "" : " base"}"/>
+      <text x="${padL - 6}" y="${yy}" class="hc-tick" text-anchor="end" dominant-baseline="central">${fmt(v)}</text>`;
+  }
+  let cols = "";
+  data.forEach((s, i) => {
+    const cx = padL + band * i + band / 2, x = cx - bw / 2, yTop = y(s.points), h = padT + plotH - yTop;
+    const hl = i === lastIdx;
+    // Säule: oben gerundet, unten gerade
+    const d = h <= r ? `M${x} ${padT + plotH}h${bw}v${-h}h${-bw}Z`
+      : `M${x} ${padT + plotH}V${yTop + r}Q${x} ${yTop} ${x + r} ${yTop}H${x + bw - r}Q${x + bw} ${yTop} ${x + bw} ${yTop + r}V${padT + plotH}Z`;
+    const label = (i === maxIdx || hl) ? `<text x="${cx}" y="${yTop - 6}" class="hc-val" text-anchor="middle">${fmt(s.points)}</text>` : "";
+    cols += `<g class="hc-col${hl ? " hl" : ""}" data-i="${i}">
+      <rect x="${cx - band / 2}" y="${padT}" width="${band}" height="${plotH + padB}" class="hc-hit"/>
+      <path d="${d}" fill="url(#${hl ? "hc-plat" : "hc-silver"})"/>${label}
+      <text x="${cx}" y="${H - 8}" class="hc-x" text-anchor="middle">${day(s.started_at)}</text></g>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="hc" role="img" aria-label="Votes je Session">
+    <defs>
+      <linearGradient id="hc-silver" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8d97a8"/><stop offset=".45" stop-color="#eef1f5"/><stop offset="1" stop-color="#a9b3c2"/></linearGradient>
+      <linearGradient id="hc-plat" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7fa3cf"/><stop offset=".45" stop-color="#eef6ff"/><stop offset="1" stop-color="#93b6dc"/></linearGradient>
+    </defs>${grid}${cols}</svg>`;
+  el.querySelectorAll(".hc-col").forEach(g => {
+    const s = data[Number(g.dataset.i)];
+    g.addEventListener("mousemove", (ev) => showTip(ev,
+      `<b>${escC(day(s.started_at))}${s.live ? " · läuft" : ""}</b><br>${fmt(s.points)} Votes · ${s.votes} Einlösungen · ${s.voters} Voter`
+      + (s.top_game ? `<br>Top: ${escC(s.top_game)}` : "")));
+    g.addEventListener("mouseleave", hideTip);
+    if (onPick) g.addEventListener("click", () => onPick(s.id));
+  });
+}

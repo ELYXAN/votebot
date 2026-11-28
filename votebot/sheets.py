@@ -320,7 +320,9 @@ class GoogleSheets:
             # Alten Rang bestimmen.
             old_rank = next((i for i, r in enumerate(self._sorted(rows), 1) if r[1] == match), 0)
 
-            new_votes = current + weight
+            # Negatives Gewicht = Vote zurücknehmen; nie unter 0 Votes.
+            new_votes = max(0, current + weight)
+            applied = new_votes - current
 
             # Neuen Stand lokal simulieren.
             for i in hits:
@@ -341,7 +343,7 @@ class GoogleSheets:
 
             return {
                 "new_votes": new_votes,
-                "added": weight,
+                "added": applied,
                 "rank": new_rank,
                 "old_rank": old_rank,
                 "sorted": new_sorted,

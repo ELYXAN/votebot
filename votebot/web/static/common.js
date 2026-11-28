@@ -126,6 +126,14 @@ const DD_CHEVRON = '<svg class="dd-chev" viewBox="0 0 16 16" aria-hidden="true">
 const DD_CHECK = '<svg class="dd-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 let _ddSeq = 0;
 
+// Auswahlfeld im eigenen Design. Die Liste wird beim Öffnen direkt an <body>
+// gehängt und fest am Bildschirm positioniert (unter dem Knopf, bei zu wenig
+// Platz darüber). So wird sie weder von Widgets mit eigenem Scrollbereich
+// abgeschnitten noch von deren Hover-Animation verschoben. Ab
+// DD_SEARCH_MIN Einträgen gibt es oben ein Suchfeld.
+const DD_SEARCH_MIN = 9;
+const DD_MAX_HEIGHT = 340;
+
 function makeDropdown(select) {
   if (select.dataset.dropdown || select.multiple) return;
   select.dataset.dropdown = "1";
@@ -143,89 +151,164 @@ function makeDropdown(select) {
   btn.setAttribute("aria-haspopup", "listbox");
   btn.setAttribute("aria-expanded", "false");
   btn.innerHTML = `<span class="dd-val"></span>${DD_CHEVRON}`;
+  wrap.append(select, btn);
+
   const list = document.createElement("div");
   list.className = "dd-list";
   list.id = uid + "-list";
-  list.setAttribute("role", "listbox");
   btn.setAttribute("aria-controls", list.id);
-  wrap.append(select, btn, list);
+  const search = document.createElement("input");
+  search.type = "text";
+  search.className = "dd-search";
+  search.placeholder = "Suchen …";
+  search.setAttribute("aria-label", "Einträge filtern");
+  search.autocomplete = "off";
+  const box = document.createElement("div");
+  box.className = "dd-opts";
+  box.setAttribute("role", "listbox");
+  list.append(search, box);
 
-  let active = -1;  // per Tastatur/Maus markierter Eintrag
+  let active = -1;      // markierter Eintrag (Index im <select>)
+  let visible = [];     // Indizes der aktuell sichtbaren Einträge
   const isOpen = () => wrap.classList.contains("open");
-  const setActive = (i) => {
+  const norm = (t) => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+  const setActive = (i, scroll = true) => {
     active = i;
-    list.querySelectorAll(".dd-opt").forEach((o, k) => o.classList.toggle("active", k === i));
-    if (i >= 0) btn.setAttribute("aria-activedescendant", `${uid}-o${i}`);
-    else btn.removeAttribute("aria-activedescendant");
+    box.querySelectorAll(".dd-opt").forEach(o => o.classList.toggle("active", Number(o.dataset.i) === i));
+    const el = box.querySelector(`.dd-opt[data-i="${i}"]`);
+    if (el) {
+      btn.setAttribute("aria-activedescendant", el.id);
+      if (scroll) el.scrollIntoView({ block: "nearest" });
+    } else btn.removeAttribute("aria-activedescendant");
   };
-  // Knopftext und Liste aus dem aktuellen Stand des <select> aufbauen.
-  const render = () => {
-    const opts = [...select.options], cur = select.selectedIndex;
-    btn.querySelector(".dd-val").textContent = cur >= 0 ? opts[cur].textContent : "";
+
+  const syncButton = () => {
+    const cur = select.selectedIndex;
+    btn.querySelector(".dd-val").textContent = cur >= 0 ? select.options[cur].textContent : "";
     btn.disabled = select.disabled;
-    list.innerHTML = opts.map((o, i) =>
-      `<div class="dd-opt${i === cur ? " selected" : ""}${o.disabled ? " disabled" : ""}" id="${uid}-o${i}" role="option"
-         data-i="${i}" aria-selected="${i === cur}"><span>${esc(o.textContent)}</span>${DD_CHECK}</div>`).join("");
   };
+
+  // Liste aufbauen; Gruppen (<optgroup>) erscheinen als Zwischenüberschrift.
+  const renderList = () => {
+    const q = norm(search.value), cur = select.selectedIndex;
+    let html = "", lastGroup = null;
+    visible = [];
+    [...select.options].forEach((o, i) => {
+      if (q && !norm(o.textContent).includes(q)) return;
+      const group = o.parentElement.tagName === "OPTGROUP" ? o.parentElement.label : null;
+      if (group && group !== lastGroup) html += `<div class="dd-group">${esc(group)}</div>`;
+      lastGroup = group;
+      visible.push(i);
+      html += `<div class="dd-opt${i === cur ? " selected" : ""}${o.disabled ? " disabled" : ""}" id="${uid}-o${i}"
+        role="option" data-i="${i}" aria-selected="${i === cur}"><span>${esc(o.textContent)}</span>${DD_CHECK}</div>`;
+    });
+    box.innerHTML = html || '<div class="dd-none">Kein Treffer</div>';
+  };
+
+  // Fest am Bildschirm ausrichten: unter dem Knopf, sonst darüber.
+  const place = () => {
+    if (!wrap.isConnected) { close(); return; }
+    const r = btn.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) { close(); return; }
+    const gap = 6, margin = 10;
+    const below = innerHeight - r.bottom - gap - margin, above = r.top - gap - margin;
+    list.style.maxHeight = "";
+    const natural = Math.min(list.scrollHeight, DD_MAX_HEIGHT);
+    const up = below < Math.min(natural, 220) && above > below;
+    const room = Math.max(120, Math.min(DD_MAX_HEIGHT, up ? above : below));
+    list.style.maxHeight = room + "px";
+    const width = Math.max(r.width, 240);
+    list.style.width = width + "px";
+    list.style.left = Math.min(Math.max(margin, r.left), innerWidth - width - margin) + "px";
+    list.style.top = up ? "" : (r.bottom + gap) + "px";
+    list.style.bottom = up ? (innerHeight - r.top + gap) + "px" : "";
+    list.classList.toggle("up", up);
+  };
+
   const open = () => {
     if (select.disabled || isOpen()) return;
-    render();
+    search.value = "";
+    const withSearch = select.options.length >= DD_SEARCH_MIN;
+    search.classList.toggle("hidden", !withSearch);
+    renderList();
+    document.body.appendChild(list);
     wrap.classList.add("open");
     btn.setAttribute("aria-expanded", "true");
+    place();
+    requestAnimationFrame(() => list.classList.add("show"));
     setActive(select.selectedIndex);
+    if (withSearch) search.focus({ preventScroll: true });
+    addEventListener("resize", place);
+    addEventListener("scroll", place, true);
   };
-  const close = () => {
+  function close() {
+    if (!isOpen()) return;
     wrap.classList.remove("open");
+    list.classList.remove("show");
+    list.remove();
     btn.setAttribute("aria-expanded", "false");
-    setActive(-1);
-  };
+    removeEventListener("resize", place);
+    removeEventListener("scroll", place, true);
+    active = -1;
+  }
   const choose = (i) => {
     const o = select.options[i];
     if (!o || o.disabled) return;
     const changed = select.selectedIndex !== i;
     select.selectedIndex = i;
     close();
-    render();
+    syncButton();
+    btn.focus();
     if (changed) {
       select.dispatchEvent(new Event("input", { bubbles: true }));
       select.dispatchEvent(new Event("change", { bubbles: true }));
     }
   };
   const move = (dir) => {
-    const n = select.options.length;
-    let i = active;
-    for (let k = 0; k < n; k++) {
-      i = (i + dir + n) % n;
-      if (!select.options[i].disabled) { setActive(i); return; }
-    }
+    const opts = visible.filter(i => !select.options[i].disabled);
+    if (!opts.length) return;
+    const pos = opts.indexOf(active);
+    setActive(opts[pos < 0 ? (dir > 0 ? 0 : opts.length - 1) : (pos + dir + opts.length) % opts.length]);
+  };
+  const keys = (ev) => {
+    const k = ev.key;
+    if (k === "ArrowDown") { ev.preventDefault(); move(1); }
+    else if (k === "ArrowUp") { ev.preventDefault(); move(-1); }
+    else if (k === "Enter") { ev.preventDefault(); choose(active); }
+    else if (k === "Escape") { ev.preventDefault(); close(); btn.focus(); }
+    else if (k === "Tab") close();
   };
 
   btn.addEventListener("click", () => (isOpen() ? close() : open()));
   btn.addEventListener("keydown", (ev) => {
-    const k = ev.key;
     if (!isOpen()) {
-      if (k === "ArrowDown" || k === "ArrowUp") { ev.preventDefault(); open(); }
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); open(); }
       return;  // Enter/Leertaste öffnen über das normale click-Ereignis
     }
-    if (k === "ArrowDown") { ev.preventDefault(); move(1); }
-    else if (k === "ArrowUp") { ev.preventDefault(); move(-1); }
-    else if (k === "Home") { ev.preventDefault(); active = -1; move(1); }
-    else if (k === "End") { ev.preventDefault(); active = 0; move(-1); }
-    else if (k === "Enter" || k === " ") { ev.preventDefault(); choose(active); }
-    else if (k === "Escape") { ev.preventDefault(); close(); }
-    else if (k === "Tab") close();
+    if (ev.key === " ") { ev.preventDefault(); choose(active); return; }
+    keys(ev);
   });
-  list.addEventListener("pointermove", (ev) => {
+  search.addEventListener("keydown", keys);
+  search.addEventListener("input", () => {
+    renderList();
+    const first = visible.find(i => !select.options[i].disabled);
+    setActive(first ?? -1);
+    place();
+  });
+  box.addEventListener("pointermove", (ev) => {
     const o = ev.target.closest(".dd-opt");
-    if (o && Number(o.dataset.i) !== active) setActive(Number(o.dataset.i));
+    if (o && Number(o.dataset.i) !== active) setActive(Number(o.dataset.i), false);
   });
-  list.addEventListener("click", (ev) => {
+  box.addEventListener("click", (ev) => {
     const o = ev.target.closest(".dd-opt");
-    if (o) { choose(Number(o.dataset.i)); btn.focus(); }
+    if (o) choose(Number(o.dataset.i));
   });
-  document.addEventListener("pointerdown", (ev) => { if (isOpen() && !wrap.contains(ev.target)) close(); });
-  select.addEventListener("change", render);  // z. B. wenn ein Skript change auslöst
-  render();
+  document.addEventListener("pointerdown", (ev) => {
+    if (isOpen() && !wrap.contains(ev.target) && !list.contains(ev.target)) close();
+  });
+  select.addEventListener("change", syncButton);  // z. B. wenn ein Skript change auslöst
+  syncButton();
 }
 
 function enhanceControls(root) {

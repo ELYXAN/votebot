@@ -26,3 +26,7 @@ dist/
 # Nicht erkannte Vote-Eingaben (enthält Zuschauernamen)
 unmatched.json
 unmatched.json.tmp
+
+# Session-Verlauf (enthält Zuschauernamen)
+sessions.json
+sessions.json.tmp

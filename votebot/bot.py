@@ -15,10 +15,12 @@ import asyncio
 import json
 import random
 import time
+import uuid
 
 import aiohttp
 from . import ai, config as cfg_mod, matching, twitch
 from .commands import ChatCommands
+from .history import SESSION_GAP, SessionHistory
 from .unmatched import UnmatchedStore
 from .logging_setup import get_logger
 from .sheets import GoogleSheets
@@ -66,6 +68,7 @@ class VoteBot:
         self.queue: asyncio.Queue = asyncio.Queue()
         self.processed_ids: set[str] = load_processed_ids()
         self.unmatched = UnmatchedStore()
+        self.history = SessionHistory()
         self.commands = ChatCommands(self)
         # Chat-Befehle: "off" (abgeschaltet), "connecting", "live" oder
         # "missing_scope" (Konto muss neu angemeldet werden).
@@ -88,7 +91,9 @@ class VoteBot:
         }
 
     def reset_session_stats(self) -> None:
-        """Setzt die Session-Statistiken zurück (z. B. zu Stream-Beginn)."""
+        """Setzt die Session-Statistiken zurück (z. B. zu Stream-Beginn). Die
+        bisherige Session wird im Verlauf abgeschlossen."""
+        self.history.end()
         self.stats["votes_processed"] = 0
         self.stats["ai_answered"] = 0
         self.stats["votes_by_reward"] = {}
@@ -473,15 +478,14 @@ class VoteBot:
             await self._handle_unmatched(session, data, user, user_input, weight)
             return
 
-        self.stats["votes_processed"] += 1
         label = data.get("reward_title") or ("Manuell" if kind == "manual" else "Vote")
-        self.stats["votes_by_reward"][label] = self.stats["votes_by_reward"].get(label, 0) + 1
-        self.stats["votes_by_game"][match] = self.stats["votes_by_game"].get(match, 0) + weight
-        voter = self.stats["voters"].setdefault(str(user), {"count": 0, "weight": 0, "games": {}})
-        voter["count"] += 1
-        voter["weight"] += weight
-        voter["games"][match] = voter["games"].get(match, 0) + weight
-        self._record_vote(user, match, result)
+        # Lange kein Vote (neuer Streamtag)? Dann beginnt eine neue Session.
+        if self.history.needs_new_session():
+            log.info("Letzter Vote liegt über %d Stunden zurück - neue Session.", SESSION_GAP // 3600)
+            self.reset_session_stats()
+        self._count_vote(str(user), match, weight, label, +1)
+        self._record_vote(user, match, result, weight, label, kind)
+        self.history.record(self.stats)
 
         # Chat-Nachricht und Abschluss der Einlösung sind unabhängig -> gleichzeitig.
         outcomes = await asyncio.gather(
@@ -597,16 +601,81 @@ class VoteBot:
             return True
         return False
 
-    def _record_vote(self, user, game, result) -> None:
+    def _count_vote(self, user: str, game: str, weight: int, label: str, sign: int) -> None:
+        """Vote in der Session-Statistik zählen (``sign`` +1) oder wieder
+        herausnehmen (``sign`` -1, beim Rückgängigmachen)."""
+        st = self.stats
+        st["votes_processed"] = max(0, st["votes_processed"] + sign)
+
+        def bump(table: dict, key: str, amount: int) -> None:
+            table[key] = table.get(key, 0) + amount
+            if table[key] <= 0:
+                table.pop(key, None)
+
+        bump(st["votes_by_reward"], label, sign)
+        bump(st["votes_by_game"], game, sign * weight)
+        voter = st["voters"].setdefault(user, {"count": 0, "weight": 0, "games": {}})
+        voter["count"] += sign
+        voter["weight"] += sign * weight
+        bump(voter["games"], game, sign * weight)
+        if voter["count"] <= 0:
+            st["voters"].pop(user, None)
+
+    def _record_vote(self, user, game, result, weight, label, kind) -> None:
         self.recent_votes.insert(0, {
+            "id": uuid.uuid4().hex[:10],
+            "ts": time.time(),
             "time": time.strftime("%H:%M:%S"),
             "user": user,
             "game": game,
             "added": result["added"],
+            "weight": weight,
+            "reward": label,
+            "kind": kind,
             "total": result["new_votes"],
             "rank": result["rank"],
+            "undone": False,
+            "moved_to": "",
         })
         self.recent_votes = self.recent_votes[:25]
+
+    async def undo_vote(self, vote_id: str, rebook_to: str | None = None) -> dict:
+        """Nimmt einen der letzten Votes zurück: Die Punkte werden beim Spiel im
+        Sheet wieder abgezogen und aus der Session-Statistik entfernt. Mit
+        ``rebook_to`` zählen sie stattdessen für dieses Spiel ("Umbuchen").
+        Kanalpunkte werden nicht erstattet (Twitch erlaubt das nur bei noch
+        offenen Einlösungen). Wirft ``ValueError`` mit einer Meldung."""
+        entry = next((v for v in self.recent_votes if v.get("id") == vote_id), None)
+        if entry is None:
+            raise ValueError("Diesen Vote gibt es nicht mehr in der Liste.")
+        if entry["undone"]:
+            raise ValueError("Dieser Vote wurde schon zurückgenommen.")
+        if rebook_to is not None and rebook_to not in self.sheets.games_list:
+            raise ValueError(f'"{rebook_to}" steht nicht im Sheet.')
+        if rebook_to == entry["game"]:
+            raise ValueError("Der Vote zählt schon für dieses Spiel.")
+        weight = int(entry.get("weight") or entry.get("added") or 0)
+        if weight <= 0:
+            raise ValueError("Dieser Vote hat keine Punkte.")
+
+        removed = await self.sheets.register_vote(entry["game"], -weight)
+        if removed is None:
+            raise ValueError(f'"{entry["game"]}" steht nicht mehr im Sheet.')
+        entry["undone"] = True
+        self._count_vote(str(entry["user"]), entry["game"], weight, entry["reward"], -1)
+        result = {"undone": entry["game"], "points": weight, "moved_to": ""}
+        if rebook_to:
+            added = await self.sheets.register_vote(rebook_to, weight)
+            if added is None:
+                raise ValueError(f'"{rebook_to}" steht nicht mehr im Sheet. Der Vote wurde nur zurückgenommen.')
+            entry["moved_to"] = rebook_to
+            self._count_vote(str(entry["user"]), rebook_to, weight, entry["reward"], +1)
+            result.update(moved_to=rebook_to, rank=added["rank"], total=added["new_votes"])
+            log.info("Vote von %s umgebucht: %s -> %s (%d Punkte).", entry["user"], entry["game"], rebook_to, weight)
+        else:
+            log.info("Vote von %s für %s zurückgenommen (%d Punkte).", entry["user"], entry["game"], weight)
+        self.history.record(self.stats)
+        return result
 
     # --- Status fürs Dashboard ------------------------------------------
     def status(self) -> dict:

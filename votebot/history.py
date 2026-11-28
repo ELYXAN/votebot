@@ -1,0 +1,135 @@
+"""Session-Verlauf: jede Stream-Session mit Votes, Votern und Spielen.
+
+Eine Session entspricht der Session-Statistik im Dashboard. Sie beginnt mit
+dem ersten Vote nach dem Start von Tally oder nach "Reset" und endet bei
+"Reset", beim Beenden von Tally oder automatisch, wenn ``SESSION_GAP``
+Sekunden lang kein Vote kam (dann beginnt mit dem nächsten Vote eine neue,
+z. B. am nächsten Streamtag). Gespeichert wird nach jedem Vote, damit auch
+ein Absturz nichts verliert. Sessions ohne Votes werden nicht gespeichert.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+import uuid
+
+from . import config as cfg_mod
+from .logging_setup import get_logger
+
+log = get_logger("votebot.history")
+
+# Ohne Vote so lange -> der nächste Vote beginnt eine neue Session.
+SESSION_GAP = 4 * 3600
+MAX_SESSIONS = 500
+TOP_VOTERS = 10
+
+
+class SessionHistory:
+    def __init__(self, path: str | None = None) -> None:
+        self.path = path or os.path.join(cfg_mod.DATA_DIR, "sessions.json")
+        self.sessions: list[dict] = self._load()
+        self.current_id: str | None = None
+
+    # --- Laden/Speichern -------------------------------------------------
+    def _load(self) -> list[dict]:
+        try:
+            with open(self.path, "r", encoding="utf-8") as f:
+                sessions = list(json.load(f).get("sessions", []))
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError) as e:
+            log.error("Session-Verlauf konnte nicht gelesen werden: %s", e)
+            return []
+        # Nach einem Absturz offen gebliebene Sessions mit dem letzten Vote schließen.
+        for s in sessions:
+            if not s.get("ended_at"):
+                s["ended_at"] = s.get("last_vote_at") or s.get("started_at")
+        return sessions
+
+    def _save(self) -> None:
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"sessions": self.sessions}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, self.path)
+
+    # --- Ablauf ----------------------------------------------------------------
+    def _current(self) -> dict | None:
+        return next((s for s in self.sessions if s["id"] == self.current_id), None)
+
+    def needs_new_session(self, now: float | None = None) -> bool:
+        """True, wenn die laufende Session seit ``SESSION_GAP`` keinen Vote hatte."""
+        cur = self._current()
+        now = now or time.time()
+        return bool(cur) and now - float(cur.get("last_vote_at") or 0) > SESSION_GAP
+
+    def record(self, stats: dict, now: float | None = None) -> None:
+        """Übernimmt den aktuellen Stand der Session-Statistik (nach jedem Vote
+        oder jeder Korrektur)."""
+        now = now or time.time()
+        if not stats.get("votes_processed") and self.current_id is None:
+            return
+        cur = self._current()
+        if cur is None:
+            cur = {"id": uuid.uuid4().hex[:10], "started_at": now, "ended_at": None}
+            self.sessions.append(cur)
+            self.sessions = self.sessions[-MAX_SESSIONS:]
+            self.current_id = cur["id"]
+        voters = stats.get("voters", {})
+        top = sorted(voters.items(), key=lambda kv: -kv[1].get("weight", 0))[:TOP_VOTERS]
+        cur.update({
+            "last_vote_at": now,
+            "votes": int(stats.get("votes_processed", 0)),
+            "points": int(sum(stats.get("votes_by_game", {}).values())),
+            "voters": len(voters),
+            "by_game": dict(stats.get("votes_by_game", {})),
+            "by_reward": dict(stats.get("votes_by_reward", {})),
+            "top_voters": [{"user": u, "count": v.get("count", 0), "weight": v.get("weight", 0)}
+                           for u, v in top],
+        })
+        if not cur["votes"] and not cur["points"]:
+            # Alles rückgängig gemacht: leere Session nicht aufheben.
+            self.sessions = [s for s in self.sessions if s["id"] != cur["id"]]
+            self.current_id = None
+        self._save()
+
+    def end(self, now: float | None = None) -> None:
+        """Schließt die laufende Session (Reset, Beenden, lange Pause)."""
+        cur = self._current()
+        if cur is not None:
+            cur["ended_at"] = cur.get("last_vote_at") or now or time.time()
+            self._save()
+            log.info("Session beendet: %d Votes, %d Voter.", cur.get("votes", 0), cur.get("voters", 0))
+        self.current_id = None
+
+    # --- Lesen/Löschen ------------------------------------------------------
+    def summaries(self) -> list[dict]:
+        """Alle Sessions ohne Details, neueste zuerst."""
+        out = []
+        for s in reversed(self.sessions):
+            by_game = s.get("by_game") or {}
+            top = max(by_game.items(), key=lambda kv: kv[1]) if by_game else None
+            out.append({
+                "id": s["id"], "started_at": s.get("started_at"),
+                "ended_at": s.get("ended_at") or s.get("last_vote_at"),
+                "live": s["id"] == self.current_id,
+                "votes": s.get("votes", 0), "points": s.get("points", 0), "voters": s.get("voters", 0),
+                "top_game": top[0] if top else "", "top_points": top[1] if top else 0,
+            })
+        return out
+
+    def get(self, session_id: str) -> dict | None:
+        s = next((s for s in self.sessions if s["id"] == session_id), None)
+        if s is None:
+            return None
+        return dict(s, live=s["id"] == self.current_id)
+
+    def delete(self, session_id: str) -> bool:
+        before = len(self.sessions)
+        self.sessions = [s for s in self.sessions if s["id"] != session_id]
+        if self.current_id == session_id:
+            self.current_id = None
+        if len(self.sessions) != before:
+            self._save()
+            return True
+        return False

@@ -58,6 +58,7 @@ async def lifespan(app: FastAPI):
     yield
     await state.updates.stop()
     await state.bot.stop()
+    state.bot.history.end()  # laufende Session im Verlauf abschließen
 
 
 app = FastAPI(title="Tally", lifespan=lifespan)
@@ -437,6 +438,42 @@ async def update_install():
     asyncio.create_task(upd.download_and_launch(shutdown))
     await asyncio.sleep(0)
     return upd.state()
+
+
+# --- Votes korrigieren --------------------------------------------------
+@app.post("/api/votes/{vote_id}/undo")
+async def vote_undo(vote_id: str, payload: dict | None = None):
+    """Nimmt einen der letzten Votes zurück oder bucht ihn auf ein anderes
+    Spiel um (``{"rebook_to": "Spielname"}``)."""
+    rebook_to = ((payload or {}).get("rebook_to") or "").strip() or None
+    try:
+        if not state.bot.sheets.ready:
+            await state.bot.sheets.connect(state.cfg)
+        result = await state.bot.undo_vote(vote_id, rebook_to)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"Sheet-Fehler: {e}"}, status_code=400)
+    return {"ok": True, **result}
+
+
+# --- Session-Verlauf --------------------------------------------------------
+@app.get("/api/sessions")
+async def sessions_list():
+    return {"sessions": state.bot.history.summaries()}
+
+
+@app.get("/api/sessions/{session_id}")
+async def session_detail(session_id: str):
+    s = state.bot.history.get(session_id)
+    if s is None:
+        return JSONResponse({"error": "Session nicht gefunden."}, status_code=404)
+    return s
+
+
+@app.delete("/api/sessions/{session_id}")
+async def session_delete(session_id: str):
+    return {"ok": True, "removed": state.bot.history.delete(session_id)}
 
 
 @app.post("/api/app/quit")
