@@ -77,6 +77,23 @@ def score(user_input: str, title: str) -> float:
     return max(full, matched / total)
 
 
+def suggestions(user_input: str, games: list[str], limit: int = 2,
+                min_score: float = 55.0) -> list[str]:
+    """Die ähnlichsten Spiele für eine Eingabe, die keinen Treffer ergab
+    (für "Meintest du ...?"). Nur Kandidaten ab ``min_score``.
+
+    Großzügiger als ``score``: Zusätzlich zählt der Wortmengen-Vergleich
+    (leicht abgewertet), damit z. B. "god of war 5" noch "God of War 3"
+    vorschlägt, obwohl die Zahl einen Treffer ausschließt."""
+    q = normalize(user_input)
+
+    def similarity(g: str) -> float:
+        return max(score(user_input, g), fuzz.token_set_ratio(q, normalize(g)) * 0.9)
+
+    scored = sorted(((similarity(g), g) for g in games), key=lambda x: -x[0])
+    return [g for s, g in scored[:limit] if s >= min_score]
+
+
 def best_match(user_input: str, games: list[str], cutoff: float) -> tuple[str, float] | None:
     """Bestes Spiel für die Eingabe oder ``None``, wenn nichts den Cutoff erreicht.
     Bei Gleichstand gewinnt der Titel, der der Eingabe insgesamt am ähnlichsten ist."""

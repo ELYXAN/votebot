@@ -19,7 +19,9 @@ from fastapi.staticfiles import StaticFiles
 from .. import config as cfg_mod
 from .. import logging_setup, twitch
 from ..bot import VoteBot
+from ..matching import normalize, suggestions
 from ..sheets import is_valid_game_name
+from ..updates import UpdateChecker
 from ..logging_setup import get_logger
 
 log = get_logger("votebot.web")
@@ -35,6 +37,7 @@ class AppState:
         self.bot = VoteBot(self.cfg)
         # pending OAuth: state -> {"account": ..., "ts": ...}
         self.oauth_pending: dict[str, dict] = {}
+        self.updates = UpdateChecker()
 
 
 state = AppState()
@@ -51,7 +54,9 @@ async def lifespan(app: FastAPI):
             log.info("Bot automatisch gestartet (autostart_bot aktiv).")
         except Exception as e:  # noqa: BLE001
             log.error("Auto-Start des Bots fehlgeschlagen: %s", e)
+    state.updates.start(lambda: state.cfg.get("update_check", True))
     yield
+    await state.updates.stop()
     await state.bot.stop()
 
 
@@ -95,6 +100,7 @@ async def api_state():
     pub = cfg_mod.public_state(state.cfg)
     pub["bot"] = state.bot.status()
     pub["auth_problems"] = twitch.problems_for_ui()
+    pub["update"] = state.updates.state()
     return pub
 
 
@@ -397,6 +403,115 @@ async def sheets_add_game(payload: dict):
     return {"ok": True, "added": result["added"]}
 
 
+# --- Updates ---------------------------------------------------------------
+@app.get("/api/update")
+async def update_state():
+    return state.updates.state()
+
+
+@app.post("/api/update/install")
+async def update_install():
+    """Ein-Klick-Update (installierte Windows-Version): Setup laden, prüfen,
+    still starten und Tally beenden. Läuft im Hintergrund; den Fortschritt
+    liefert /api/update."""
+    upd = state.updates
+    if not upd.state()["can_install"]:
+        return JSONResponse({"error": "Ein-Klick-Update ist hier nicht möglich. Bitte das Setup von der Release-Seite laden."},
+                            status_code=400)
+    if upd.install["phase"] in ("download", "verify", "starting"):
+        return upd.state()
+
+    async def shutdown() -> None:
+        # Bot sauber stoppen, Antwort ans Dashboard noch zustellen, dann beenden.
+        await state.bot.stop()
+        asyncio.get_running_loop().call_later(1.5, os._exit, 0)
+
+    asyncio.create_task(upd.download_and_launch(shutdown))
+    await asyncio.sleep(0)
+    return upd.state()
+
+
+@app.post("/api/update/check")
+async def update_check():
+    """Sofort prüfen (Knopf "Jetzt prüfen"), auch wenn die automatische
+    Prüfung abgeschaltet ist."""
+    return await state.updates.check()
+
+
+# --- Nicht erkannte Eingaben --------------------------------------------
+async def _games() -> list[str]:
+    sheets = state.bot.sheets
+    if not sheets.ready:
+        await sheets.connect(state.cfg)
+    elif time.time() - sheets.last_cache_update > sheets.cache_validity:
+        await sheets.update_games_cache()
+    return sheets.games_list
+
+
+@app.get("/api/unmatched")
+async def unmatched_list():
+    """Nicht erkannte Eingaben je Schreibweise, mit Vorschlägen, dazu die
+    gelernten Schreibweisen (Aliase)."""
+    try:
+        games = await _games()
+    except Exception:  # noqa: BLE001
+        games = state.bot.sheets.games_list
+    groups = state.bot.unmatched.groups()
+    for g in groups:
+        g["suggestions"] = suggestions(g["input"], games, limit=3, min_score=45)
+    aliases = [{"key": k, "game": v, "missing": v not in games}
+               for k, v in sorted(state.cfg.get("aliases", {}).items())]
+    return {"groups": groups, "aliases": aliases, "games": sorted(games, key=str.casefold)}
+
+
+@app.post("/api/unmatched/assign")
+async def unmatched_assign(payload: dict):
+    """Ordnet eine Schreibweise einem Spiel zu: Tally merkt sie sich für
+    künftige Votes. Votes, deren Punkte nicht erstattet wurden, zählen jetzt
+    nachträglich für das Spiel."""
+    key = normalize(payload.get("key") or "")
+    game = (payload.get("game") or "").strip()
+    if not key:
+        return JSONResponse({"error": "Schreibweise fehlt."}, status_code=400)
+    try:
+        games = await _games()
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=400)
+    if game not in games:
+        return JSONResponse({"error": f'"{game}" steht nicht im Sheet.'}, status_code=400)
+    taken = state.bot.unmatched.take(key)
+    open_weight = sum(int(e.get("weight") or 0) for e in taken if not e.get("refunded"))
+    state.cfg.setdefault("aliases", {})[key] = game
+    cfg_mod.save_config(state.cfg)
+    counted = 0
+    if open_weight:
+        try:
+            result = await state.bot.sheets.register_vote(game, open_weight)
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": f"Schreibweise gemerkt, Votes nachtragen fehlgeschlagen: {e}"},
+                                status_code=400)
+        if result:
+            counted = open_weight
+    log.info("Schreibweise '%s' -> '%s' gelernt%s.", key, game,
+             f", {counted} Vote(s) nachgetragen" if counted else "")
+    return {"ok": True, "counted": counted}
+
+
+@app.post("/api/unmatched/dismiss")
+async def unmatched_dismiss(payload: dict):
+    taken = state.bot.unmatched.take(normalize(payload.get("key") or ""))
+    return {"ok": True, "removed": len(taken)}
+
+
+@app.delete("/api/aliases/{key}")
+async def alias_delete(key: str):
+    aliases = state.cfg.setdefault("aliases", {})
+    removed = aliases.pop(key, None) or aliases.pop(normalize(key), None)
+    if removed:
+        cfg_mod.save_config(state.cfg)
+    return {"ok": True, "removed": bool(removed)}
+
+
 @app.post("/api/sheets/cleanup")
 async def sheets_cleanup():
     """Entfernt Zeilen ohne gültigen Spielnamen und ohne Votes aus dem Sheet."""
@@ -438,6 +553,12 @@ async def set_settings(payload: dict):
         state.cfg["manual_vote_user"] = (payload["manual_vote_user"] or "Dashboard").strip()
     if "autostart_bot" in payload:
         state.cfg["autostart_bot"] = bool(payload["autostart_bot"])
+    if "refund_unmatched" in payload:
+        state.cfg["refund_unmatched"] = bool(payload["refund_unmatched"])
+    if "chat_commands" in payload:
+        state.cfg["chat_commands"] = bool(payload["chat_commands"])
+    if "update_check" in payload:
+        state.cfg["update_check"] = bool(payload["update_check"])
     cfg_mod.save_config(state.cfg)
     return {"ok": True}
 
@@ -519,6 +640,7 @@ def _full_status() -> dict:
     pub = cfg_mod.public_state(state.cfg)
     pub["bot"] = state.bot.status()
     pub["auth_problems"] = twitch.problems_for_ui()
+    pub["update"] = state.updates.state()
     return pub
 
 

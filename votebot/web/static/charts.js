@@ -1,14 +1,55 @@
 // Eigenständige Diagramme (SVG/HTML, keine externen Abhängigkeiten).
-// Farben: kräftige Verläufe in der Farbfolge des Marken-Regenbogens.
+// Farben: Plätze 1-4 in den Trophäen-Metallen (Platin, Gold, Silber, Bronze),
+// alle weiteren in silbrig-weißen Tönen.
 
-// Clean-Rainbow-Verlauf (identisch zum CSS --grad)
-const GRAD_STOPS = ["#34d6c6", "#4a9eff", "#8b7bff", "#e46fd1", "#ff9a63"];
 function _hx(h) { h = h.replace("#", ""); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
 function _hex(r, g, b) { return "#" + [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join(""); }
 function _lerp(a, b, t) { const A = _hx(a), B = _hx(b); return _hex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t); }
-// Kräftige Variante für Diagramme (Balken, Donut): gleiche Farbfolge, volle Sättigung.
-const VIVID_STOPS = ["#00f0d0", "#0a8bff", "#9a4dff", "#ff35b0", "#ff8a00", "#ffe62e"];
-function rainbowAt(frac, stops = GRAD_STOPS) { frac = Math.max(0, Math.min(1, frac)); const n = stops.length - 1; const x = frac * n; const i = Math.min(Math.floor(x), n - 1); return _lerp(stops[i], stops[i + 1], x - i); }
+
+// --- Trophäen: Plätze 1-4 in Platin, Gold, Silber, Bronze ---
+// Ein Pokal-Symbol pro Metall liegt einmal als <symbol> im Dokument und wird
+// per <use> eingebunden (keine doppelten Verlaufs-IDs).
+const TROPHIES = [
+  { key: "plat", name: "Platin", stops: ["#ffffff", "#dcebfa", "#93b6dc", "#f4faff", "#7e9fc6"], pair: ["#f4faff", "#8fb3dc"] },
+  { key: "gold", name: "Gold",   stops: ["#fff6c2", "#ffd75a", "#c98d16", "#ffe58a", "#9a6408"], pair: ["#ffe27a", "#c98d16"] },
+  { key: "silv", name: "Silber", stops: ["#ffffff", "#e3e8ef", "#8e98a9", "#f5f7fa", "#6f7a8c"], pair: ["#ffffff", "#8e98a9"] },
+  { key: "brnz", name: "Bronze", stops: ["#ffe0c4", "#eea46a", "#9d5527", "#f6bb88", "#7a3c17"], pair: ["#f6bb88", "#9d5527"] },
+];
+// Plätze ab 5: silbrig-weiße Abstufungen
+const SILVER_PAIRS = [["#f3f6fa", "#aeb8c6"], ["#dde3eb", "#8c97a8"], ["#e9edf3", "#9ea9b9"], ["#cfd6e0", "#7d889a"]];
+
+function ensureTrophySprite() {
+  if (document.getElementById("trophy-sprite")) return;
+  const grads = TROPHIES.map(t => `
+    <linearGradient id="tr-${t.key}" x1="0" y1="0" x2="1" y2="1">
+      ${t.stops.map((c, i) => `<stop offset="${[0, .32, .52, .62, 1][i]}" stop-color="${c}"/>`).join("")}
+    </linearGradient>`).join("");
+  // Pokal: Schale mit zwei Henkeln, Stiel, zweistufiger Sockel, Glanzlicht.
+  const cup = (k) => `
+    <symbol id="trophy-${k}" viewBox="0 0 24 24">
+      <path d="M7.2 5.2H4.6a.9.9 0 0 0-.9 1c.2 2.6 1.6 4.4 4 4.9M16.8 5.2h2.6a.9.9 0 0 1 .9 1c-.2 2.6-1.6 4.4-4 4.9"
+        fill="none" stroke="url(#tr-${k})" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M6.8 3.2h10.4v4.3a5.2 5.2 0 0 1-10.4 0z" fill="url(#tr-${k})" stroke="rgba(0,0,0,.35)" stroke-width=".5"/>
+      <path d="M10.8 12.5h2.4l.5 3.6h-3.4z" fill="url(#tr-${k})"/>
+      <rect x="7.6" y="16" width="8.8" height="2.2" rx=".7" fill="url(#tr-${k})" stroke="rgba(0,0,0,.3)" stroke-width=".4"/>
+      <rect x="6.2" y="18.6" width="11.6" height="2.4" rx=".9" fill="url(#tr-${k})" stroke="rgba(0,0,0,.35)" stroke-width=".4"/>
+      <path d="M8.6 4.4v2.8a3.6 3.6 0 0 0 1.4 2.9" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width=".9" stroke-linecap="round"/>
+    </symbol>`;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.id = "trophy-sprite";
+  svg.setAttribute("aria-hidden", "true");
+  svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
+  svg.innerHTML = `<defs>${grads}</defs>${TROPHIES.map(t => cup(t.key)).join("")}`;
+  document.body.prepend(svg);
+}
+
+// Rang-Markierung: Pokal für Platz 1-4, sonst Nummer im Kästchen.
+function rankMark(rank) {
+  const t = TROPHIES[rank - 1];
+  if (!t) return `<span class="hbar-rank">${rank}</span>`;
+  ensureTrophySprite();
+  return `<span class="trophy t-${t.key}" title="Platz ${rank} · ${t.name}"><svg viewBox="0 0 24 24"><use href="#trophy-${t.key}"/></svg></span>`;
+}
 
 // --- gemeinsamer Tooltip ---
 let _tip = null;
@@ -54,14 +95,12 @@ function renderBars(el, items, opts = {}) {
     row.className = "hbar-row";
     const pct = Math.max((d.votes / max) * 100, 2);
     const rank = i + 1;
-    // Die Balken teilen sich einen kräftigen Regenbogen: jeder Balken zeigt
-    // seinen Abschnitt davon als Verlauf, der nächste setzt dort fort.
-    const from = rainbowAt(i / data.length, VIVID_STOPS), to = rainbowAt((i + 1) / data.length, VIVID_STOPS);
-    const fillStyle = `width:${pct}%;background:linear-gradient(90deg,${from},${to})`;
+    // Plätze 1-4 in den Trophäen-Metallen, alle weiteren silbrig-weiß (CSS).
+    const tier = TROPHIES[i] ? TROPHIES[i].key : "rest";
     row.innerHTML = `
-      <span class="hbar-label" title="${escC(d.name)}"><span class="hbar-rank${rank <= 3 ? " r" + rank : ""}">${rank}</span>${escC(d.name)}</span>
+      <span class="hbar-label" title="${escC(d.name)}">${rankMark(rank)}${escC(d.name)}</span>
       <span class="hbar-val">${d.votes}</span>
-      <div class="hbar-track"><div class="hbar-fill" style="${fillStyle}"></div></div>`;
+      <div class="hbar-track"><div class="hbar-fill m-${tier}" style="width:${pct}%"></div></div>`;
     row.addEventListener("mousemove", (ev) => showTip(ev, `<b>#${rank} ${escC(d.name)}</b><br>${d.votes} ${opts.unit || "Votes"}`));
     row.addEventListener("mouseleave", hideTip);
     el.appendChild(row);
@@ -96,7 +135,7 @@ function renderVoters(el, voters) {
     const games = Object.entries(r.games).sort((a, b) => b[1] - a[1])
       .map(([g, w]) => `<span class="gchip">${escC(g)} <b>${w}</b></span>`).join(" ");
     return `<tr>
-      <td><span class="hbar-rank${i < 3 ? " r" + (i + 1) : ""}">${i + 1}</span></td>
+      <td>${rankMark(i + 1)}</td>
       <td class="vuser">${escC(r.user)}</td>
       <td style="text-align:right">${r.count}</td>
       <td style="text-align:right">${r.weight}</td>
@@ -111,16 +150,6 @@ function renderVoters(el, voters) {
 }
 
 // --- Verteilung nach Belohnung: breiter Ring aus Verlaufsflächen, Zahl in der Mitte ---
-// Kräftige Farbpaare (Anfang -> Ende eines Segments). Die Reihenfolge ist so
-// gewählt, dass benachbarte Segmente klar verschiedene Farbtöne haben.
-const DONUT_COLORS = [
-  ["#00f0d0", "#0a8bff"],  // Türkis -> Blau
-  ["#b03dff", "#ff35b0"],  // Violett -> Pink
-  ["#ff8a00", "#ffe62e"],  // Orange -> Gelb
-  ["#b6f02e", "#17d97a"],  // Limette -> Grün
-  ["#3f6dff", "#9a4dff"],  // Blau -> Violett
-  ["#ff2f6d", "#ff8a3d"],  // Rot-Pink -> Orange
-];
 
 function renderRewardDonut(el, byReward) {
   const entries = Object.entries(byReward || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
@@ -153,7 +182,8 @@ function renderRewardDonut(el, byReward) {
   let pos = top, defs = "";
   const arcs = entries.map(([name, val], i) => {
     const frac = val / total;
-    const [c0, c1] = DONUT_COLORS[i % DONUT_COLORS.length];
+    // Größter Anteil in Platin, dann Gold, Silber, Bronze, danach Silbertöne.
+    const [c0, c1] = TROPHIES[i] ? TROPHIES[i].pair : SILVER_PAIRS[(i - TROPHIES.length) % SILVER_PAIRS.length];
     const span = !many ? TAU : (isSmall(val) ? minSpan : (val / restTotal) * (TAU - small * minSpan));
     const a0 = pos + gap / 2 + inset, a1 = Math.max(pos + span - gap / 2 - inset, a0 + 0.002);
     pos += span;
@@ -190,7 +220,7 @@ function renderRewardDonut(el, byReward) {
     const grad = `linear-gradient(90deg,${a.c0},${a.c1})`;
     return `<div class="li" data-i="${i}">
        <div class="lrow">
-         <span class="sw" style="background:${grad}"></span>
+         ${TROPHIES[i] ? rankMark(i + 1) : `<span class="sw" style="background:${grad}"></span>`}
          <span class="ln" title="${escC(a.name)}">${escC(a.name)}</span>
          <span class="lv">${a.val}</span>
          <span class="lp">${a.pct}</span>

@@ -24,7 +24,8 @@ os.makedirs(DATA_DIR, exist_ok=True)
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
 SERVICE_ACCOUNT_FILE = os.path.join(DATA_DIR, "service_account.json")
 VOTE_IDS_FILE = os.path.join(DATA_DIR, "Vote_IDs.csv")
-INACCURATE_GAMES_FILE = os.path.join(DATA_DIR, "inaccurate_games.csv")
+INACCURATE_GAMES_FILE = os.path.join(DATA_DIR, "inaccurate_games.csv")  # alt, nur noch gelesen
+UNMATCHED_FILE = os.path.join(DATA_DIR, "unmatched.json")
 
 # Bundle-Datei für die Weitergabe: enthält die Twitch-App-Zugangsdaten des
 # Erstellers. Ist sie vorhanden, läuft Votebot im "End-User-Modus" und blendet
@@ -42,8 +43,9 @@ REDIRECT_URI = f"http://{WEB_HOST}:{WEB_PORT}/oauth/callback"
 # Scopes pro Account-Typ.
 # Der Broadcaster kann (im Standardmodus) auch den Chat bedienen, daher braucht
 # sein Token zusätzlich die Chat-Schreib-Scopes.
-BROADCASTER_SCOPES = "channel:read:redemptions channel:manage:redemptions user:write:chat user:bot"
-CHAT_BOT_SCOPES = "user:write:chat user:bot chat:edit"
+# user:read:chat: Chat lesen für die Chat-Befehle (!top, !rang, !votes).
+BROADCASTER_SCOPES = "channel:read:redemptions channel:manage:redemptions user:write:chat user:read:chat user:bot"
+CHAT_BOT_SCOPES = "user:write:chat user:read:chat user:bot chat:edit"
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "schema_version": SCHEMA_VERSION,
@@ -82,6 +84,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Punktebereich für alle Random-Vote-Belohnungen (Grenzen inklusive),
     # im Dashboard unter Einstellungen änderbar.
     "random_vote": {"min": 1, "max": 20},
+    # Gelernte Schreibweisen: normalisierte Eingabe -> Spielname im Sheet
+    # (im Dashboard unter "Nicht erkannt" per "Zuordnen" angelegt).
+    "aliases": {},
+    # Findet Tally kein Spiel zur Eingabe, wird die Einlösung storniert und
+    # der Zuschauer bekommt seine Kanalpunkte zurück.
+    "refund_unmatched": True,
+    # Chat-Befehle !top, !rang <Spiel>, !votes, !tally (Chat lesen per EventSub).
+    "chat_commands": True,
+    # Beim Start und alle paar Stunden auf GitHub nach neuen Versionen sehen.
+    "update_check": True,
     "openai": {"api_key": "", "model": "gpt-4o"},
     # Anzeigename für manuell über das Dashboard abgegebene Votes.
     "manual_vote_user": "Dashboard",
@@ -306,6 +318,12 @@ def chat_scope_ok(cfg: dict) -> bool:
     return "user:write:chat" in (acc.get("granted_scopes") or [])
 
 
+def chat_read_scope_ok(cfg: dict) -> bool:
+    """True, wenn das Chat-Konto den Chat lesen darf (für die Chat-Befehle)."""
+    acc = cfg.get(chat_send_account(cfg), {})
+    return bool(acc.get("access_token")) and "user:read:chat" in (acc.get("granted_scopes") or [])
+
+
 def is_sheets_configured(cfg: dict) -> bool:
     s = cfg.get("sheets", {})
     return bool(s.get("spreadsheet_id") and os.path.exists(service_account_path(cfg)))
@@ -328,6 +346,7 @@ def setup_status(cfg: dict) -> dict:
         "broadcaster": is_broadcaster_linked(cfg),
         "chat": is_chat_ready(cfg),
         "chat_scope": chat_scope_ok(cfg),
+        "chat_read_scope": chat_read_scope_ok(cfg),
         "rewards": len(cfg.get("rewards", [])) > 0,
         "sheets": is_sheets_configured(cfg),
         "openai": bool(cfg.get("openai", {}).get("api_key")),
@@ -380,6 +399,9 @@ def public_state(cfg: dict) -> dict:
         "manual_vote_user": cfg.get("manual_vote_user", "Dashboard"),
         "autostart_bot": cfg.get("autostart_bot", False),
         "random_vote": cfg.get("random_vote", {"min": 1, "max": 20}),
+        "refund_unmatched": cfg.get("refund_unmatched", True),
+        "chat_commands": cfg.get("chat_commands", True),
+        "update_check": cfg.get("update_check", True),
         "status": setup_status(cfg),
     }
 

@@ -110,6 +110,11 @@ function applyStatus(s) {
   $("channel-label").title = s.broadcaster.login ? "Twitch-Kanal" : "";
   $("channel-label").classList.toggle("hidden", !s.broadcaster.login);
 
+  if (s.update && changed("update", s.update)) renderUpdate(s.update);
+
+  // Neue nicht erkannte Eingabe -> Liste nachladen.
+  if (changed("unm-count", bot.unmatched_count)) loadUnmatched();
+
   const st = bot.stats || {};
   _kpi.status = s;
   renderKpis();
@@ -148,6 +153,12 @@ function applyStatus(s) {
     $("auth-warn-list").innerHTML = problems.map(p =>
       `<li>${esc(p.message)}<br><span class="banner-action">${esc(p.action)}</span></li>`).join("");
   }
+  // Chat-Befehle: Status neben dem Schalter, Hinweis bei fehlender Berechtigung.
+  const cmdOn = s.chat_commands !== false;
+  const cmdState = (s.bot || {}).chat_state;
+  $("cmd-warn").classList.toggle("hidden",
+    !cmdOn || !(s.status && s.status.chat) || (s.status.chat_read_scope && cmdState !== "missing_scope"));
+  setText("cmd-state", !cmdOn ? "" : ({ live: "· aktiv", connecting: "· verbindet…", missing_scope: "· Berechtigung fehlt" }[cmdState] || ""));
   const needsReauth = s.status && s.status.chat && !s.status.chat_scope;
   $("scope-warn").classList.toggle("hidden", !needsReauth);
 
@@ -156,6 +167,9 @@ function applyStatus(s) {
     $("set-score").value = (s.matching && s.matching.min_match_score) || 80;
     $("set-manual-user").value = s.manual_vote_user || "Dashboard";
     $("set-autostart").checked = !!s.autostart_bot;
+    $("set-refund").checked = s.refund_unmatched !== false;
+    $("set-commands").checked = s.chat_commands !== false;
+    $("set-update").checked = s.update_check !== false;
     const rv = s.random_vote || {};
     for (const [id, val] of [["set-random-min", rv.min || 1], ["set-random-max", rv.max || 20]]) {
       $(id).value = val;
@@ -268,6 +282,12 @@ async function addGame() {
     const system = $("ng-system"), notes = $("ng-notes");
     const res = await api("/api/sheets/games", "POST", { name, system: system.value, notes: notes.value.trim() });
     showMsg("msg-ng", `"${res.added[0]}" wurde ins Sheet aufgenommen.`, "ok");
+    // Kam der Name aus "Nicht erkannt": Schreibweise gleich dem neuen Spiel zuordnen.
+    if (_pendingUnmatched) {
+      const key = _pendingUnmatched;
+      _pendingUnmatched = null;
+      await assignUnmatched(key, res.added[0]);
+    }
     input.value = "";
     notes.value = "";
     system.value = "";
@@ -277,6 +297,215 @@ async function addGame() {
   btn.disabled = false;
   input.focus();
 }
+
+// --- Updates ---
+// Hinweis auf eine neuere Version. "Später" blendet ihn bis zur nächsten
+// Version aus (im Browser gespeichert).
+let _update = null;
+function renderUpdate(u) {
+  _update = u;
+  const checked = u.checked_at ? " · zuletzt geprüft " + fmtTime(u.checked_at) : "";
+  setText("upd-info", `installiert: ${u.current}` + (u.available ? ` · neu: ${u.latest}` : "") + checked
+    + (u.error ? " · Prüfung nicht möglich" : ""));
+  const dismissed = localStorage.getItem("tally-update-dismissed") === u.latest;
+  $("update-banner").classList.toggle("hidden", !u.available || dismissed);
+  if (!u.available) return;
+  setText("upd-title", `Tally ${u.latest} ist verfügbar`);
+  const inst = u.install || {};
+  const busy = ["download", "verify", "starting"].includes(inst.phase);
+  setText("upd-sub", inst.phase === "download" ? `· wird geladen … ${Math.round((inst.progress || 0) * 100)} %`
+    : inst.phase === "verify" ? "· Prüfsumme wird geprüft …"
+    : inst.phase === "starting" ? "· Setup startet …"
+    : inst.phase === "error" ? `· Update fehlgeschlagen: ${inst.error}`
+    : `· du nutzt ${u.current}`);
+  $("upd-install").classList.toggle("hidden", !u.can_install);
+  $("upd-install").disabled = busy;
+  $("upd-link").href = u.url;
+  $("upd-notes").innerHTML = renderNotes(u.notes);
+  $("upd-toggle").classList.toggle("hidden", !u.notes);
+}
+
+// Release-Notes (Markdown) stark vereinfacht und sicher anzeigen:
+// Überschriften, Listenpunkte, **fett**, *kursiv* und `Code`, alles andere als Text.
+function renderNotes(md) {
+  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/(^|[^*])\*([^*\s][^*]*)\*(?!\*)/g, "$1<i>$2</i>");
+  let html = "", inList = false;
+  for (const raw of String(md || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    const item = line.match(/^[-*]\s+(.*)$/) || line.match(/^\d+\.\s+(.*)$/);
+    if (item) { if (!inList) { html += "<ul>"; inList = true; } html += `<li>${inline(item[1])}</li>`; continue; }
+    if (inList) { html += "</ul>"; inList = false; }
+    const h = line.match(/^#{1,6}\s+(.*)$/);
+    if (h) html += `<h4>${inline(h[1])}</h4>`;
+    else if (line) html += `<p>${inline(line)}</p>`;
+  }
+  return html + (inList ? "</ul>" : "");
+}
+
+// --- Ein-Klick-Update (installierte Windows-Version) ---
+// Tally lädt das Setup, prüft die Prüfsumme, startet es still und beendet sich.
+// Das Setup startet Tally danach neu; die Seite lädt dann von selbst neu.
+let _updatingFrom = null;
+async function installUpdate() {
+  if (!_update) return;
+  if (!confirm(`Tally ${_update.latest} jetzt installieren?\n\n`
+    + "Tally lädt das Setup von GitHub, prüft es und startet danach neu. Das dauert etwa eine Minute. "
+    + "Der Bot wird dabei gestoppt, die Session-Statistik beginnt neu. Einstellungen bleiben erhalten.")) return;
+  try {
+    _updatingFrom = _update.current;
+    renderUpdate(await api("/api/update/install", "POST"));
+    pollUpdate();
+  } catch (e) { _updatingFrom = null; alert(e.message); }
+}
+
+async function pollUpdate() {
+  let u;
+  try { u = await api("/api/update"); }
+  catch (e) {
+    // Tally ist gerade weg (Setup läuft) -> warten und erneut fragen.
+    showUpdateOverlay("Das Setup ersetzt die Programmdateien …");
+    return setTimeout(pollUpdate, 2000);
+  }
+  if (_updatingFrom && u.current !== _updatingFrom) {
+    showUpdateOverlay(`Fertig: Tally ${u.current} läuft. Seite wird neu geladen …`);
+    return setTimeout(() => location.reload(), 800);
+  }
+  renderUpdate(u);
+  const phase = (u.install || {}).phase;
+  if (phase === "error") { _updatingFrom = null; return; }
+  if (phase === "starting") showUpdateOverlay("Tally beendet sich, das Setup übernimmt …");
+  setTimeout(pollUpdate, phase === "download" || phase === "verify" ? 700 : 2000);
+}
+
+function showUpdateOverlay(text) {
+  $("upd-overlay").classList.remove("hidden");
+  setText("uo-text", text);
+}
+
+function toggleUpdateNotes() {
+  const open = $("upd-notes").classList.toggle("hidden") === false;
+  setText("upd-toggle", open ? "Weniger" : "Was ist neu?");
+}
+
+function dismissUpdate() {
+  if (_update) localStorage.setItem("tally-update-dismissed", _update.latest);
+  $("update-banner").classList.add("hidden");
+}
+
+async function checkUpdate() {
+  const btn = $("btn-upd-check");
+  btn.disabled = true;
+  try {
+    const u = await api("/api/update/check", "POST");
+    localStorage.removeItem("tally-update-dismissed");  // bewusst geprüft -> Hinweis wieder zeigen
+    renderUpdate(u);
+    showMsg("msg-settings", u.error ? `Prüfung nicht möglich: ${u.error}`
+      : (u.available ? `Tally ${u.latest} ist verfügbar.` : `Du hast die neueste Version (${u.current}).`),
+      u.error ? "err" : "ok");
+  } catch (e) { showMsg("msg-settings", e.message, "err"); }
+  btn.disabled = false;
+}
+
+// --- Nicht erkannte Eingaben ---
+let _pendingUnmatched = null;   // Schreibweise, die gerade als neues Spiel angelegt wird
+let _unmGames = [];
+
+async function loadUnmatched() {
+  try {
+    const data = await api("/api/unmatched");
+    _unmGames = data.games || [];
+    renderUnmatched(data);
+  } catch (e) { showMsg("msg-unm", e.message, "err"); }
+}
+
+function fmtTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), today = new Date();
+  const time = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === today.toDateString() ? time : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " + time;
+}
+
+function renderUnmatched(data) {
+  const groups = data.groups || [];
+  const total = groups.reduce((a, g) => a + g.count, 0);
+  setText("unm-count", total ? `${total} Eingabe${total === 1 ? "" : "n"}` : "");
+  const list = $("unm-list");
+  if (!groups.length) {
+    list.innerHTML = '<div class="empty">Alles erkannt. Hier landen Eingaben, zu denen kein Spiel passt.</div>';
+  } else {
+    list.innerHTML = groups.map(g => {
+      const sugg = g.suggestions || [];
+      const rest = _unmGames.filter(n => !sugg.includes(n));
+      const opts = (sugg.length ? `<optgroup label="Vorschläge">${sugg.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</optgroup>` : "")
+        + `<optgroup label="Alle Spiele">${rest.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</optgroup>`;
+      const who = g.users.length ? esc(g.users.slice(0, 3).join(", ")) + (g.users.length > 3 ? ` +${g.users.length - 3}` : "") : (g.legacy ? "ältere Eingabe" : "Dashboard");
+      const status = g.open_weight
+        ? `<span class="tag open" title="Punkte wurden nicht erstattet. Beim Zuordnen zählen diese Votes nachträglich.">+${g.open_weight} Vote${g.open_weight === 1 ? "" : "s"} offen</span>`
+        : `<span class="tag refund" title="Die Kanalpunkte wurden zurückgegeben. Zuordnen zählt keine Votes nach.">Punkte erstattet</span>`;
+      return `<div class="unm-item" data-key="${esc(g.key)}">
+        <div class="unm-head">
+          <span class="unm-input" title="${esc(g.input)}">„${esc(g.input)}“</span>
+          ${g.count > 1 ? `<span class="unm-n">${g.count}×</span>` : ""}
+          ${status}
+        </div>
+        <div class="unm-meta">${who}${g.last ? " · " + fmtTime(g.last) : ""}</div>
+        <div class="unm-actions">
+          <div class="unm-select"><select aria-label="Spiel zum Zuordnen">${opts}</select></div>
+          <button class="small" data-act="assign">Zuordnen</button>
+          <button class="small secondary" data-act="add">Als Spiel aufnehmen</button>
+          <button class="small ghost" data-act="dismiss" title="Eintrag löschen">Verwerfen</button>
+        </div>
+      </div>`;
+    }).join("");
+  }
+  const aliases = data.aliases || [];
+  $("alias-wrap").classList.toggle("hidden", !aliases.length);
+  $("alias-list").innerHTML = aliases.map(a => `
+    <span class="alias${a.missing ? " missing" : ""}" title="${a.missing ? "Spiel steht nicht mehr im Sheet" : ""}">
+      <span class="ak">${esc(a.key)}</span><span class="aa">→</span><span class="ag">${esc(a.game)}</span>
+      <button type="button" class="ax" data-alias="${esc(a.key)}" title="Schreibweise vergessen" aria-label="Schreibweise vergessen">×</button>
+    </span>`).join("");
+}
+
+async function assignUnmatched(key, game) {
+  try {
+    const res = await api("/api/unmatched/assign", "POST", { key, game });
+    showMsg("msg-unm", `„${key}“ zählt künftig für "${game}".` + (res.counted ? ` ${res.counted} offene Vote(s) nachgetragen.` : ""), "ok");
+    loadUnmatched();
+    if (res.counted) loadStandings(true);
+  } catch (e) { showMsg("msg-unm", e.message, "err"); }
+}
+
+$("unm-list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act]");
+  if (!btn) return;
+  const item = btn.closest(".unm-item"), key = item.dataset.key;
+  const input = item.querySelector(".unm-input").title;
+  if (btn.dataset.act === "assign") {
+    const game = item.querySelector("select").value;
+    if (!game) return showMsg("msg-unm", "Bitte ein Spiel auswählen.", "err");
+    btn.disabled = true;
+    await assignUnmatched(key, game);
+    btn.disabled = false;
+  } else if (btn.dataset.act === "add") {
+    // Formular "Neues Spiel aufnehmen" vorbefüllen; nach dem Hinzufügen wird zugeordnet.
+    _pendingUnmatched = key;
+    $("ng-name").value = input;
+    $("ng-name").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("ng-name").focus();
+    showMsg("msg-ng", `Namen prüfen und ergänzen, dann „Zum Sheet hinzufügen“. „${input}“ wird danach automatisch zugeordnet.`, "info");
+  } else if (btn.dataset.act === "dismiss") {
+    try { await api("/api/unmatched/dismiss", "POST", { key }); loadUnmatched(); }
+    catch (e) { showMsg("msg-unm", e.message, "err"); }
+  }
+});
+
+$("alias-list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-alias]");
+  if (!btn) return;
+  try { await api(`/api/aliases/${encodeURIComponent(btn.dataset.alias)}`, "DELETE"); loadUnmatched(); }
+  catch (e) { showMsg("msg-unm", e.message, "err"); }
+});
 
 // --- Rewards ---
 function renderRewards(rewards) {
@@ -340,6 +569,9 @@ async function saveSettings() {
       min_match_score: Number($("set-score").value),
       manual_vote_user: $("set-manual-user").value.trim(),
       autostart_bot: $("set-autostart").checked,
+      refund_unmatched: $("set-refund").checked,
+      chat_commands: $("set-commands").checked,
+      update_check: $("set-update").checked,
       random_min: Number($("set-random-min").value),
       random_max: Number($("set-random-max").value),
     });
@@ -371,4 +603,5 @@ async function testSheet() {
 // --- Start ---
 connectWS();
 loadStandings();
+loadUnmatched();
 setInterval(loadStandings, 20000); // Ranking regelmäßig auffrischen

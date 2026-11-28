@@ -22,3 +22,7 @@ vote_tracker.py
 # Build-Ausgaben (Windows-Installer)
 build/
 dist/
+
+# Nicht erkannte Vote-Eingaben (enthält Zuschauernamen)
+unmatched.json
+unmatched.json.tmp

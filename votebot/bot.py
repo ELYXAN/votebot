@@ -18,6 +18,8 @@ import time
 
 import aiohttp
 from . import ai, config as cfg_mod, matching, twitch
+from .commands import ChatCommands
+from .unmatched import UnmatchedStore
 from .logging_setup import get_logger
 from .sheets import GoogleSheets
 
@@ -55,9 +57,6 @@ def reward_weight(reward: dict, random_range: dict | None = None) -> int:
     return 0
 
 
-def save_inaccurate_game(game_name: str) -> None:
-    with open(cfg_mod.INACCURATE_GAMES_FILE, "a", encoding="utf-8") as f:
-        f.write(f"{game_name} | Vote-Anzahl: 1\n")
 
 
 class VoteBot:
@@ -66,6 +65,12 @@ class VoteBot:
         self.sheets = GoogleSheets()
         self.queue: asyncio.Queue = asyncio.Queue()
         self.processed_ids: set[str] = load_processed_ids()
+        self.unmatched = UnmatchedStore()
+        self.commands = ChatCommands(self)
+        # Chat-Befehle: "off" (abgeschaltet), "connecting", "live" oder
+        # "missing_scope" (Konto muss neu angemeldet werden).
+        self.chat_state = "off"
+        self._chat_tasks: set[asyncio.Task] = set()
         self.running = False
         self._tasks: list[asyncio.Task] = []
         # True, solange die EventSub-Verbindung steht und abonniert ist.
@@ -110,6 +115,10 @@ class VoteBot:
             asyncio.create_task(self._eventsub(), name="votebot-eventsub"),
             asyncio.create_task(self._processor(), name="votebot-processor"),
         ]
+        # Schreibt ein eigener Chat-Bot-Account, liest er den Chat über eine
+        # eigene Verbindung (sein Token gehört zu einem anderen Nutzer).
+        if self._chat_account() == "chat_bot":
+            self._tasks.append(asyncio.create_task(self._eventsub_chatbot(), name="votebot-chat"))
         log.info("Bot läuft - überwache Votes für Kanal '%s'.",
                  self.cfg["broadcaster"].get("login", "?"))
 
@@ -127,6 +136,7 @@ class VoteBot:
                 pass
         self._tasks = []
         self.push_live = False
+        self.chat_state = "off"
         log.info("Bot gestoppt.")
 
     # --- Manueller Vote (vom Dashboard) ----------------------------------
@@ -273,6 +283,8 @@ class VoteBot:
                             raise twitch.TwitchError("Broadcaster-Token ungültig")
                         await twitch.eventsub_subscribe_redemptions(session, self.cfg, ws_session["id"])
                         subscribed = True
+                        if self._chat_account() == "broadcaster":
+                            await self._subscribe_chat(session, "broadcaster", ws_session["id"])
                     if not self.push_live:
                         log.info("Echtzeit-Verbindung zu Twitch steht - Votes kommen ohne Verzögerung an.")
                     self.push_live = True
@@ -293,8 +305,104 @@ class VoteBot:
             except Exception:  # noqa: BLE001
                 pass
 
+    # --- Chat-Befehle --------------------------------------------------------
+    def _chat_account(self) -> str:
+        return "broadcaster" if self.cfg.get("chat_bot", {}).get("use_broadcaster", True) else "chat_bot"
+
+    async def _subscribe_chat(self, session, account: str, ws_session_id: str) -> None:
+        """Abonniert den Chat für die Befehle. Ein Fehler hier stört die Votes
+        nicht: Er wird gemeldet, die Einlösungen laufen weiter."""
+        if not self.cfg.get("chat_commands", True):
+            self.chat_state = "off"
+            return
+        try:
+            await twitch.eventsub_subscribe_chat(session, self.cfg, account, ws_session_id)
+        except twitch.MissingScopeError:
+            if self.chat_state != "missing_scope":
+                log.warning("Chat-Befehle aus: dem Konto fehlt die Berechtigung, den Chat zu lesen. "
+                            "Bitte in der Einrichtung neu anmelden.")
+            self.chat_state = "missing_scope"
+            return
+        except Exception as e:  # noqa: BLE001
+            log.warning("Chat-Befehle konnten nicht verbunden werden: %s", e)
+            self.chat_state = "connecting"
+            return
+        if self.chat_state != "live":
+            log.info("Chat-Befehle aktiv (!top, !rang, !votes, !tally).")
+        self.chat_state = "live"
+
+    async def _eventsub_chatbot(self) -> None:
+        """Eigene EventSub-Verbindung zum Chat-Lesen für einen separaten
+        Chat-Bot-Account. Baut sich bei Abbruch neu auf."""
+        backoff = 2.0
+        async with aiohttp.ClientSession() as session:
+            while self.running:
+                try:
+                    async with session.ws_connect(twitch.EVENTSUB_WS_URL) as ws:
+                        timeout = 20.0
+                        while True:
+                            msg = await asyncio.wait_for(ws.receive(), timeout=timeout)
+                            if msg.type != aiohttp.WSMsgType.TEXT:
+                                if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING,
+                                                aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                                    raise ConnectionError(f"Verbindung geschlossen (Code {ws.close_code})")
+                                continue
+                            data = json.loads(msg.data)
+                            mtype = data.get("metadata", {}).get("message_type")
+                            payload = data.get("payload", {})
+                            if mtype == "session_welcome":
+                                info = payload.get("session", {})
+                                timeout = float(info.get("keepalive_timeout_seconds") or 10) + 10.0
+                                if not await twitch.ensure_valid_token(session, self.cfg, "chat_bot"):
+                                    raise twitch.TwitchError("Chat-Bot-Token ungültig")
+                                await self._subscribe_chat(session, "chat_bot", info["id"])
+                                backoff = 2.0
+                            elif mtype == "notification":
+                                self._on_eventsub_notification(payload)
+                            elif mtype in ("session_reconnect", "revocation"):
+                                raise ConnectionError(mtype)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    if self.chat_state == "live":
+                        log.warning("Chat-Verbindung unterbrochen (%s) - verbinde neu.", str(e) or type(e).__name__)
+                    if self.chat_state != "missing_scope":
+                        self.chat_state = "connecting"
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, 60.0)
+
+    def _on_chat_message(self, event: dict) -> None:
+        """Chat-Nachricht: nur Befehle beantworten, nie die eigenen Nachrichten."""
+        if not self.cfg.get("chat_commands", True):
+            return
+        own = self.cfg.get(self._chat_account(), {}).get("user_id")
+        if own and str(event.get("chatter_user_id")) == str(own) and \
+                not (event.get("message") or {}).get("text", "").startswith("!"):
+            return
+        if not self.commands.parse((event.get("message") or {}).get("text", "")):
+            return
+        task = asyncio.create_task(self._answer_command(event))
+        self._chat_tasks.add(task)
+        task.add_done_callback(self._chat_tasks.discard)
+
+    async def _answer_command(self, event: dict) -> None:
+        try:
+            if time.time() - self.sheets.last_cache_update > self.sheets.cache_validity:
+                await self.sheets.update_games_cache()
+            reply = await self.commands.handle(event)
+            if reply:
+                async with aiohttp.ClientSession() as session:
+                    await twitch.send_chat_message(session, self.cfg, reply,
+                                                   reply_to=event.get("message_id"))
+        except Exception as e:  # noqa: BLE001
+            log.error("Fehler bei Chat-Befehl: %s", e)
+
     def _on_eventsub_notification(self, payload: dict) -> None:
-        if payload.get("subscription", {}).get("type") != twitch.REDEMPTION_ADD:
+        sub_type = payload.get("subscription", {}).get("type")
+        if sub_type == twitch.CHAT_MESSAGE:
+            self._on_chat_message(payload.get("event", {}))
+            return
+        if sub_type != twitch.REDEMPTION_ADD:
             return
         event = payload.get("event", {})
         # Wie die Abfrage nur offene Einlösungen verarbeiten.
@@ -351,9 +459,7 @@ class VoteBot:
 
         match = self._fuzzy_match(user_input)
         if not match:
-            log.info("Kein passendes Spiel für '%s' - als ungenau gespeichert.", user_input)
-            save_inaccurate_game(user_input)
-            await self._finish_redemption(session, kind, reward_id, vote_id)
+            await self._handle_unmatched(session, data, user, user_input, weight)
             return
 
         result = await self.sheets.register_vote(match, weight)
@@ -364,9 +470,7 @@ class VoteBot:
             match = self._fuzzy_match(user_input)
             result = await self.sheets.register_vote(match, weight) if match else None
         if result is None:
-            log.info("Kein passendes Spiel für '%s' - als ungenau gespeichert.", user_input)
-            save_inaccurate_game(user_input)
-            await self._finish_redemption(session, kind, reward_id, vote_id)
+            await self._handle_unmatched(session, data, user, user_input, weight)
             return
 
         self.stats["votes_processed"] += 1
@@ -389,10 +493,42 @@ class VoteBot:
             if isinstance(outcome, Exception):
                 log.error("Fehler bei %s nach verbuchtem Vote: %s", step, outcome)
 
+    async def _handle_unmatched(self, session, data, user, user_input, weight) -> None:
+        """Kein Spiel gefunden: Einlösung stornieren (Punkte zurück, abschaltbar
+        über ``refund_unmatched``), Eingabe für das Dashboard merken und im
+        Chat Bescheid geben, mit Vorschlag "Meintest du ...?"."""
+        kind, reward_id, vote_id = data["kind"], data.get("reward_id"), data["entry"].get("id")
+        redeemed = kind != "manual" and bool(reward_id)
+        refund = redeemed and self.cfg.get("refund_unmatched", True)
+        done = await self._finish_redemption(session, kind, reward_id, vote_id, cancel=refund)
+        refunded = refund and done
+        self.unmatched.add(user_input, user if redeemed else "", data.get("reward_title", ""),
+                           weight, refunded)
+        log.info("Kein passendes Spiel für '%s'%s - unter 'Nicht erkannt' gespeichert.",
+                 user_input, " (Punkte erstattet)" if refunded else "")
+        if not redeemed:
+            return
+        shown = user_input if len(user_input) <= 60 else user_input[:57] + "..."
+        hint = matching.suggestions(user_input, self.sheets.games_list)
+        maybe = (" Meintest du " + " oder ".join(f"'{g}'" for g in hint) + "?") if hint else ""
+        if refunded:
+            msg = f"🤔 @{user} '{shown}' habe ich nicht in der Liste gefunden, deine Kanalpunkte wurden erstattet.{maybe}"
+        else:
+            msg = f"🤔 @{user} '{shown}' habe ich nicht in der Liste gefunden, der Streamer schaut sich das an.{maybe}"
+        try:
+            await twitch.send_chat_message(session, self.cfg, msg)
+        except Exception as e:  # noqa: BLE001
+            log.error("Chat-Hinweis zu nicht erkanntem Spiel fehlgeschlagen: %s", e)
+
     def _fuzzy_match(self, user_input: str) -> str | None:
         games = self.sheets.games_list
         if not games or not user_input:
             return None
+        # Gelernte Schreibweise (im Dashboard zugeordnet) hat Vorrang.
+        alias = self.cfg.get("aliases", {}).get(matching.normalize(user_input))
+        if alias and alias in games:
+            log.info("Match: '%s' (gelernte Schreibweise) für Eingabe '%s'.", alias, user_input)
+            return alias
         cutoff = self.cfg.get("matching", {}).get("min_match_score", 80)
         res = matching.best_match(user_input, games, cutoff)
         if not res:
@@ -422,29 +558,44 @@ class VoteBot:
         await twitch.send_chat_message(session, self.cfg, " | ".join(parts))
 
     async def _handle_ai(self, session, data, user, user_input, reward_id, vote_id) -> None:
+        # Ohne Antwort keine Kosten: Fehlt der Key oder scheitert die Anfrage,
+        # wird die Einlösung storniert und die Punkte gehen zurück.
         api_key = self.cfg.get("openai", {}).get("api_key")
         if not api_key:
-            log.error("AI-Reward empfangen, aber kein OpenAI-Key konfiguriert.")
+            log.error("AI-Reward empfangen, aber kein OpenAI-Key konfiguriert - Punkte werden erstattet.")
+            refunded = await self._finish_redemption(session, "ai", reward_id, vote_id, cancel=True)
+            await twitch.send_chat_message(
+                session, self.cfg,
+                f"🤖 @{user} der AI-Chat ist gerade nicht verfügbar"
+                + (", deine Kanalpunkte wurden erstattet." if refunded else "."))
             return
         try:
             model = self.cfg.get("openai", {}).get("model", "gpt-4o")
             reply = await ai.generate_ai_reply(api_key, model, user_input)
-            await twitch.send_chat_message(session, self.cfg, f"🤖 @{user}: {reply}")
-            self.stats["ai_answered"] += 1
         except Exception as e:  # noqa: BLE001
-            log.error("Fehler bei OpenAI-Anfrage: %s", e)
+            log.error("Fehler bei OpenAI-Anfrage: %s - Punkte werden erstattet.", e)
+            refunded = await self._finish_redemption(session, "ai", reward_id, vote_id, cancel=True)
             await twitch.send_chat_message(
-                session, self.cfg, f"@{user} meine AI-Hirnzellen haben gerade Kurzschluss. 😵"
-            )
-        finally:
-            await self._finish_redemption(session, "ai", reward_id, vote_id)
-
-    async def _finish_redemption(self, session, kind, reward_id, vote_id) -> None:
-        if kind == "manual" or not reward_id:
+                session, self.cfg,
+                f"@{user} meine AI-Hirnzellen haben gerade Kurzschluss. 😵"
+                + (" Deine Kanalpunkte wurden erstattet." if refunded else ""))
             return
-        if await twitch.ensure_valid_token(session, self.cfg, "broadcaster"):
-            if await twitch.fulfill_redemption(session, self.cfg, reward_id, vote_id):
-                save_processed_id(vote_id)
+        await self._finish_redemption(session, "ai", reward_id, vote_id)
+        await twitch.send_chat_message(session, self.cfg, f"🤖 @{user}: {reply}")
+        self.stats["ai_answered"] += 1
+
+    async def _finish_redemption(self, session, kind, reward_id, vote_id, cancel: bool = False) -> bool:
+        """Schließt eine Einlösung ab: erledigt oder, mit ``cancel``, storniert
+        (Twitch erstattet dann die Kanalpunkte). True bei Erfolg."""
+        if kind == "manual" or not reward_id:
+            return False
+        if not await twitch.ensure_valid_token(session, self.cfg, "broadcaster"):
+            return False
+        update = twitch.cancel_redemption if cancel else twitch.fulfill_redemption
+        if await update(session, self.cfg, reward_id, vote_id):
+            save_processed_id(vote_id)
+            return True
+        return False
 
     def _record_vote(self, user, game, result) -> None:
         self.recent_votes.insert(0, {
@@ -467,4 +618,6 @@ class VoteBot:
             "stats": dict(self.stats),
             "recent_votes": list(self.recent_votes),
             "games_count": len(self.sheets.games_list),
+            "unmatched_count": len(self.unmatched),
+            "chat_state": self.chat_state,
         }

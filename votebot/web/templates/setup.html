@@ -173,8 +173,10 @@
         <h3>🛠️ Version für Weitergabe erstellen</h3>
         <p class="hint">Erzeugt eine <code>app_credentials.json</code> mit deinen Twitch-App-Daten.
           End-User, die deine Version nutzen, überspringen dann den Twitch-Developer-Schritt.</p>
-        <label><input type="checkbox" id="bundle-sheets" checked> Meinen Google-Service-Account mitliefern
-          (End-User müssen dann nur ihr Sheet teilen, keine Cloud Console)</label>
+        <label class="toggle-row">
+          <span class="tt"><span class="tl">Meinen Google-Service-Account mitliefern</span><span class="ts">End-User müssen dann nur ihr Sheet teilen, keine Cloud Console</span></span>
+          <input type="checkbox" role="switch" id="bundle-sheets" checked>
+        </label>
         <div class="row mt">
           <button class="secondary" onclick="createBundle()">app_credentials.json erzeugen</button>
           <button class="ghost" onclick="deleteBundle()" id="btn-del-bundle">Bundle entfernen</button>

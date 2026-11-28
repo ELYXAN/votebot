@@ -46,6 +46,11 @@ Selbst bauen (unter Linux, benötigt `nsis`, `curl`, `unzip`):
 - Das Setup enthält **keine** Zugangsdaten. Für eine End-User-Version die Dateien
   `app_credentials.json` (und ggf. `service_account.json`) nach `%APPDATA%\Tally` legen.
 - Tally läuft in einem minimierten Konsolenfenster. Fenster schließen = Tally beenden.
+- **Updates:** Tally prüft beim Start und alle 6 Stunden, ob es auf GitHub eine neuere
+  Version gibt, und zeigt dann im Dashboard einen Hinweis. Mit **„Jetzt aktualisieren"**
+  lädt Tally das neue Setup, prüft dessen SHA-256-Prüfsumme gegen die Angabe von GitHub,
+  installiert es still (`Tally-Setup.exe /S /UPDATE`) und startet danach neu.
+  Einstellungen bleiben erhalten. Abschaltbar unter Einstellungen → „Nach Updates suchen".
 
 ## 🧭 Der Einrichtungs-Assistent
 

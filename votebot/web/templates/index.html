@@ -24,6 +24,24 @@
       <a href="/setup">Jetzt in der Einrichtung neu anmelden →</a>
     </div>
 
+    <div class="banner update hidden" id="update-banner">
+      <div class="grow">
+        <div><strong id="upd-title">Neue Version verfügbar</strong> <span id="upd-sub"></span></div>
+        <div class="upd-notes hidden" id="upd-notes"></div>
+      </div>
+      <div class="upd-actions">
+        <button class="small ghost" id="upd-toggle" onclick="toggleUpdateNotes()">Was ist neu?</button>
+        <button class="small hidden" id="upd-install" onclick="installUpdate()">Jetzt aktualisieren</button>
+        <a class="pill upd-dl" id="upd-link" href="#" target="_blank" rel="noopener">Zum Download →</a>
+        <button class="small ghost" onclick="dismissUpdate()" title="Bis zur nächsten Version ausblenden">Später</button>
+      </div>
+    </div>
+
+    <div class="banner warn hidden" id="cmd-warn">
+      <div class="grow"><strong>Chat-Befehle:</strong> Tally darf den Chat noch nicht lesen. Melde in der Einrichtung den Account, der in den Chat schreibt, einmal neu an (Schritt „Streamer“ bzw. „Chat“). Danach den Bot neu starten.</div>
+      <a href="/setup" class="pill">Zur Einrichtung →</a>
+    </div>
+
     <div class="banner error hidden" id="auth-warn">
       <div class="grow"><strong>Twitch-Anmeldung gestört:</strong><ul id="auth-warn-list"></ul></div>
       <a href="/setup" class="pill">Zur Einrichtung →</a>
@@ -98,6 +116,17 @@
         <div class="msg" id="msg-ng"></div>
       </div>
 
+      <div class="card flexcol a-unm">
+        <div class="row between"><h2>Nicht erkannt</h2><span class="muted" id="unm-count"></span></div>
+        <p class="hint">Eingaben, zu denen Tally kein Spiel gefunden hat. <b>Zuordnen</b> merkt sich die Schreibweise für künftige Votes, <b>Als Spiel aufnehmen</b> trägt sie ins Sheet ein.</p>
+        <div class="unm-list" id="unm-list"></div>
+        <div class="hidden" id="alias-wrap">
+          <h3 class="alias-title">Gelernte Schreibweisen</h3>
+          <div class="alias-list" id="alias-list"></div>
+        </div>
+        <div class="msg" id="msg-unm"></div>
+      </div>
+
       <div class="card a-rew">
         <h2>Belohnungen</h2>
         <div class="grid autofit">
@@ -141,10 +170,28 @@
               <div style="flex:1 1 4.5rem"><label class="first">von</label><input type="number" id="set-random-min" value="1" min="1" max="1000"></div>
               <div style="flex:1 1 4.5rem"><label class="first">bis</label><input type="number" id="set-random-max" value="20" min="1" max="1000"></div>
             </div>
-            <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer">
-              <input type="checkbox" id="set-autostart" style="width:auto"> Bot beim Start automatisch starten
-            </label>
-            <div class="row mt"><button class="secondary" onclick="saveSettings()">Speichern</button></div>
+            <div class="toggles">
+              <label class="toggle-row">
+                <span class="tt"><span class="tl">Punkte erstatten</span><span class="ts">wenn kein Spiel erkannt wird</span></span>
+                <input type="checkbox" role="switch" id="set-refund">
+              </label>
+              <label class="toggle-row">
+                <span class="tt"><span class="tl">Chat-Befehle <span class="muted" id="cmd-state"></span></span><span class="ts">!top · !rang &lt;Spiel&gt; · !votes · !tally, wirkt nach dem nächsten Bot-Start</span></span>
+                <input type="checkbox" role="switch" id="set-commands">
+              </label>
+              <label class="toggle-row">
+                <span class="tt"><span class="tl">Autostart</span><span class="ts">Bot beim Start von Tally automatisch starten</span></span>
+                <input type="checkbox" role="switch" id="set-autostart">
+              </label>
+              <label class="toggle-row">
+                <span class="tt"><span class="tl">Nach Updates suchen</span><span class="ts" id="upd-info">beim Start und alle 6 Stunden auf GitHub</span></span>
+                <input type="checkbox" role="switch" id="set-update">
+              </label>
+            </div>
+            <div class="row mt">
+              <button class="secondary" onclick="saveSettings()">Speichern</button>
+              <button class="ghost" id="btn-upd-check" onclick="checkUpdate()">Jetzt nach Updates suchen</button>
+            </div>
             <div class="msg" id="msg-settings"></div>
           </div>
           <div>
@@ -166,6 +213,16 @@
         <div class="row between"><h2>Live-Log</h2><button class="small ghost" onclick="clearLog()">Leeren</button></div>
         <div class="log" id="log"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- Während des Ein-Klick-Updates: Tally beendet sich und startet neu -->
+  <div class="update-overlay hidden" id="upd-overlay" role="status" aria-live="polite">
+    <div class="uo-card">
+      <img src="/static/favicon.svg" alt="" width="64" height="64">
+      <h3 id="uo-title">Tally wird aktualisiert</h3>
+      <p id="uo-text">Das Setup läuft im Hintergrund. Die Seite lädt neu, sobald Tally wieder da ist.</p>
+      <div class="uo-bar"><span></span></div>
     </div>
   </div>
 

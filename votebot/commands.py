@@ -1,0 +1,133 @@
+"""Chat-Befehle für Zuschauer.
+
+- ``!top`` / ``!top 5``   Die aktuelle Rangliste (Standard Top 3, höchstens 5)
+- ``!rang <Spiel>``      Platz und Votes eines Spiels (auch ``!rank``, ``!platz``)
+- ``!votes``             Die eigenen Votes in dieser Session (auch ``!meinevotes``)
+- ``!tally``             Übersicht der Befehle (auch ``!befehle``)
+
+Die Nachrichten kommen per EventSub (``channel.chat.message``) an. Antworten
+gehen als Antwort auf die Nachricht des Zuschauers in den Chat. Eine kurze
+Abklingzeit je Zuschauer und Befehl verhindert Spam.
+"""
+from __future__ import annotations
+
+import time
+
+from . import matching
+from .logging_setup import get_logger
+
+log = get_logger("votebot.commands")
+
+# Sekunden, die derselbe Zuschauer denselben Befehl nicht erneut auslösen kann.
+USER_COOLDOWN = 15.0
+# Sekunden zwischen zwei gleichen Antworten im Kanal (z. B. mehrfach !top).
+CHANNEL_COOLDOWN = 4.0
+TOP_DEFAULT, TOP_MAX = 3, 5
+MEDALS = ["🥇", "🥈", "🥉"]
+
+
+def fmt(n) -> str:
+    """Zahl mit Tausenderpunkt (17.090)."""
+    return f"{int(n):,}".replace(",", ".")
+
+
+class ChatCommands:
+    def __init__(self, bot) -> None:
+        self.bot = bot
+        self._last_user: dict[tuple[str, str], float] = {}
+        self._last_channel: dict[str, float] = {}
+        self.handlers = {
+            "!top": self.cmd_top,
+            "!rang": self.cmd_rank, "!rank": self.cmd_rank, "!platz": self.cmd_rank,
+            "!votes": self.cmd_votes, "!meinevotes": self.cmd_votes,
+            "!tally": self.cmd_help, "!befehle": self.cmd_help,
+        }
+
+    def parse(self, text: str) -> tuple[str, str] | None:
+        """``(befehl, argument)`` für einen bekannten Befehl, sonst ``None``."""
+        text = (text or "").strip()
+        if not text.startswith("!"):
+            return None
+        cmd, _, arg = text.partition(" ")
+        cmd = cmd.lower()
+        return (cmd, arg.strip()) if cmd in self.handlers else None
+
+    def _cooldown(self, user_id: str, cmd: str, arg: str) -> bool:
+        """True, wenn der Befehl gerade gesperrt ist; merkt sich sonst die Zeit."""
+        now = time.monotonic()
+        handler = self.handlers[cmd].__name__
+        ukey = (user_id, handler)
+        ckey = handler + "|" + matching.normalize(arg)
+        if now - self._last_user.get(ukey, -1e9) < USER_COOLDOWN:
+            return True
+        if handler != "cmd_votes" and now - self._last_channel.get(ckey, -1e9) < CHANNEL_COOLDOWN:
+            return True
+        self._last_user[ukey] = now
+        self._last_channel[ckey] = now
+        return False
+
+    async def handle(self, event: dict) -> str | None:
+        """Beantwortet eine Chat-Nachricht, falls sie ein Befehl ist. Gibt die
+        Antwort zurück (oder ``None``); das Senden übernimmt der Bot."""
+        parsed = self.parse((event.get("message") or {}).get("text", ""))
+        if not parsed:
+            return None
+        cmd, arg = parsed
+        user_id = str(event.get("chatter_user_id") or "")
+        if self._cooldown(user_id, cmd, arg):
+            return None
+        log.info("Chat-Befehl %s%s von %s.", cmd, f" {arg}" if arg else "",
+                 event.get("chatter_user_name"))
+        return await self.handlers[cmd](arg, event)
+
+    # --- Befehle -------------------------------------------------------------
+    async def cmd_top(self, arg: str, event: dict) -> str:
+        try:
+            n = max(1, min(TOP_MAX, int(arg))) if arg else TOP_DEFAULT
+        except ValueError:
+            n = TOP_DEFAULT
+        standings = [s for s in await self.bot.sheets.get_standings() if s["votes"] > 0][:n]
+        if not standings:
+            return "Noch keine Votes im Sheet."
+        parts = [f"{MEDALS[i] if i < 3 else f'{i + 1}.'} {s['name']} ({fmt(s['votes'])})"
+                 for i, s in enumerate(standings)]
+        return f"🏆 Top {len(parts)}: " + " · ".join(parts)
+
+    async def cmd_rank(self, arg: str, event: dict) -> str:
+        if not arg:
+            return "Welches Spiel? Zum Beispiel: !rang God of War"
+        standings = await self.bot.sheets.get_standings()
+        game = self.bot._fuzzy_match(arg)
+        if not game:
+            hint = matching.suggestions(arg, self.bot.sheets.games_list)
+            maybe = " Meintest du " + " oder ".join(f"'{g}'" for g in hint) + "?" if hint else ""
+            return f"'{arg[:60]}' habe ich nicht in der Liste gefunden.{maybe}"
+        row = next((s for s in standings if s["name"] == game), None)
+        if not row:
+            return f"'{game}' steht gerade nicht in der Rangliste."
+        msg = f"{game} steht auf Platz #{row['rank']} mit {fmt(row['votes'])} Votes."
+        if row["rank"] > 1:
+            ahead = standings[row["rank"] - 2]
+            gap = ahead["votes"] - row["votes"]
+            msg += f" Bis Platz #{ahead['rank']} fehlen {fmt(gap)} Votes."
+        elif len(standings) > 1:
+            msg += f" Vorsprung auf Platz #2: {fmt(row['votes'] - standings[1]['votes'])} Votes."
+        return msg
+
+    async def cmd_votes(self, arg: str, event: dict) -> str:
+        voters = self.bot.stats.get("voters", {})
+        name = event.get("chatter_user_name") or ""
+        login = (event.get("chatter_user_login") or "").lower()
+        mine = voters.get(name) or next(
+            (v for k, v in voters.items() if k.lower() in (name.lower(), login)), None)
+        if not mine or not mine.get("count"):
+            return "Du hast in dieser Session noch nicht gevotet."
+        games = sorted(mine["games"].items(), key=lambda kv: -kv[1])
+        listed = ", ".join(f"{g} ({fmt(w)})" for g, w in games[:3])
+        more = f" und {len(games) - 3} weitere" if len(games) > 3 else ""
+        return (f"Du hast in dieser Session {mine['count']}× gevotet, "
+                f"zusammen {fmt(mine['weight'])} Punkte: {listed}{more}.")
+
+    async def cmd_help(self, arg: str, event: dict) -> str:
+        return ("Tally-Befehle: !top (Rangliste) · !rang <Spiel> (Platz eines Spiels) · "
+                "!votes (deine Votes in dieser Session)")

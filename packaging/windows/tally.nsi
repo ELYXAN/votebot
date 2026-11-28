@@ -2,10 +2,16 @@
 ;   makensis -DVERSION=... -DSTAGE=... -DOUTFILE=... tally.nsi
 ; Installiert pro Benutzer (keine Admin-Rechte nötig) nach
 ; %LOCALAPPDATA%\Programs\Tally. Einstellungen liegen getrennt in %APPDATA%\Tally.
+;
+; Update-Modus für das Ein-Klick-Update aus dem Dashboard: "Setup.exe /S /UPDATE"
+; wartet, bis Tally sich beendet hat, installiert still in den bisherigen Ordner
+; (aus der Registry), legt keine neuen Verknüpfungen an und startet Tally danach
+; wieder (ohne neues Browserfenster, das offene Dashboard verbindet sich neu).
 
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 !define APP "Tally"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
@@ -41,13 +47,44 @@ VIAddVersionKey "LegalCopyright" ""
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "German"
 
+Var UpdateMode
+
+Function .onInit
+  StrCpy $UpdateMode 0
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/UPDATE" $R1
+  ${IfNot} ${Errors}
+    StrCpy $UpdateMode 1
+  ${EndIf}
+FunctionEnd
+
+; Update-Modus: bis zu 60 s warten, bis Tally beendet ist (python.exe frei).
+Function WaitForTallyExit
+  StrCpy $1 0
+  ${DoWhile} $1 < 120
+    ${IfNot} ${FileExists} "$INSTDIR\python\python.exe"
+      Return
+    ${EndIf}
+    ClearErrors
+    FileOpen $0 "$INSTDIR\python\python.exe" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      Return
+    ${EndIf}
+    Sleep 500
+    IntOp $1 $1 + 1
+  ${Loop}
+FunctionEnd
+
 ; Bricht ab, wenn Tally noch läuft (python.exe ist dann gesperrt).
+; Im stillen Update-Modus ohne Rückfrage (/SD), Tally läuft dann unverändert weiter.
 !macro AbortIfRunning
   ${If} ${FileExists} "$INSTDIR\python\python.exe"
     ClearErrors
     FileOpen $0 "$INSTDIR\python\python.exe" a
     ${If} ${Errors}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "${APP} läuft noch. Bitte das ${APP}-Fenster schließen und das Setup erneut starten."
+      MessageBox MB_OK|MB_ICONEXCLAMATION "${APP} läuft noch. Bitte das ${APP}-Fenster schließen und das Setup erneut starten." /SD IDOK
       Abort
     ${EndIf}
     FileClose $0
@@ -60,6 +97,9 @@ FunctionEnd
 
 Section "${APP} (erforderlich)" SecMain
   SectionIn RO
+  ${If} $UpdateMode == 1
+    Call WaitForTallyExit
+  ${EndIf}
   !insertmacro AbortIfRunning
 
   ; Update: alte Programmdateien entfernen. Einstellungen liegen in %APPDATA%.
@@ -88,6 +128,11 @@ Section "${APP} (erforderlich)" SecMain
 SectionEnd
 
 Section "Desktop-Verknüpfung" SecDesktop
+  ; Beim Update nur erneuern, wenn es die Verknüpfung schon gibt.
+  ${If} $UpdateMode == 1
+  ${AndIfNot} ${FileExists} "$DESKTOP\${APP}.lnk"
+    Return
+  ${EndIf}
   SetOutPath "$INSTDIR\app"
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\python\python.exe" '"$INSTDIR\app\tally_win.py"' "$INSTDIR\tally.ico" 0 SW_SHOWMINIMIZED "" "${APP} - Twitch Vote Tracker"
 SectionEnd
@@ -95,6 +140,15 @@ SectionEnd
 Section /o "Mit Windows starten" SecAutostart
   SetOutPath "$INSTDIR\app"
   CreateShortcut "$SMSTARTUP\${APP}.lnk" "$INSTDIR\python\python.exe" '"$INSTDIR\app\tally_win.py" --no-browser' "$INSTDIR\tally.ico" 0 SW_SHOWMINIMIZED "" "${APP} im Hintergrund starten"
+SectionEnd
+
+; Nach einem Update aus dem Dashboard: Tally wieder starten (minimiert, ohne
+; neues Browserfenster). Unsichtbarer Abschnitt, läuft immer als letzter.
+Section "-Neustart nach Update"
+  ${If} $UpdateMode == 1
+    SetOutPath "$INSTDIR\app"
+    ExecShell "open" '"$INSTDIR\python\python.exe"' '"$INSTDIR\app\tally_win.py" --no-browser' SW_SHOWMINIMIZED
+  ${EndIf}
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN

@@ -267,7 +267,9 @@ def _chat_account(cfg: dict) -> str:
 
 
 async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: str,
-                            _retry: bool = True) -> bool:
+                            _retry: bool = True, reply_to: str | None = None) -> bool:
+    """Schreibt ``message`` in den Chat; mit ``reply_to`` (Nachrichten-ID) als
+    Antwort auf diese Nachricht."""
     account = _chat_account(cfg)
     if not await ensure_valid_token(session, cfg, account):
         log.error("Chat-Token (%s) ungültig - Nachricht nicht gesendet.", account)
@@ -293,8 +295,10 @@ async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: 
     payload = {
         "broadcaster_id": cfg["broadcaster"]["user_id"],
         "sender_id": sender_id,
-        "message": message,
+        "message": message[:500],  # Twitch-Grenze
     }
+    if reply_to:
+        payload["reply_parent_message_id"] = reply_to
     async with session.post(f"{HELIX}/chat/messages", headers=headers, json=payload) as resp:
         if resp.status == 200:
             body = await resp.json()
@@ -307,7 +311,7 @@ async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: 
         text = await resp.text()
         if resp.status == 401 and _retry and "scope" not in text.lower():
             invalidate_access_token(cfg, account)
-            return await send_chat_message(session, cfg, message, _retry=False)
+            return await send_chat_message(session, cfg, message, _retry=False, reply_to=reply_to)
         if "user:write:chat" in text or "Missing scope" in text:
             log.error(
                 "Chat-Senden fehlgeschlagen: dem sendenden Account fehlt die Chat-Berechtigung. "
@@ -429,31 +433,78 @@ EVENTSUB_WS_URL = "wss://eventsub.wss.twitch.tv/ws"
 REDEMPTION_ADD = "channel.channel_points_custom_reward_redemption.add"
 
 
+CHAT_MESSAGE = "channel.chat.message"
+
+
+class MissingScopeError(TwitchError):
+    """Dem Token fehlt die nötige Berechtigung (Account neu anmelden)."""
+
+
+async def eventsub_subscribe(
+    session: aiohttp.ClientSession, cfg: dict, account: str, sub_type: str,
+    condition: dict, ws_session_id: str,
+) -> None:
+    """Abonniert ``sub_type`` für die WebSocket-Sitzung ``ws_session_id`` mit
+    dem Token von ``account``. Wirft ``MissingScopeError``, wenn die
+    Berechtigung fehlt, sonst ``TwitchError`` bei Fehlschlag."""
+    payload = {
+        "type": sub_type,
+        "version": "1",
+        "condition": condition,
+        "transport": {"method": "websocket", "session_id": ws_session_id},
+    }
+    headers = {
+        "Client-Id": cfg["twitch"]["client_id"],
+        "Authorization": f"Bearer {cfg[account]['access_token']}",
+        "Content-Type": "application/json",
+    }
+    async with session.post(f"{HELIX}/eventsub/subscriptions", headers=headers, json=payload) as resp:
+        if resp.status in (200, 202, 409):  # 409 = Abo besteht bereits
+            return
+        text = await resp.text()
+        if resp.status == 401:
+            invalidate_access_token(cfg, account)
+        if resp.status == 403:
+            raise MissingScopeError(f"Berechtigung fehlt ({text})")
+        raise TwitchError(f"EventSub-Abo fehlgeschlagen ({resp.status}): {text}")
+
+
 async def eventsub_subscribe_redemptions(
     session: aiohttp.ClientSession, cfg: dict, ws_session_id: str
 ) -> None:
-    """Abonniert neue Kanalpunkte-Einlösungen des Broadcasters für die
-    WebSocket-Sitzung ``ws_session_id``. Ein Abo deckt alle Belohnungen ab;
-    gefiltert wird im Bot. Wirft ``TwitchError`` bei Fehlschlag."""
-    payload = {
-        "type": REDEMPTION_ADD,
-        "version": "1",
-        "condition": {"broadcaster_user_id": cfg["broadcaster"]["user_id"]},
-        "transport": {"method": "websocket", "session_id": ws_session_id},
-    }
-    async with session.post(
-        f"{HELIX}/eventsub/subscriptions", headers=_broadcaster_headers(cfg, json=True), json=payload
-    ) as resp:
-        if resp.status in (200, 202, 409):  # 409 = Abo besteht bereits
-            return
-        if resp.status == 401:
-            invalidate_access_token(cfg, "broadcaster")
-        raise TwitchError(f"EventSub-Abo fehlgeschlagen ({resp.status}): {await resp.text()}")
+    """Abonniert neue Kanalpunkte-Einlösungen des Broadcasters. Ein Abo deckt
+    alle Belohnungen ab; gefiltert wird im Bot."""
+    await eventsub_subscribe(session, cfg, "broadcaster", REDEMPTION_ADD,
+                             {"broadcaster_user_id": cfg["broadcaster"]["user_id"]}, ws_session_id)
 
 
-async def fulfill_redemption(
+async def eventsub_subscribe_chat(
+    session: aiohttp.ClientSession, cfg: dict, account: str, ws_session_id: str
+) -> None:
+    """Abonniert die Chat-Nachrichten im Kanal des Broadcasters, gelesen als
+    ``account`` (das Konto, das auch in den Chat schreibt). Braucht dort
+    den Scope ``user:read:chat``."""
+    await eventsub_subscribe(session, cfg, account, CHAT_MESSAGE, {
+        "broadcaster_user_id": cfg["broadcaster"]["user_id"],
+        "user_id": cfg[account]["user_id"],
+    }, ws_session_id)
+
+
+async def fulfill_redemption(session: aiohttp.ClientSession, cfg: dict,
+                             reward_id: str, redemption_id: str) -> bool:
+    """Markiert eine Einlösung als erledigt (Punkte bleiben abgezogen)."""
+    return await update_redemption(session, cfg, reward_id, redemption_id, "FULFILLED")
+
+
+async def cancel_redemption(session: aiohttp.ClientSession, cfg: dict,
+                            reward_id: str, redemption_id: str) -> bool:
+    """Storniert eine Einlösung: Twitch gibt dem Zuschauer die Kanalpunkte zurück."""
+    return await update_redemption(session, cfg, reward_id, redemption_id, "CANCELED")
+
+
+async def update_redemption(
     session: aiohttp.ClientSession, cfg: dict, reward_id: str, redemption_id: str,
-    _retry: bool = True,
+    status: str, _retry: bool = True,
 ) -> bool:
     headers = _broadcaster_headers(cfg, json=True)
     params = {
@@ -465,19 +516,20 @@ async def fulfill_redemption(
         f"{HELIX}/channel_points/custom_rewards/redemptions",
         headers=headers,
         params=params,
-        json={"status": "FULFILLED"},
+        json={"status": status},
     ) as resp:
         text = await resp.text()
         if resp.status == 200:
-            log.info("Redemption %s als FULFILLED markiert.", redemption_id)
+            log.info("Redemption %s als %s markiert.", redemption_id, status)
             return True
         if resp.status == 400 and "already" in text.lower():
             return True
         if resp.status == 401 and _retry:
             invalidate_access_token(cfg, "broadcaster")
             if await ensure_valid_token(session, cfg, "broadcaster"):
-                return await fulfill_redemption(session, cfg, reward_id, redemption_id, _retry=False)
-        log.error("Redemption %s fulfillen fehlgeschlagen (%s): %s", redemption_id, resp.status, text)
+                return await update_redemption(session, cfg, reward_id, redemption_id, status, _retry=False)
+        log.error("Redemption %s auf %s setzen fehlgeschlagen (%s): %s",
+                  redemption_id, status, resp.status, text)
         return False
 
 
