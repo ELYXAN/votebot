@@ -59,17 +59,38 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; Update-Modus: bis zu 60 s warten, bis Tally beendet ist (python.exe frei).
+; Läuft Tally? Dann ist python.exe (mit Konsole) bzw. pythonw.exe (im
+; Hintergrund) gesperrt. Ergebnis in $2: 1 = läuft, 0 = frei.
+!macro CheckLocked EXE
+  ${If} ${FileExists} "$INSTDIR\python\${EXE}"
+    ClearErrors
+    FileOpen $0 "$INSTDIR\python\${EXE}" a
+    ${If} ${Errors}
+      StrCpy $2 1
+    ${Else}
+      FileClose $0
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+Function IsTallyRunning
+  StrCpy $2 0
+  !insertmacro CheckLocked "python.exe"
+  !insertmacro CheckLocked "pythonw.exe"
+FunctionEnd
+
+Function un.IsTallyRunning
+  StrCpy $2 0
+  !insertmacro CheckLocked "python.exe"
+  !insertmacro CheckLocked "pythonw.exe"
+FunctionEnd
+
+; Update-Modus: bis zu 60 s warten, bis Tally beendet ist.
 Function WaitForTallyExit
   StrCpy $1 0
   ${DoWhile} $1 < 120
-    ${IfNot} ${FileExists} "$INSTDIR\python\python.exe"
-      Return
-    ${EndIf}
-    ClearErrors
-    FileOpen $0 "$INSTDIR\python\python.exe" a
-    ${IfNot} ${Errors}
-      FileClose $0
+    Call IsTallyRunning
+    ${If} $2 == 0
       Return
     ${EndIf}
     Sleep 500
@@ -77,17 +98,13 @@ Function WaitForTallyExit
   ${Loop}
 FunctionEnd
 
-; Bricht ab, wenn Tally noch läuft (python.exe ist dann gesperrt).
-; Im stillen Update-Modus ohne Rückfrage (/SD), Tally läuft dann unverändert weiter.
-!macro AbortIfRunning
-  ${If} ${FileExists} "$INSTDIR\python\python.exe"
-    ClearErrors
-    FileOpen $0 "$INSTDIR\python\python.exe" a
-    ${If} ${Errors}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "${APP} läuft noch. Bitte das ${APP}-Fenster schließen und das Setup erneut starten." /SD IDOK
-      Abort
-    ${EndIf}
-    FileClose $0
+; Bricht ab, wenn Tally noch läuft. Im stillen Update-Modus ohne Rückfrage
+; (/SD), Tally läuft dann unverändert weiter.
+!macro AbortIfRunning FUNC
+  Call ${FUNC}
+  ${If} $2 == 1
+    MessageBox MB_OK|MB_ICONEXCLAMATION "${APP} läuft noch. Bitte ${APP} beenden (Rechtsklick auf das ${APP}-Symbol neben der Uhr → „${APP} beenden“) und das Setup erneut starten." /SD IDOK
+    Abort
   ${EndIf}
 !macroend
 
@@ -100,7 +117,7 @@ Section "${APP} (erforderlich)" SecMain
   ${If} $UpdateMode == 1
     Call WaitForTallyExit
   ${EndIf}
-  !insertmacro AbortIfRunning
+  !insertmacro AbortIfRunning IsTallyRunning
 
   ; Update: alte Programmdateien entfernen. Einstellungen liegen in %APPDATA%.
   RMDir /r "$INSTDIR\python"
@@ -111,9 +128,10 @@ Section "${APP} (erforderlich)" SecMain
   File "tally.ico"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; Arbeitsverzeichnis der Verknüpfungen = app-Ordner
+  ; Arbeitsverzeichnis der Verknüpfungen = app-Ordner. pythonw.exe: Tally läuft
+  ; ohne Konsolenfenster, bedienbar über das Symbol im Infobereich.
   SetOutPath "$INSTDIR\app"
-  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\python\python.exe" '"$INSTDIR\app\tally_win.py"' "$INSTDIR\tally.ico" 0 SW_SHOWMINIMIZED "" "${APP} - Twitch Vote Tracker"
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\python\pythonw.exe" '"$INSTDIR\app\tally_win.py"' "$INSTDIR\tally.ico" 0 SW_SHOWNORMAL "" "${APP} - Twitch Vote Tracker"
 
   WriteRegStr HKCU "Software\${APP}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"
@@ -134,20 +152,30 @@ Section "Desktop-Verknüpfung" SecDesktop
     Return
   ${EndIf}
   SetOutPath "$INSTDIR\app"
-  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\python\python.exe" '"$INSTDIR\app\tally_win.py"' "$INSTDIR\tally.ico" 0 SW_SHOWMINIMIZED "" "${APP} - Twitch Vote Tracker"
+  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\python\pythonw.exe" '"$INSTDIR\app\tally_win.py"' "$INSTDIR\tally.ico" 0 SW_SHOWNORMAL "" "${APP} - Twitch Vote Tracker"
 SectionEnd
 
 Section /o "Mit Windows starten" SecAutostart
   SetOutPath "$INSTDIR\app"
-  CreateShortcut "$SMSTARTUP\${APP}.lnk" "$INSTDIR\python\python.exe" '"$INSTDIR\app\tally_win.py" --no-browser' "$INSTDIR\tally.ico" 0 SW_SHOWMINIMIZED "" "${APP} im Hintergrund starten"
+  CreateShortcut "$SMSTARTUP\${APP}.lnk" "$INSTDIR\python\pythonw.exe" '"$INSTDIR\app\tally_win.py" --no-browser' "$INSTDIR\tally.ico" 0 SW_SHOWNORMAL "" "${APP} im Hintergrund starten"
 SectionEnd
 
-; Nach einem Update aus dem Dashboard: Tally wieder starten (minimiert, ohne
-; neues Browserfenster). Unsichtbarer Abschnitt, läuft immer als letzter.
+; Update-Modus: Ist "Mit Windows starten" schon eingerichtet, die Verknüpfung
+; erneuern (der Abschnitt oben ist im stillen Update nicht ausgewählt).
+Section "-Autostart beim Update erneuern"
+  ${If} $UpdateMode == 1
+  ${AndIf} ${FileExists} "$SMSTARTUP\${APP}.lnk"
+    SetOutPath "$INSTDIR\app"
+    CreateShortcut "$SMSTARTUP\${APP}.lnk" "$INSTDIR\python\pythonw.exe" '"$INSTDIR\app\tally_win.py" --no-browser' "$INSTDIR\tally.ico" 0 SW_SHOWNORMAL "" "${APP} im Hintergrund starten"
+  ${EndIf}
+SectionEnd
+
+; Nach einem Update aus dem Dashboard: Tally wieder starten (im Hintergrund,
+; ohne neues Browserfenster). Unsichtbarer Abschnitt, läuft immer als letzter.
 Section "-Neustart nach Update"
   ${If} $UpdateMode == 1
     SetOutPath "$INSTDIR\app"
-    ExecShell "open" '"$INSTDIR\python\python.exe"' '"$INSTDIR\app\tally_win.py" --no-browser' SW_SHOWMINIMIZED
+    Exec '"$INSTDIR\python\pythonw.exe" "$INSTDIR\app\tally_win.py" --no-browser'
   ${EndIf}
 SectionEnd
 
@@ -158,7 +186,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
-  !insertmacro AbortIfRunning
+  !insertmacro AbortIfRunning un.IsTallyRunning
 
   Delete "$SMPROGRAMS\${APP}.lnk"
   Delete "$DESKTOP\${APP}.lnk"

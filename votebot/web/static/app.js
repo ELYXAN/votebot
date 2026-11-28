@@ -112,6 +112,7 @@ function applyStatus(s) {
 
   if (s.update && changed("update", s.update)) renderUpdate(s.update);
   if (s.update) setText("app-version", "v" + s.update.current);
+  $("btn-quit").classList.toggle("hidden", !s.background);
 
   // Neue nicht erkannte Eingabe -> Liste nachladen.
   if (changed("unm-count", bot.unmatched_count)) loadUnmatched();
@@ -377,6 +378,21 @@ async function pollUpdate() {
   if (phase === "starting") showUpdateOverlay("Tally beendet sich, das Setup übernimmt …");
   setTimeout(pollUpdate, phase === "download" || phase === "verify" ? 700 : 2000);
 }
+
+// --- Tally beenden (Windows-Version ohne Konsolenfenster) ---
+async function quitTally() {
+  if (!confirm("Tally beenden?\n\nDer Bot stoppt, Votes werden nicht mehr gezählt. "
+    + "Wieder starten über das Startmenü oder die Desktop-Verknüpfung.")) return;
+  try {
+    await api("/api/app/quit", "POST");
+    _quitting = true;
+    $("upd-overlay").classList.remove("hidden");
+    setText("uo-title", "Tally wurde beendet");
+    setText("uo-text", "Wieder starten über das Startmenü oder die Desktop-Verknüpfung. Dieses Fenster kann geschlossen werden.");
+    document.querySelector(".uo-bar").classList.add("hidden");
+  } catch (e) { alert(e.message); }
+}
+let _quitting = false;
 
 function showUpdateOverlay(text) {
   $("upd-overlay").classList.remove("hidden");

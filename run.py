@@ -12,7 +12,7 @@ import webbrowser
 import uvicorn
 
 from votebot import config as cfg_mod
-from votebot import logging_setup
+from votebot import lifecycle, logging_setup
 
 
 def _open_browser(url: str) -> None:
@@ -46,19 +46,29 @@ def main() -> None:
     print("=" * 60)
     print("  Tally - Twitch Vote Tracker")
     print(f"  Dashboard: {url}")
-    print("  (Zum Beenden hier Strg+C drücken.)")
+    if os.environ.get("TALLY_BACKGROUND") == "1":
+        print("  (Läuft im Hintergrund. Beenden über das Tally-Symbol neben der Uhr.)")
+    else:
+        print("  (Zum Beenden hier Strg+C drücken.)")
     print("=" * 60)
 
     # Im Hintergrunddienst (systemd) keinen Browser öffnen.
     if not os.environ.get("VOTEBOT_NO_BROWSER"):
         threading.Thread(target=_open_browser, args=(url,), daemon=True).start()
 
-    uvicorn.run(
+    server = uvicorn.Server(uvicorn.Config(
         "votebot.web.app:app",
         host=cfg_mod.WEB_HOST,
         port=cfg_mod.WEB_PORT,
         log_level="warning",
-    )
+    ))
+
+    def stop() -> None:
+        server.should_exit = True
+
+    # Beenden von außen (Symbol im Infobereich, Knopf im Dashboard).
+    lifecycle.shutdown_hook = stop
+    server.run()
 
 
 if __name__ == "__main__":

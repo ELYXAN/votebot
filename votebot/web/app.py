@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from .. import config as cfg_mod
-from .. import logging_setup, twitch
+from .. import lifecycle, logging_setup, twitch
 from ..bot import VoteBot
 from ..matching import normalize, suggestions
 from ..sheets import is_valid_game_name
@@ -101,6 +101,8 @@ async def api_state():
     pub["bot"] = state.bot.status()
     pub["auth_problems"] = twitch.problems_for_ui()
     pub["update"] = state.updates.state()
+    # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
+    pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
     return pub
 
 
@@ -422,13 +424,29 @@ async def update_install():
         return upd.state()
 
     async def shutdown() -> None:
-        # Bot sauber stoppen, Antwort ans Dashboard noch zustellen, dann beenden.
+        # Bot sauber stoppen, Antwort ans Dashboard noch zustellen, dann beenden
+        # (vorher das Symbol im Infobereich entfernen).
         await state.bot.stop()
-        asyncio.get_running_loop().call_later(1.5, os._exit, 0)
+
+        def leave() -> None:
+            lifecycle.run_exit_hooks()
+            os._exit(0)
+
+        asyncio.get_running_loop().call_later(1.5, leave)
 
     asyncio.create_task(upd.download_and_launch(shutdown))
     await asyncio.sleep(0)
     return upd.state()
+
+
+@app.post("/api/app/quit")
+async def app_quit():
+    """Beendet Tally (für die Windows-Version ohne Konsolenfenster)."""
+    if not lifecycle.request_shutdown():
+        return JSONResponse({"error": "Tally kann hier nicht aus dem Dashboard beendet werden."},
+                            status_code=400)
+    log.info("Tally wird beendet (aus dem Dashboard).")
+    return {"ok": True}
 
 
 @app.post("/api/update/check")
@@ -641,6 +659,8 @@ def _full_status() -> dict:
     pub["bot"] = state.bot.status()
     pub["auth_problems"] = twitch.problems_for_ui()
     pub["update"] = state.updates.state()
+    # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
+    pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
     return pub
 
 
