@@ -1,0 +1,3 @@
+# Nur zum Entwickeln/Testen (nicht für das Windows-Setup)
+-r requirements.txt
+pytest>=8.0

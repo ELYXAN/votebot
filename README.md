@@ -56,6 +56,17 @@ Selbst bauen (unter Linux, benötigt `nsis`, `curl`, `unzip`):
   installiert es still (`Tally-Setup.exe /S /UPDATE`) und startet danach neu.
   Einstellungen bleiben erhalten. Abschaltbar unter Einstellungen → „Nach Updates suchen".
 
+## 🧪 Tests
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+```
+
+Die Tests laufen ohne Google Sheet, Twitch und GitHub (alles wird im Speicher
+nachgebildet) und nutzen einen eigenen, leeren Datenordner. Auf GitHub laufen sie
+bei jedem Push automatisch (`.github/workflows/tests.yml`).
+
 ## 🧭 Der Einrichtungs-Assistent
 
 Der Wizard führt dich Schritt für Schritt – jeder wird direkt im Browser erledigt.
