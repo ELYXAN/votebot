@@ -47,14 +47,14 @@ Selbst bauen (unter Linux, benötigt `nsis`, `curl`, `unzip`):
   `app_credentials.json` (und ggf. `service_account.json`) nach `%APPDATA%\Tally` legen.
 - Tally läuft **ohne Konsolenfenster im Hintergrund**. Das Tally-Symbol im Infobereich
   der Taskleiste (neben der Uhr) öffnet per Klick das Dashboard; Rechtsklick →
-  „Tally beenden“ beendet es. Alternativ: Dashboard → Einstellungen → „Tally beenden“.
+  „Tally beenden“ beendet es. Alternativ: der Ein/Aus-Knopf oben rechts im Dashboard.
 - Das Log steht live im Dashboard und zusätzlich in `%APPDATA%\Tally\tally.log`.
   Fehler beim Start erscheinen als Windows-Meldung.
 - **Updates:** Tally prüft beim Start und alle 6 Stunden, ob es auf GitHub eine neuere
   Version gibt, und zeigt dann im Dashboard einen Hinweis. Mit **„Jetzt aktualisieren"**
   lädt Tally das neue Setup, prüft dessen SHA-256-Prüfsumme gegen die Angabe von GitHub,
   installiert es still (`Tally-Setup.exe /S /UPDATE`) und startet danach neu.
-  Einstellungen bleiben erhalten. Abschaltbar unter Einstellungen → „Nach Updates suchen".
+  Einstellungen bleiben erhalten. Abschaltbar unter Einstellungen → App & Updates.
 
 ## 🧪 Tests
 
@@ -87,8 +87,8 @@ Der Wizard führt dich Schritt für Schritt – jeder wird direkt im Browser erl
 
 > 💡 **Warum legt Tally die Belohnungen selbst an?** Twitch erlaubt es nur, Belohnungen
 > über die API als „erledigt" zu markieren, wenn sie von *derselben* App erstellt wurden.
-> Deshalb erstellt Tally sie für dich – manuell im Dashboard angelegte Belohnungen
-> ließen sich nicht verwalten.
+> Deshalb erstellt Tally sie für dich – direkt auf Twitch angelegte Belohnungen
+> ließen sich nicht verwalten (z. B. keine Punkte-Erstattung).
 
 ---
 
@@ -149,9 +149,29 @@ Oben rechts startet und stoppt man den Bot; der Ein/Aus-Knopf daneben beendet Ta
 
 ---
 
+## 💬 Chat-Befehle
+
+Abschaltbar unter Einstellungen → Chat. Tally antwortet direkt auf die Nachricht des Zuschauers.
+
+| Befehl | Antwort |
+|---|---|
+| `!top` / `!top 5` | Die aktuelle Rangliste (Standard Top 3, höchstens 5) |
+| `!rang <Spiel>` | Platz und Votes eines Spiels (auch `!rank`, `!platz`) |
+| `!votes` | Die eigenen Votes in dieser Session (auch `!meinevotes`) |
+| `!info <Spiel>` | Plattform, Besonderheiten usw. aus dem Sheet und der Platz |
+| `!th` | Eigener Platz in der Trophy-Hour-Warteschlange (auch `!trophyhour`) |
+| `!tally` | Übersicht der Befehle (auch `!befehle`) |
+
+Dazu meldet Tally auf Wunsch **Meilensteine** (neuer Spitzenreiter, 100/250/500 Votes …),
+höchstens alle 10 Minuten.
+
+---
+
 ## 📄 Google Sheet
 
-- Spalte **A** = Votes (Zahl), Spalte **B** = Spielname
+- Spalte **A** = Votes (Zahl), Spalte **B** = Spielname, im **ersten** Tabellenblatt
+- Weitere Spalten (Plattform, Besonderheiten, Dauer …) wandern beim Sortieren mit
+  der ganzen Zeile mit. Eine Spalte „Platz“ (bzw. „Position“) hält Tally aktuell.
 - Bei einem leeren Blatt legt Tally die Kopfzeile selbst an
 - Das Sheet muss mit der **E-Mail des Service-Accounts** geteilt werden
   (als *Bearbeiter*). Die E-Mail zeigt dir der Wizard nach dem JSON-Upload an.
@@ -159,6 +179,14 @@ Oben rechts startet und stoppt man den Bot; der Ein/Aus-Knopf daneben beendet Ta
   Folgennummer | Datum der Folge | zuletzt besprochenes Game` (Reihenfolge egal,
   erkannt an den Überschriften). Zeilen ohne Datum sind die Warteschlange,
   mehrere Spiele stehen mit Komma getrennt in einer Zelle.
+- **„Hall of Fame“** (oder „Gespielt“): Hier trägt „Spiel gespielt“ das Spiel ein;
+  gibt es keins, legt Tally „Gespielt“ an.
+- **„Vorschläge“**: Übersicht der Spielvorschläge, legt Tally beim ersten Vorschlag an.
+- **Sicherungen:** Tally sichert das Voting-Blatt einmal am Tag und vor riskanten
+  Aktionen in den Ordner `backups/` (wiederherstellbar unter Einstellungen → Google Sheet).
+
+Ein schönes Anzeige-Blatt, das automatisch aus den Daten liest (ohne `IMPORTRANGE`),
+beschreibt [docs/sheet-umstellung.md](docs/sheet-umstellung.md).
 
 So kommst du an die Service-Account-JSON: in der
 [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen →
@@ -170,6 +198,8 @@ So kommst du an die Service-Account-JSON: in der
 
 - Alle Zugangsdaten bleiben **lokal** in `config.json` und `service_account.json`.
 - Secrets werden nie im Log ausgegeben und nie unmaskiert an die Oberfläche gesendet.
+- Verlauf, nicht erkannte Eingaben und Vorschläge (`sessions.json`, `unmatched.json`,
+  `suggestions.json`) enthalten Zuschauernamen und bleiben ebenfalls lokal.
 - Gib diese Dateien **nicht** weiter.
 
 ---
@@ -179,14 +209,23 @@ So kommst du an die Service-Account-JSON: in der
 ```
 votebot/
   config.py         Konfiguration, Schema & Migration
-  twitch.py         OAuth, Tokens, Rewards, Chat
-  sheets.py         Google-Sheets-Anbindung
-  ai.py             OpenAI-Chat + Websuche
-  bot.py            Kern-Bot (Listener + Verarbeitung)
+  twitch.py         OAuth, Tokens, Rewards, Chat, EventSub
+  sheets.py         Google-Sheets-Anbindung, Sicherungen, Hall of Fame
+  matching.py       Spielnamen erkennen (auch mit Tippfehlern)
+  bot.py            Kern-Bot (Listener + Verarbeitung, Events, Meilensteine)
+  commands.py       Chat-Befehle (!top, !rang, !votes, !info, !th, !tally)
   trophyhour.py     Trophy-Hour-Warteschlange (Blatt „Trophy Hour Liste“)
   suggestions.py    Spielvorschläge per Kanalpunkte (Prüfliste, Blatt „Vorschläge“)
+  unmatched.py      Nicht erkannte Eingaben und gelernte Schreibweisen
+  history.py        Session-Verlauf
+  updates.py        Update-Prüfung und Ein-Klick-Update (Windows)
+  ai.py             OpenAI-Chat + Websuche
+  lifecycle.py      Sauberes Beenden (Dashboard, Infobereich)
   logging_setup.py  Live-Log fürs Dashboard
-  web/              FastAPI-App, Wizard & Dashboard
+  web/              FastAPI-App, Einrichtung & Dashboard
+docs/               Anleitungen (z. B. Sheet-Umstellung)
+packaging/windows/  Windows-Installer (NSIS) und Starter
+tests/              pytest-Suite
 run.py              Einstiegspunkt
 start.sh / .bat     Komfort-Starter (venv + Install + Start)
 ```
@@ -206,6 +245,11 @@ start.sh / .bat     Komfort-Starter (venv + Install + Start)
   `http://localhost:17563/oauth/callback` (ohne abschließenden Schrägstrich)?
 - **Chat-Nachrichten kommen nicht an** – der sendende Account braucht den Scope
   `user:write:chat`; ggf. im Wizard neu anmelden.
+- **Chat-Befehle reagieren nicht** – zum Mitlesen braucht der Account den Scope
+  `user:read:chat`. Das Dashboard zeigt dann einen Hinweis; einmal unter Einrichtung neu
+  anmelden und den Bot neu starten.
+- **Covers im Sheet fehlen** – Google Sheets zeigt per `IMAGE()` keine WebP-Bilder und
+  nichts über etwa 2 MB an; dann einen JPG/PNG-Link verwenden.
 
 ---
 
