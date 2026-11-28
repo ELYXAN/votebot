@@ -111,6 +111,7 @@ function applyStatus(s) {
   $("channel-label").classList.toggle("hidden", !s.broadcaster.login);
 
   if (s.update && changed("update", s.update)) renderUpdate(s.update);
+  if (s.update) setText("app-version", "v" + s.update.current);
 
   // Neue nicht erkannte Eingabe -> Liste nachladen.
   if (changed("unm-count", bot.unmatched_count)) loadUnmatched();

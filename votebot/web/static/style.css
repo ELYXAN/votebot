@@ -127,6 +127,13 @@ header.topbar h1 { font-size: 1.12rem; margin: 0; font-weight: 600; letter-spaci
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 header.topbar h1.wordmark, header.topbar h1 .wordmark { font-size: 1.42rem; font-weight: 780; letter-spacing: -.035em; }
+/* Versionsnummer neben dem Schriftzug */
+.version-tag {
+  font-size: .7rem; font-weight: 650; letter-spacing: .4px; color: var(--muted);
+  padding: .12rem .45rem; border-radius: 999px; border: 1px solid var(--edge-soft);
+  background: rgba(255,255,255,0.05); font-variant-numeric: tabular-nums; margin-left: -.35rem;
+}
+.version-tag:empty { display: none; }
 .pill .ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .pill.channel { color: var(--text); font-weight: 600; }
 .pill.channel::before { /* Twitch-Lila */
