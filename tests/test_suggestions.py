@@ -154,3 +154,11 @@ def test_duration_only_into_existing_column(sheets):
     rows = ws.get_all_values()
     stray = next(r for r in rows if r[1] == "Stray")
     assert stray[rows[0].index("Dauer")] == "8h"
+
+
+def test_new_suggestion_shows_alert_refund_does_not(sbot, fake_twitch):
+    suggest(sbot, "Astro Bot", kind="suggest_long")
+    suggest(sbot, "bayonetta", rid="r2")                    # steht schon in der Liste -> erstattet
+    events = sbot.alerts.overlay()["events"]
+    assert [(e["kind"], e["game"], e["list"], e["rarity"]) for e in events] == [
+        ("suggest_long", "Astro Bot", "Platin Playlist", "rare")]

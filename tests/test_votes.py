@@ -7,10 +7,27 @@ from conftest import run, vote_data
 import votebot.bot as botmod
 
 
-def test_random_vote_rolls_in_range():
-    rolls = collections.Counter(botmod.reward_weight({"kind": "random"}, {"min": 1, "max": 20}) for _ in range(20000))
+def test_random_vote_flat_rolls_evenly():
+    rolls = collections.Counter(botmod.reward_weight({"kind": "random"}, {"min": 1, "max": 20, "curve": "flat"})
+                                for _ in range(20000))
     assert set(rolls) == set(range(1, 21))
     assert max(rolls.values()) / min(rolls.values()) < 1.3
+
+
+def test_random_vote_high_rolls_rarer_by_default():
+    rolls = collections.Counter(botmod.reward_weight({"kind": "random"}, {"min": 1, "max": 20}) for _ in range(40000))
+    assert set(rolls) <= set(range(1, 21))
+    low, high = sum(rolls[k] for k in range(1, 6)), sum(rolls[k] for k in range(16, 21))
+    assert low > 3.5 * high                      # untere Viertel deutlich häufiger als obere
+    assert 0.008 < rolls[20] / 40000 < 0.025      # Höchstwert ca. 1,5 % (Mittel)
+
+
+def test_roll_weights_match_dashboard_tiers():
+    p = botmod.roll_weights(1, 20, "medium")
+    assert abs(sum(p) - 1) < 1e-9 and p == sorted(p, reverse=True)
+    assert abs(p[-1] - 0.0154) < 0.001
+    assert botmod.roll_weights(5, 5, "strong") == [1.0]
+    assert botmod.roll_weights(1, 3, "unbekannt") == botmod.roll_weights(1, 3, "medium")
     assert botmod.reward_weight({"kind": "vote", "weight": 10}) == 10
     assert botmod.reward_weight({"kind": "ai"}) == 0
 

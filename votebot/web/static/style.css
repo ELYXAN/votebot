@@ -15,9 +15,10 @@
 
   /* Clean-Rainbow Brand-Gradient (durchgängiges Design-Element) */
   --grad: linear-gradient(120deg, #34d6c6 0%, #4a9eff 28%, #8b7bff 52%, #e46fd1 76%, #ff9a63 100%);
-  /* Knöpfe: kräftiges Pink-Rot → Lila, feine Glanzschicht oben, weiße Schrift. */
-  --btn-grad: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0) 55%),
-              linear-gradient(120deg, #ff2e63 0%, #f0287f 35%, #c42fc0 68%, #8a3cf0 100%);
+  /* Knöpfe: kühler Teil der Markenfarben (Blau → Indigo → Violett) wie Akzent,
+     Navigation und Schalter; feine Glanzschicht oben, weiße Schrift. */
+  --btn-grad: linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0) 55%),
+              linear-gradient(120deg, #3b8cf2 0%, #5c7cf7 45%, #7a63f2 100%);
   --btn-text: #fff;
   /* kein äußeres Leuchten mehr um Knöpfe */
   --btn-glow: transparent;
@@ -1014,6 +1015,8 @@ input[type=date] { color-scheme: dark; }
 #reward-list .reward-item { flex-wrap: wrap; row-gap: .5rem; }
 #reward-list .reward-item .meta { flex: 1 1 9rem; min-width: 9rem; }
 #reward-list .rw-actions { margin-left: auto; }
+.rw-actions > .dd { width: 11rem; flex: none; }
+.rw-actions > button { flex: none; white-space: nowrap; }
 
 /* --- Eigene Rückfrage-/Hinweisdialoge (statt Browser-Boxen) --- */
 .app-dialog {
@@ -1081,7 +1084,15 @@ label.inline-switch {
 
 /* Aktionsleiste oben im Bereich Votes */
 .toolbar { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); margin-bottom: 1.6rem; }
-@media (min-width: 1000px) { .toolbar { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
+/* Vote-Event: schmale Leiste unter dem manuellen Vote statt hoher Kachel */
+.tool.tool-event { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem 1.2rem; padding: .8rem 1.15rem; }
+.tool-event .tool-title { margin: 0; flex: 1 1 18rem; }
+.tool-event #event-idle, .tool-event #event-live { flex: none; }
+.tool-event #event-idle .tool-row { flex-wrap: nowrap; }
+.tool-event #event-idle .tool-row > .dd { flex: none; width: 10.5rem; }
+.tool-event .event-live { padding: .45rem .5rem .45rem 1rem; }
+.tool-event .msg { flex-basis: 100%; margin: 0; }
+.tool-event .msg:empty { display: none; }
 .tool {
   background: rgba(255,255,255,0.035); border: 1px solid var(--edge-soft); border-radius: 14px;
   box-shadow: var(--hi); padding: 1rem 1.15rem; min-width: 0;
@@ -1152,7 +1163,7 @@ label.set-row { cursor: pointer; }
   .sr-ctrl > input[type=text], .sr-ctrl > input[type=password] { width: 100%; }
 }
 .settings-body .form-actions { margin-top: 1rem; }
-.settings-body .bk-list { max-height: 420px; overflow-y: auto; }
+.bk-list .li-more { margin: .3rem 0 .2rem; }
 
 /* Belohnungsliste als Zeilen in der Fläche */
 #reward-list .reward-item { background: none; border: 0; border-bottom: 1px solid var(--edge-soft); border-radius: 0; box-shadow: none; margin: 0; padding: .8rem 0; }
@@ -1471,7 +1482,18 @@ button.secondary:hover:not(:disabled), button.ghost:hover:not(:disabled), button
 .tr-row .li-main small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .tr-when { font-size: .76rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tr-group { margin-left: .5rem; font-size: .66rem; font-weight: 700; padding: .08rem .45rem; border-radius: 999px; background: rgba(127,139,255,0.18); color: var(--accent-soft); white-space: nowrap; }
-#tr-list .li-act { flex-wrap: wrap; justify-content: flex-end; }
+/* Rechte Seite der Trophäenzeilen: feste Spalten, damit Datum und Seltenheit bündig stehen */
+#tr-list .tr-act { display: grid; grid-template-columns: 7.2rem 9.8rem; gap: 1.4rem; align-items: center; }
+#tr-list.legacy .tr-act { grid-template-columns: 7.2rem 9.8rem 7.6rem; }
+.tr-c-info, .tr-c-rate, .tr-c-extra { display: flex; min-width: 0; }
+.tr-c-info { justify-content: flex-end; }
+.tr-c-rate, .tr-c-extra { justify-content: flex-start; }
+.tr-when { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+.tr-manual { font-style: normal; font-size: .66rem; font-weight: 700; color: var(--accent-soft); letter-spacing: .02em; }
+@media (max-width: 900px) {
+  #tr-list .tr-act, #tr-list.legacy .tr-act { grid-template-columns: auto auto; gap: .5rem .8rem; }
+  .tr-c-extra { grid-column: 1 / -1; justify-content: flex-end; }
+}
 
 /* Spiel wählen */
 .tr-pick-layout { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -1494,11 +1516,18 @@ button.secondary:hover:not(:disabled), button.ghost:hover:not(:disabled), button
 .tr-steps a, .tr-account .sr-desc a { color: var(--accent-soft); }
 .tr-ov-hint { margin-top: .8rem; }
 .tr-ov-actions { margin-top: 1rem; }
+/* Overlay-Vorschau: angedeutetes Streambild (wie bei den Vote-Einblendungen) */
 .tr-ov-preview {
-  border-radius: 16px; border: 1px solid var(--edge-soft); overflow: hidden; height: 640px;
-  background: repeating-conic-gradient(rgba(255,255,255,0.05) 0% 25%, transparent 0% 50%) 0 0 / 22px 22px, #0c0e14;
+  position: relative; border-radius: 16px; border: 1px solid var(--edge-soft); overflow: hidden; height: 560px;
+  background:
+    radial-gradient(60% 80% at 85% 20%, rgba(74,158,255,0.22), transparent 60%),
+    radial-gradient(55% 70% at 15% 90%, rgba(139,123,255,0.20), transparent 60%),
+    radial-gradient(40% 50% at 60% 70%, rgba(52,214,198,0.10), transparent 60%),
+    linear-gradient(160deg, #1a2030, #0f131c);
 }
-.tr-ov-preview iframe { width: 100%; height: 100%; border: 0; background: transparent; }
+.tr-ov-preview::after { content: "LIVE"; position: absolute; right: .8rem; bottom: .7rem; font-size: .64rem; font-weight: 800; letter-spacing: .1em;
+  padding: .12rem .45rem; border-radius: 5px; background: #e91916; color: #fff; opacity: .85; pointer-events: none; }
+.tr-ov-preview iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; background: transparent; }
 
 /* PSN-Konto */
 .tr-account { max-width: 980px; }
@@ -1538,8 +1567,10 @@ a.tr-step-btn:hover { background: rgba(255,255,255,0.13); }
   box-shadow: 0 0 10px rgba(255,136,0,0.25); }
 
 /* ===================== Votes → OBS-Einblendung ===================== */
-.va-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .9rem; align-items: center;
-  padding: .8rem .2rem; border-bottom: 1px solid var(--edge-soft); }
+/* Name und Beschreibung oben in voller Breite, Einstellungen darunter: nichts wird abgeschnitten */
+.va-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .55rem .9rem; align-items: center;
+  padding: .85rem .2rem; border-bottom: 1px solid var(--edge-soft); }
+.va-row .va-ctrl { grid-column: 2; flex-wrap: wrap; }
 .va-row:last-child { border-bottom: 0; }
 .va-row.off .va-main, .va-row.off .va-swatch { opacity: .45; }
 .va-swatch { --c: #c8ced8; position: relative; width: 2.4rem; height: 2.4rem; border-radius: 12px; margin: 0; cursor: pointer;
@@ -1549,9 +1580,8 @@ a.tr-step-btn:hover { background: rgba(255,255,255,0.13); }
 .va-main b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .va-main small { color: var(--muted); font-size: .78rem; }
 .va-ctrl { display: flex; align-items: center; gap: .6rem; }
-.va-sel { width: 15.5rem; }
-.va-preview { height: 300px; }
-@media (max-width: 900px) { .va-row { grid-template-columns: auto minmax(0, 1fr); } .va-ctrl { grid-column: 1 / -1; flex-wrap: wrap; } }
+.va-sel { width: 14rem; }
+@media (max-width: 900px) { .va-row .va-ctrl { grid-column: 1 / -1; } }
 .va-hide { visibility: hidden; pointer-events: none; }
 .va-swatch.va-auto { background: conic-gradient(#c8ced8, #3ddc6b, #308fff, #a349ff, #ff8800, #c8ced8); box-shadow: 0 0 12px rgba(163,73,255,0.5), inset 0 1px 0 rgba(255,255,255,0.4); }
 
@@ -1607,3 +1637,49 @@ a.tr-step-btn:hover { background: rgba(255,255,255,0.13); }
   border: 1px dashed var(--edge); color: var(--muted); white-space: nowrap; }
 .chat-show-hidden { margin-left: auto; font-size: .82rem; font-weight: 600; }
 .chat-show-hidden + .chat-emotes { margin-left: .8rem; }
+
+/* Random Vote: Chancen je Seltenheit (Loot-Farben wie bei den Vote-Einblendungen) */
+.rv-odds-row { grid-template-columns: minmax(0, 1fr); }
+.rv-odds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; }
+.rv-tier { --c: #c8ced8; display: flex; flex-direction: column; align-items: center; gap: .1rem; padding: .55rem .4rem; border-radius: 12px;
+  background: color-mix(in srgb, var(--c) 12%, transparent); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+.rv-tier b { font-size: 1.05rem; color: var(--c); font-variant-numeric: tabular-nums; }
+.rv-tier small { font-size: .72rem; color: var(--muted); font-weight: 600; }
+.rv-tier.r-uncommon { --c: #3ddc6b; } .rv-tier.r-rare { --c: #308fff; } .rv-tier.r-epic { --c: #a349ff; } .rv-tier.r-legendary { --c: #ff8800; }
+
+/* Votes → OBS-Einblendung: Liste links, mitlaufende Vorschau rechts */
+.va-layout { display: grid; gap: 1.4rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1150px) { .va-layout { grid-template-columns: minmax(0, 1fr) 560px; } }
+.va-side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+@media (min-width: 1150px) { .va-side { position: sticky; top: calc(var(--topbar-h, 66px) + 1.2rem); } }
+.va-group + .va-group { margin-top: 1rem; }
+.va-group-body { padding: 0 1rem; }
+.va-group .panel-head { padding-bottom: .7rem; }
+/* Bühne: angedeutetes Streambild, Einblendung in Originalgröße */
+.va-stage { position: relative; height: 240px; overflow: hidden;
+  background:
+    radial-gradient(60% 80% at 85% 20%, rgba(74,158,255,0.22), transparent 60%),
+    radial-gradient(55% 70% at 15% 90%, rgba(139,123,255,0.20), transparent 60%),
+    radial-gradient(40% 50% at 60% 70%, rgba(52,214,198,0.10), transparent 60%),
+    linear-gradient(160deg, #1a2030, #0f131c); }
+.va-stage::after { content: "LIVE"; position: absolute; right: .8rem; bottom: .7rem; font-size: .64rem; font-weight: 800; letter-spacing: .1em;
+  padding: .12rem .45rem; border-radius: 5px; background: #e91916; color: #fff; opacity: .85; }
+.va-stage iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.va-url { padding: 0 1.15rem 1.1rem; }
+.tr-sort { width: 17rem; flex: none; }
+.tr-loading { display: flex; align-items: center; justify-content: center; gap: .6rem; }
+.tr-spin { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); border-top-color: var(--accent-soft);
+  animation: refresh-spin .8s linear infinite; flex: none; }
+/* DLC-Abschnitte in der Trophäenliste */
+.tr-group-head { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto;
+  align-items: center; gap: 1rem; padding: .6rem 1.15rem; border-bottom: 1px solid var(--edge-soft);
+  background: linear-gradient(180deg, rgba(37,42,56,0.97), rgba(30,34,46,0.97)); }
+.tr-group-head + .li { border-top: 0; }
+.li + .tr-group-head { border-top: 1px solid var(--edge); }
+.tr-group-name { font-weight: 700; font-size: .9rem; display: flex; align-items: center; gap: .5rem; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-dlc-tag { font-size: .62rem; font-weight: 800; letter-spacing: .06em; padding: .1rem .4rem; border-radius: 5px;
+  background: rgba(127,139,255,0.2); color: var(--accent-soft); flex: none; }
+.tr-group-bar { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.tr-group-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--grad); }
+.tr-group-count { font-size: .8rem; font-weight: 700; color: var(--text-dim); font-variant-numeric: tabular-nums; }

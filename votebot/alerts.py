@@ -1,7 +1,7 @@
-"""Vote-Einblendungen fürs OBS-Overlay (``/overlay/votes``).
+"""Einblendungen fürs OBS-Overlay (``/overlay/votes``).
 
-Jede Vote-Belohnung (Typ ``vote`` oder ``random``) kann eine eigene Einblendung
-haben: Farbe und Seltenheit im Loot-Schema. Die Seltenheit bestimmt Ton und
+Jede Vote-Belohnung (Typ ``vote`` oder ``random``), die Trophy-Hour-Buchung und
+die beiden Spielvorschläge können eine eigene Einblendung haben: Farbe und Seltenheit im Loot-Schema. Die Seltenheit bestimmt Ton und
 Animation im Overlay (Häufig = kurzer Ton, Legendär = Fanfare mit Funken).
 Beim Random Vote kann die Seltenheit „automatisch“ aus dem Würfelergebnis
 folgen: je näher am Höchstwert, desto seltener.
@@ -23,6 +23,9 @@ RARITY_LABEL = {"common": "Häufig", "uncommon": "Ungewöhnlich", "rare": "Selte
 RARITY_COLOR = {"common": "#c8ced8", "uncommon": "#3ddc6b", "rare": "#308fff",
                 "epic": "#a349ff", "legendary": "#ff8800"}
 COUNTED_KINDS = ("vote", "random")
+# Alle Belohnungen mit Einblendung: Votes, Trophy-Hour-Buchung, Spielvorschläge.
+ALERT_KINDS = ("vote", "random", "trophy_hour", "suggest_short", "suggest_long")
+SUGGEST_LABEL = {"suggest_short": "Platin Playlist (kurz)", "suggest_long": "Platin Playlist"}
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 EVENT_KEEP = 30
 EVENT_TTL = 120.0   # so lange holt das Overlay ein Ereignis noch nach
@@ -32,8 +35,15 @@ DEFAULT_SETTINGS = {"enabled": True, "volume": 70, "seconds": 6, "scale": 100, "
 
 def default_rarity(reward: dict) -> str:
     """Vorgabe nach Art und Gewicht: Random -> automatisch, sonst nach Votes."""
-    if reward.get("kind") == "random":
+    kind = reward.get("kind")
+    if kind == "random":
         return "auto"
+    if kind == "trophy_hour":
+        return "epic"
+    if kind == "suggest_long":
+        return "rare"
+    if kind == "suggest_short":
+        return "uncommon"
     w = int(reward.get("weight") or 1)
     return ("common" if w <= 1 else "uncommon" if w <= 4 else "rare" if w <= 9
             else "epic" if w <= 24 else "legendary")
@@ -101,47 +111,78 @@ class VoteAlerts:
     def _reward(self, reward_id: str | None) -> dict | None:
         return next((r for r in self.cfg.get("rewards", []) if r.get("reward_id") == reward_id), None)
 
-    def push(self, *, reward_id: str | None, user: str, game: str, weight: int, result: dict,
-             boost: int = 1, test: bool = False) -> dict | None:
-        """Einblendung für einen verbuchten Vote anlegen (``None``, wenn aus)."""
+    def _base(self, reward_id: str | None, kinds: tuple, test: bool, base_roll: int | None = None) -> dict | None:
+        """Gemeinsamer Teil jeder Einblendung (Seltenheit, Farbe) oder ``None``, wenn aus."""
         reward = self._reward(reward_id)
-        if not reward or reward.get("kind") not in COUNTED_KINDS or not self.settings.get("enabled"):
+        if not reward or reward.get("kind") not in kinds or not self.settings.get("enabled"):
             return None
         a = reward_alert(reward)
         if not a["enabled"] and not test:
             return None
-        base = max(1, weight // max(1, boost))
         rarity = a["rarity"]
         if rarity == "auto":
             rng = self.cfg.get("random_vote") or {}
-            rarity = roll_rarity(base, int(rng.get("min", 1)), int(rng.get("max", 20)))
+            rarity = roll_rarity(base_roll or 1, int(rng.get("min", 1)), int(rng.get("max", 20)))
         self.seq += 1
-        event = {
-            "seq": self.seq, "ts": time.time(), "test": test,
-            "user": str(user), "game": game, "votes": int(weight), "base": base, "boost": int(boost),
-            "random": reward.get("kind") == "random",
-            "reward": reward.get("title", ""),
-            "rarity": rarity, "rarity_label": RARITY_LABEL[rarity],
-            "color": a["color"] or RARITY_COLOR[rarity],
-            "rank": int(result.get("rank") or 0), "total": int(result.get("new_votes") or 0),
-        }
-        self.events.append(event)
+        return {"seq": self.seq, "ts": time.time(), "test": test, "kind": reward.get("kind"),
+                "reward": reward.get("title", ""), "rarity": rarity, "rarity_label": RARITY_LABEL[rarity],
+                "color": a["color"] or RARITY_COLOR[rarity]}
+
+    def _emit(self, event: dict | None) -> dict | None:
+        if event:
+            self.events.append(event)
         return event
+
+    def push(self, *, reward_id: str | None, user: str, game: str, weight: int, result: dict,
+             boost: int = 1, test: bool = False) -> dict | None:
+        """Einblendung für einen verbuchten Vote anlegen (``None``, wenn aus)."""
+        base = max(1, weight // max(1, boost))
+        ev = self._base(reward_id, COUNTED_KINDS, test, base_roll=base)
+        if not ev:
+            return None
+        ev.update({"user": str(user), "game": game, "votes": int(weight), "base": base, "boost": int(boost),
+                   "random": ev["kind"] == "random",
+                   "rank": int(result.get("rank") or 0), "total": int(result.get("new_votes") or 0)})
+        return self._emit(ev)
+
+    def push_booking(self, *, reward_id: str | None, user: str, psn: str, position: int, number: int,
+                     test: bool = False) -> dict | None:
+        """Trophy-Hour-Folge gebucht."""
+        ev = self._base(reward_id, ("trophy_hour",), test)
+        if not ev:
+            return None
+        ev.update({"user": str(user), "psn": psn, "position": int(position or 0), "number": int(number or 0)})
+        return self._emit(ev)
+
+    def push_suggestion(self, *, reward_id: str | None, user: str, game: str, test: bool = False) -> dict | None:
+        """Neuer Spielvorschlag für die Platin Playlist (wartet auf Freigabe)."""
+        reward = self._reward(reward_id) or {}
+        ev = self._base(reward_id, ("suggest_short", "suggest_long"), test)
+        if not ev:
+            return None
+        ev.update({"user": str(user), "game": game, "list": SUGGEST_LABEL.get(reward.get("kind"), "")})
+        return self._emit(ev)
 
     def test(self, reward_id: str, game: str = "Beispielspiel") -> dict:
         """Beispiel-Einblendung (z. B. zum Einrichten in OBS)."""
         reward = self._reward(reward_id)
-        if not reward or reward.get("kind") not in COUNTED_KINDS:
-            raise ValueError("Diese Belohnung zählt keine Votes.")
-        if reward.get("kind") == "random":
-            rng = self.cfg.get("random_vote") or {}
-            weight = int(rng.get("max", 20))
-        else:
-            weight = int(reward.get("weight") or 1)
+        if not reward or reward.get("kind") not in ALERT_KINDS:
+            raise ValueError("Für diese Belohnung gibt es keine Einblendung.")
         if not self.settings.get("enabled"):
-            raise ValueError("Vote-Einblendungen sind ausgeschaltet.")
-        ev = self.push(reward_id=reward_id, user="Testzuschauer", game=game, weight=weight,
-                       result={"rank": 1, "new_votes": 1234}, test=True)
+            raise ValueError("Einblendungen sind ausgeschaltet.")
+        kind = reward["kind"]
+        if kind == "trophy_hour":
+            ev = self.push_booking(reward_id=reward_id, user="Testzuschauer", psn="Test_PSN", position=3,
+                                   number=1, test=True)
+        elif kind in SUGGEST_LABEL:
+            ev = self.push_suggestion(reward_id=reward_id, user="Testzuschauer", game="Beispielspiel", test=True)
+        else:
+            if kind == "random":
+                weight = int((self.cfg.get("random_vote") or {}).get("max", 20))
+            else:
+                weight = int(reward.get("weight") or 1)
+            ev = self.push(reward_id=reward_id, user="Testzuschauer", game=game, weight=weight,
+                           result={"rank": 1, "new_votes": 1234}, test=True)
         return ev or {}
 
     def overlay(self) -> dict:

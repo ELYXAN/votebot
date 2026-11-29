@@ -125,13 +125,13 @@
             <div class="quick-label">Schnellauswahl · Top-Spiele</div>
             <div class="quick-grid" id="mv-quick"></div>
           </div>
-          <div class="tool">
-            <div class="tool-title">Vote-Event <span class="muted">· alle Votes zählen mehrfach, Ankündigung im Chat</span></div>
+          <div class="tool tool-event">
+            <div class="tool-title">🔥 Vote-Event <span class="muted">· alle Votes zählen eine Zeit lang doppelt oder dreifach, mit Ankündigung im Chat</span></div>
             <div id="event-idle">
               <div class="tool-row">
                 <select id="ev-mult" aria-label="Faktor"><option value="2">×2 doppelt</option><option value="3">×3 dreifach</option></select>
                 <input type="number" id="ev-min" value="30" min="5" max="240" step="5" aria-label="Minuten" title="Minuten" style="width:8.5rem">
-                <button onclick="startEvent()">🔥 Starten</button>
+                <button onclick="startEvent()">Starten</button>
               </div>
             </div>
             <div class="event-live hidden" id="event-live">
@@ -165,19 +165,11 @@
         </div>
 
         <div class="pane" data-pane="alerts" hidden>
-          <div class="tr-ov-layout">
-            <div class="tr-ov-main">
-              <h3 class="sec-title first">Browserquelle in OBS</h3>
-              <ol class="tr-steps">
-                <li>In OBS bei <b>Quellen</b> auf <b>+</b> → <b>Browser</b>.</li>
-                <li>Diese Adresse eintragen, Breite <b>520</b>, Höhe <b>220</b>, und <b>„Audio über OBS steuern“</b> anhaken, damit der Ton im Stream landet:</li>
-              </ol>
-              <div class="code"><span id="va-url"></span><button class="small secondary" onclick="copyVoteOverlayUrl()">Kopieren</button></div>
-              <p class="pane-desc tr-ov-hint">Bei jedem verbuchten Vote fährt eine Einblendung ins Bild: wer gevotet hat, wie viele Punkte, für welches Spiel und auf welchem Platz es jetzt steht. Farbe, Ton und Animation stellst du unten je Belohnung ein.</p>
-
-              <h3 class="sec-title">Je Belohnung</h3>
-              <p class="pane-desc">Die <b>Seltenheit</b> bestimmt Ton und Animation (Loot-Schema: Häufig, Ungewöhnlich, Selten, Episch, Legendär). Die <b>Farbe</b> ist frei wählbar, ohne eigene Farbe gilt die Farbe der Seltenheit. Beim Random Vote kann die Seltenheit dem Würfelergebnis folgen.</p>
-              <div class="surface"><div id="va-rewards"></div></div>
+          <div class="va-layout">
+            <div class="va-main">
+              <h3 class="sec-title first">Je Belohnung</h3>
+              <p class="pane-desc">Die <b>Seltenheit</b> bestimmt Ton und Animation (Loot-Schema: Häufig, Ungewöhnlich, Selten, Episch, Legendär). Die <b>Farbe</b> ist frei wählbar, ohne eigene Farbe gilt die Farbe der Seltenheit. Neue Belohnungen erscheinen hier automatisch.</p>
+              <div id="va-rewards"></div>
               <div class="msg" id="msg-va"></div>
 
               <h3 class="sec-title">Allgemein</h3>
@@ -205,11 +197,20 @@
               </div>
 
             </div>
-            <div class="tr-ov-preview-wrap">
-              <h3 class="sec-title first">Vorschau</h3>
-              <div class="tr-ov-preview va-preview"><iframe id="va-frame" title="Vorschau der Vote-Einblendung"></iframe></div>
-              <p class="pane-desc tr-ov-hint">„Test“ zeigt die Einblendung hier und in OBS. Den Ton spielt das Dashboard dabei selbst ab.</p>
-            </div>
+
+            <aside class="va-side">
+              <section class="panel va-stage-panel">
+                <header class="panel-head">
+                  <div><h3>Vorschau</h3><p>So erscheint die Einblendung im Stream. „Test“ zeigt sie hier und in OBS.</p></div>
+                  <button class="small secondary" id="va-test-all" onclick="voteAlertsTestAll()">Alle testen</button>
+                </header>
+                <div class="va-stage"><iframe id="va-frame" title="Vorschau der Vote-Einblendung"></iframe></div>
+              </section>
+              <section class="panel">
+                <header class="panel-head"><div><h3>Browserquelle in OBS</h3><p>Quellen → <b>+</b> → <b>Browser</b>, Breite <b>520</b>, Höhe <b>220</b>, „Audio über OBS steuern“ anhaken.</p></div></header>
+                <div class="va-url"><div class="code"><span id="va-url"></span><button class="small secondary" onclick="copyVoteOverlayUrl()">Kopieren</button></div></div>
+              </section>
+            </aside>
           </div>
         </div>
       </section>
@@ -384,7 +385,7 @@
 
             <section class="panel">
               <header class="panel-head">
-                <div><h3>Trophäen</h3><p id="tr-list-sub">Neueste zuerst, offene darunter.</p></div>
+                <div><h3>Trophäen</h3><p id="tr-list-sub"></p></div>
                 <span class="panel-count" id="tr-list-count"></span>
               </header>
               <div class="panel-tool">
@@ -392,6 +393,16 @@
                   <button data-f="all" class="active">Alle</button>
                   <button data-f="open">Offen</button>
                   <button data-f="earned">Erhalten</button>
+                </div>
+                <div class="tr-sort">
+                  <select id="tr-sort" aria-label="Sortieren">
+                    <option value="default">Neueste zuerst, offene darunter</option>
+                    <option value="game">Reihenfolge im Spiel</option>
+                    <option value="rarest">Seltenste zuerst</option>
+                    <option value="common">Häufigste zuerst</option>
+                    <option value="type">Nach Typ (Platin → Bronze)</option>
+                    <option value="name">Name A–Z</option>
+                  </select>
                 </div>
                 <input type="search" id="tr-search" placeholder="Trophäe suchen …" aria-label="Trophäe suchen" oninput="renderTrackerList()">
               </div>
@@ -778,6 +789,21 @@
                     <span class="muted">bis</span>
                     <input type="number" id="set-random-max" value="20" min="1" max="1000" data-autosave aria-label="bis" title="bis">
                   </div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Hohe Würfe seltener</div><div class="sr-desc">Je höher die Punktzahl, desto seltener wird sie gewürfelt – wie Loot im Spiel. Passt zur Seltenheit der Vote-Einblendung.</div></div>
+                  <div class="sr-ctrl">
+                    <select id="set-random-curve" data-autosave aria-label="Hohe Würfe seltener">
+                      <option value="flat">Nein, alle gleich oft</option>
+                      <option value="light">Leicht</option>
+                      <option value="medium">Mittel (empfohlen)</option>
+                      <option value="strong">Stark</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="set-row rv-odds-row">
+                  <div class="sr-text"><div class="sr-label">So oft kommt was</div><div class="sr-desc" id="rv-odds-sub"></div></div>
+                  <div class="rv-odds" id="rv-odds"></div>
                 </div>
               </div>
             </div>

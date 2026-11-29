@@ -877,7 +877,12 @@ async def set_settings(payload: dict):
                                 payload.get("random_max", current.get("max", RANDOM_DEFAULT_MAX)))
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
-        state.cfg["random_vote"] = rng
+        state.cfg["random_vote"] = {**state.cfg.get("random_vote", {}), **rng}
+    if "random_curve" in payload:
+        from ..bot import RANDOM_CURVES
+        if payload["random_curve"] not in RANDOM_CURVES:
+            return JSONResponse({"error": "Unbekannte Verteilung für den Random Vote."}, status_code=400)
+        state.cfg.setdefault("random_vote", {})["curve"] = payload["random_curve"]
     if "min_match_score" in payload:
         state.cfg["matching"]["min_match_score"] = int(payload["min_match_score"])
     if "manual_vote_user" in payload:
@@ -1058,7 +1063,7 @@ async def overlay_data():
 async def vote_alerts_state():
     rewards = [{"reward_id": r["reward_id"], "title": r.get("title", ""), "kind": r.get("kind"),
                 "weight": r.get("weight", 1), "alert": alerts_mod.reward_alert(r)}
-               for r in state.cfg.get("rewards", []) if r.get("kind") in alerts_mod.COUNTED_KINDS]
+               for r in state.cfg.get("rewards", []) if r.get("kind") in alerts_mod.ALERT_KINDS]
     return {"settings": state.bot.alerts.settings, "rewards": rewards,
             "rarities": [{"key": k, "label": alerts_mod.RARITY_LABEL[k], "color": alerts_mod.RARITY_COLOR[k]}
                          for k in alerts_mod.RARITIES]}
@@ -1083,8 +1088,8 @@ async def vote_alerts_settings(payload: dict):
 @app.post("/api/rewards/{reward_id}/alert")
 async def reward_alert_set(reward_id: str, payload: dict):
     reward = next((r for r in state.cfg.get("rewards", []) if r.get("reward_id") == reward_id), None)
-    if not reward or reward.get("kind") not in alerts_mod.COUNTED_KINDS:
-        return JSONResponse({"error": "Belohnung nicht gefunden oder zählt keine Votes."}, status_code=404)
+    if not reward or reward.get("kind") not in alerts_mod.ALERT_KINDS:
+        return JSONResponse({"error": "Belohnung nicht gefunden oder ohne Einblendung."}, status_code=404)
     try:
         changes = alerts_mod.validate(payload, reward["kind"])
     except ValueError as e:

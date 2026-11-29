@@ -84,7 +84,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "matching": {"min_match_score": 80},
     # Punktebereich für alle Random-Vote-Belohnungen (Grenzen inklusive),
     # im Dashboard unter Einstellungen änderbar.
-    "random_vote": {"min": 1, "max": 20},
+    # curve: hohe Würfe seltener - flat | light | medium | strong (siehe bot.RANDOM_CURVES)
+    "random_vote": {"min": 1, "max": 20, "curve": "medium"},
     # Gelernte Schreibweisen: normalisierte Eingabe -> Spielname im Sheet
     # (im Dashboard unter "Nicht erkannt" per "Zuordnen" angelegt).
     "aliases": {},
@@ -425,7 +426,7 @@ def public_state(cfg: dict) -> dict:
         },
         "manual_vote_user": cfg.get("manual_vote_user", "Dashboard"),
         "autostart_bot": cfg.get("autostart_bot", False),
-        "random_vote": cfg.get("random_vote", {"min": 1, "max": 20}),
+        "random_vote": cfg.get("random_vote", {"min": 1, "max": 20, "curve": "medium"}),
         "refund_unmatched": cfg.get("refund_unmatched", True),
         "chat_commands": cfg.get("chat_commands", True),
         "update_check": cfg.get("update_check", True),

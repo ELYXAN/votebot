@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import random
 import time
 import uuid
@@ -73,16 +74,34 @@ def save_processed_id(vote_id: str) -> None:
         f.write(f"{vote_id}\n")
 
 
+# Random Vote: wie stark hohe Würfe seltener sind. Gewicht je Punktzahl k:
+# exp(-stärke * (k - min) / (max - min)). "medium" ergibt eine Loot-Verteilung
+# (bei 1-20 etwa Häufig 47 %, Ungewöhnlich 28 %, Selten 16 %, Episch 8 %,
+# Legendär 1,5 %). Gleiche Werte stehen im Dashboard (RANDOM_CURVES in app.js).
+RANDOM_CURVES = {"flat": 0.0, "light": 1.2, "medium": 2.0, "strong": 3.5}
+DEFAULT_CURVE = "medium"
+
+
+def roll_weights(lo: int, hi: int, curve: str | None = DEFAULT_CURVE) -> list[float]:
+    """Relative Wahrscheinlichkeit jeder Punktzahl lo..hi (Summe 1)."""
+    a = RANDOM_CURVES.get(curve or DEFAULT_CURVE, RANDOM_CURVES[DEFAULT_CURVE])
+    span = max(1, hi - lo)
+    w = [math.exp(-a * (k - lo) / span) for k in range(lo, hi + 1)]
+    total = sum(w)
+    return [x / total for x in w]
+
+
 def reward_weight(reward: dict, random_range: dict | None = None) -> int:
     """Punkte, die eine Einlösung dieser Belohnung bringt. Beim Random Vote
-    wird bei jeder Einlösung neu gewürfelt, gleich verteilt im Bereich aus der
-    Einstellung ``random_vote`` (Grenzen inklusive)."""
+    wird bei jeder Einlösung neu gewürfelt, im Bereich aus der Einstellung
+    ``random_vote`` (Grenzen inklusive); hohe Würfe sind je nach ``curve``
+    seltener (siehe ``RANDOM_CURVES``)."""
     kind = reward.get("kind", "vote")
     if kind == "random":
         rng = random_range or {}
         lo = max(1, int(rng.get("min", 1)))
         hi = max(lo, int(rng.get("max", 20)))
-        return random.randint(lo, hi)
+        return random.choices(range(lo, hi + 1), weights=roll_weights(lo, hi, rng.get("curve")))[0]
     if kind == "vote":
         return max(1, int(reward.get("weight", 1)))
     return 0
@@ -540,11 +559,8 @@ class VoteBot:
         self._count_vote(str(user), match, weight, label, +1)
         self._record_vote(user, match, result, weight, label, kind)
         self.history.record(self.stats)
-        try:
-            self.alerts.push(reward_id=reward_id, user=str(user), game=match, weight=weight,
-                             result=result, boost=int(data.get("boost", 1)))
-        except Exception as e:  # noqa: BLE001 - Einblendung darf nie einen Vote kosten
-            log.error("Vote-Einblendung fehlgeschlagen: %s", e)
+        self._alert(self.alerts.push, reward_id=reward_id, user=str(user), game=match, weight=weight,
+                    result=result, boost=int(data.get("boost", 1)))
 
         # Chat-Nachricht und Abschluss der Einlösung sind unabhängig -> gleichzeitig.
         outcomes = await asyncio.gather(
@@ -780,6 +796,8 @@ class VoteBot:
             msg = f"🎙️ @{user} {problem}." + (" Deine Kanalpunkte wurden erstattet." if refunded else "")
         else:
             await self._finish_redemption(session, "trophy_hour", reward_id, vote_id)
+            self._alert(self.alerts.push_booking, reward_id=reward_id, user=str(user), psn=psn,
+                        position=result["position"], number=result["number"])
             ahead = result["position"] - 1
             wait = "Du bist als Nächstes dran!" if ahead == 0 else f"Platz {result['position']} in der Warteschlange."
             msg = (f"🎙️ @{user} deine Trophy Hour ist gebucht (PSN: {psn}, deine {result['number']}. Folge). {wait}")
@@ -787,6 +805,14 @@ class VoteBot:
             await twitch.send_chat_message(session, self.cfg, msg)
         except Exception as e:  # noqa: BLE001
             log.error("Chat-Bestätigung zur Trophy Hour fehlgeschlagen: %s", e)
+
+    @staticmethod
+    def _alert(fn, **kwargs) -> None:
+        """OBS-Einblendung anlegen; ein Fehler darf nie die eigentliche Aktion kosten."""
+        try:
+            fn(**kwargs)
+        except Exception as e:  # noqa: BLE001
+            log.error("Einblendung fehlgeschlagen: %s", e)
 
     # --- Spielvorschläge (Platin Playlist) ------------------------------------
     async def _handle_suggestion(self, session, kind, user, user_input, reward_id, vote_id) -> None:
@@ -815,6 +841,7 @@ class VoteBot:
         if vote_id:
             save_processed_id(vote_id)  # bleibt bei Twitch offen -> nach Neustart nicht erneut verarbeiten
         log.info("Neuer Vorschlag (%s) von %s: '%s'.", suggestions.KINDS[kind], user, name)
+        self._alert(self.alerts.push_suggestion, reward_id=reward_id, user=str(user), game=name)
         await self._suggestion_to_sheet(entry)
         await self._chat(session, f"💡 @{user} danke für deinen Vorschlag '{name}'! Der Streamer schaut ihn sich an.")
 

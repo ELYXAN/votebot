@@ -8,7 +8,10 @@
   <style>
     :root { --panel: linear-gradient(160deg, rgba(34,39,54,.94), rgba(18,21,30,.92)); --edge: rgba(255,255,255,.16); }
     * { box-sizing: border-box; }
-    html, body { margin: 0; background: transparent; overflow: hidden; }
+    /* Nur das Fenster schneidet ab, nicht body: sonst kappt body bei Größe > 100 %
+       (scale ändert die Layout-Höhe nicht) die untere Hälfte des Overlays. */
+    html { overflow: hidden; }
+    html, body { margin: 0; background: transparent; }
     body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f3f6fb;
            -webkit-font-smoothing: antialiased; padding: 18px; }
     #root { transform-origin: top left; width: 480px; position: relative; }
@@ -35,6 +38,9 @@
       background: var(--c22); border: 1px solid var(--c60);
       font-size: 24px; font-weight: 850; color: #fff; text-shadow: 0 0 12px var(--c); font-variant-numeric: tabular-nums; }
     .badge small { position: absolute; bottom: 5px; font-size: 9px; font-weight: 800; letter-spacing: .6px; color: var(--cl); text-shadow: none; }
+    .badge .bicon { width: 30px; height: 30px; margin-top: -10px; display: block; }
+    .badge .bicon svg { width: 100%; height: 100%; display: block; }
+    .badge .bicon ~ small { font-size: 8px; letter-spacing: .2px; }
     .txt { position: relative; min-width: 0; }
     .top { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; letter-spacing: .9px; text-transform: uppercase; }
     .rar { color: var(--c); text-shadow: 0 0 10px var(--c60); }
@@ -103,20 +109,44 @@
              `--cl:${mix(255, .7)};--cd:${mix(0, .3)}`;
     }
 
-    function html(e) {
-      const rarity = RARITIES.includes(e.rarity) ? e.rarity : "common";
-      const color = /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : "#c8ced8";
+    const ICON = {
+      mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>',
+      idea: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>',
+    };
+
+    // Inhalt je Art: Vote, Trophy-Hour-Buchung, Spielvorschlag
+    function content(e) {
+      if (e.kind === "trophy_hour") return {
+        badge: `<span class="bicon">${ICON.mic}</span><small>BUCHUNG</small>`,
+        chips: [], line: `<b>${esc(e.user)}</b> hat gebucht`, title: "Trophy-Hour-Folge",
+        foot: `${e.position === 1 ? "<b>als Nächstes dran</b>" : `<b>Platz ${e.position}</b> in der Warteschlange`}${e.number ? ` · ${e.number}. Folge` : ""}`,
+      };
+      if (e.kind === "suggest_short" || e.kind === "suggest_long") return {
+        badge: `<span class="bicon">${ICON.idea}</span><small>VORSCHLAG</small>`,
+        chips: [], line: `<b>${esc(e.user)}</b> schlägt vor`, title: esc(e.game),
+        foot: `für die <b>${esc(e.list || "Platin Playlist")}</b>`,
+      };
       const chips = [];
       if (e.boost > 1) chips.push(`<span class="chip boost">Event ×${e.boost}</span>`);
       if (e.random) chips.push(`<span class="chip">🎲 gewürfelt ${fmt(e.base)}</span>`);
+      return {
+        badge: `+${fmt(e.votes)}<small>VOTES</small>`, chips, line: `<b>${esc(e.user)}</b> votet für`, title: esc(e.game),
+        foot: `${e.rank ? `jetzt <b>Platz ${e.rank}</b> · ` : ""}<b>${fmt(e.total)}</b> Votes insgesamt`,
+      };
+    }
+
+    function html(e) {
+      const rarity = RARITIES.includes(e.rarity) ? e.rarity : "common";
+      const color = /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : "#c8ced8";
+      const c = content(e);
       return `<div class="alert ${rarity}" style="${colorVars(color)}">
         <div class="stripe"></div>${rarity === "legendary" ? '<div class="ring"></div>' : ""}
-        <div class="badge">+${fmt(e.votes)}<small>VOTES</small></div>
+        <div class="badge">${c.badge}</div>
         <div class="txt">
-          <div class="top"><span class="rar">${esc(e.rarity_label)}</span>${chips.join("")}</div>
-          <div class="line"><b>${esc(e.user)}</b> votet für</div>
-          <div class="game">${esc(e.game)}</div>
-          <div class="foot">${e.rank ? `jetzt <b>Platz ${e.rank}</b> · ` : ""}<b>${fmt(e.total)}</b> Votes insgesamt</div>
+          <div class="top"><span class="rar">${esc(e.rarity_label)}</span>${c.chips.join("")}</div>
+          <div class="line">${c.line}</div>
+          <div class="game">${c.title}</div>
+          <div class="foot">${c.foot}</div>
         </div>
       </div>`;
     }

@@ -219,10 +219,12 @@ function applyStatus(s) {
     $("set-update").checked = s.update_check !== false;
     $("set-milestones").checked = s.milestones !== false;
     const rv = s.random_vote || {};
-    for (const [id, val] of [["set-random-min", rv.min || 1], ["set-random-max", rv.max || 20]]) {
+    for (const [id, val] of [["set-random-min", rv.min || 1], ["set-random-max", rv.max || 20],
+                             ["set-random-curve", rv.curve || "medium"]]) {
       $(id).value = val;
-      $(id).dispatchEvent(new Event("change"));  // Plus/Minus-Knöpfe nachziehen
+      $(id).dispatchEvent(new Event("change"));  // Plus/Minus-Knöpfe bzw. Auswahl nachziehen
     }
+    renderRandomOdds();
     $("set-model").value = (s.openai && s.openai.model) || "gpt-4o";
     $("key-set-label").textContent = s.openai && s.openai.api_key_set ? "(gesetzt)" : "(nicht gesetzt)";
     window._settingsInit = true;
@@ -504,7 +506,8 @@ $("pl-list").addEventListener("click", async (ev) => {
 async function loadBackups() {
   try {
     const { backups } = await api("/api/backups");
-    const list = (backups || []).slice(0, 8);
+    _backups = backups || [];
+    const list = _bkAll ? _backups : _backups.slice(0, BK_SHORT);
     $("bk-list").innerHTML = list.length ? list.map(b => {
       const d = new Date(b.created * 1000);
       const when = d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " +
@@ -513,11 +516,16 @@ async function loadBackups() {
         <span class="bk-main"><b>${esc(when)}</b><small>${esc(b.label)} · ${fmtNum(b.games)} Spiele · ${fmtNum(b.votes)} Votes</small></span>
         <button class="small ghost" data-act="restore">Wiederherstellen</button>
       </div>`;
-    }).join("") : '<p class="muted" style="font-size:.84rem">Noch keine Sicherung. Die erste entsteht beim ersten Vote des Tages.</p>';
+    }).join("") + (_backups.length > BK_SHORT
+      ? `<button type="button" class="li-more" data-act="more">${_bkAll ? "Weniger anzeigen" : `Alle ${_backups.length} Sicherungen anzeigen`}</button>` : "")
+      : '<p class="muted" style="font-size:.84rem">Noch keine Sicherung. Die erste entsteht beim ersten Vote des Tages.</p>';
   } catch (e) { $("bk-list").innerHTML = ""; }
 }
+const BK_SHORT = 5;
+let _backups = [], _bkAll = false;
 
 $("bk-list").addEventListener("click", async (ev) => {
+  if (ev.target.closest("button[data-act=more]")) { _bkAll = !_bkAll; return loadBackups(); }
   const btn = ev.target.closest("button[data-act=restore]");
   if (!btn) return;
   const item = btn.closest(".bk-item"), when = item.querySelector("b").textContent;
@@ -928,6 +936,34 @@ async function removeReward(id) {
   catch (e) { showAlert(e.message, "Entfernen fehlgeschlagen"); }
 }
 
+// --- Random Vote: Chancen je Seltenheit (gleiche Rechnung wie bot.roll_weights) ---
+const RANDOM_CURVES = { flat: 0, light: 1.2, medium: 2.0, strong: 3.5 };
+const RV_TIERS = [["common", "Häufig"], ["uncommon", "Ungewöhnlich"], ["rare", "Selten"], ["epic", "Episch"], ["legendary", "Legendär"]];
+function renderRandomOdds() {
+  const lo = Math.max(1, Number($("set-random-min").value) || 1);
+  const hi = Math.max(lo, Number($("set-random-max").value) || lo);
+  const a = RANDOM_CURVES[$("set-random-curve").value] ?? 2;
+  const span = Math.max(1, hi - lo);
+  const w = [];
+  for (let k = lo; k <= hi; k++) w.push(Math.exp(-a * (k - lo) / span));
+  const sum = w.reduce((x, y) => x + y, 0);
+  const tiers = Object.fromEntries(RV_TIERS.map(([k]) => [k, 0]));
+  let mean = 0;
+  w.forEach((x, i) => {
+    const k = lo + i, p = x / sum, f = hi > lo ? (k - lo) / (hi - lo) : 0.5;
+    mean += k * p;
+    tiers[f >= .95 ? "legendary" : f >= .75 ? "epic" : f >= .5 ? "rare" : f >= .25 ? "uncommon" : "common"] += p;
+  });
+  const pct = (p) => p >= 0.1 ? Math.round(p * 100) + " %" : (p * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " %";
+  $("rv-odds").innerHTML = RV_TIERS.map(([k, label]) =>
+    `<span class="rv-tier r-${k}"><b>${pct(tiers[k])}</b><small>${label}</small></span>`).join("");
+  setText("rv-odds-sub", `Im Schnitt ${mean.toLocaleString("de-DE", { maximumFractionDigits: 1 })} Punkte pro Einlösung · ${fmtNum(hi)} Punkte: ${pct(w[w.length - 1] / sum)}`);
+}
+["set-random-min", "set-random-max", "set-random-curve"].forEach(id => {
+  $(id).addEventListener("change", renderRandomOdds);
+  $(id).addEventListener("input", renderRandomOdds);
+});
+
 // --- Einstellungen ---
 async function saveSettings() {
   if (Number($("set-random-min").value) > Number($("set-random-max").value))
@@ -943,6 +979,7 @@ async function saveSettings() {
       milestones: $("set-milestones").checked,
       random_min: Number($("set-random-min").value),
       random_max: Number($("set-random-max").value),
+      random_curve: $("set-random-curve").value,
     });
     toast("✓ Gespeichert");
   } catch (e) { toast(e.message, "err"); }

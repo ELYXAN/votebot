@@ -22,7 +22,9 @@ function $(id) { return document.getElementById(id); }
 function showMsg(id, text, kind = "info") {
   const el = $(id);
   if (!el) return;
-  el.className = "msg " + kind;
+  // Nur die Art tauschen, weitere Klassen (z. B. panel-msg für den Abstand im Kasten) behalten
+  el.classList.remove("ok", "err", "info");
+  el.classList.add("msg", kind);
   el.textContent = text;
 }
 
@@ -437,3 +439,40 @@ function syncTopbar() {
 buildSidenav();
 syncTopbar();
 addEventListener("resize", syncTopbar);
+
+// --- Overlay-Vorschau: Inhalt immer vollständig zeigen --------------------------
+// Misst im (gleich-originigen) iframe, wie groß das Overlay gerade ist (Karte,
+// Leiste, Größe in %), und verkleinert die Vorschau bei Bedarf, damit nichts
+// abgeschnitten wird. Größer als 100 % wird nie skaliert.
+const _fitTimers = new Map();
+function fitOverlayFrame(frame, rootSelector = "#root", margin = 16) {
+  const stage = frame && frame.parentElement;
+  if (!stage) return;
+  let doc = null;
+  try { doc = frame.contentDocument; } catch (e) { return; }
+  const root = doc && doc.querySelector(rootSelector);
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  if (!root || !sw || !sh) return;
+  // Ausmaß des Overlays samt Einblendung (#pop) in Pixeln des iframes
+  let w = 0, h = 0;
+  for (const el of [root, ...root.querySelectorAll("#pop, .card, .strip, .alert")]) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) { w = Math.max(w, r.right); h = Math.max(h, r.bottom); }
+  }
+  if (!w || !h) return;
+  const s = Math.min(1, (sw - margin) / (w + margin / 2), (sh - margin) / (h + margin / 2));
+  const scale = Math.max(0.2, Math.round(s * 100) / 100);
+  if (frame.dataset.scale === String(scale)) return;
+  frame.dataset.scale = String(scale);
+  frame.style.transformOrigin = "0 0";
+  frame.style.transform = scale < 1 ? `scale(${scale})` : "";
+  frame.style.width = `${sw / scale}px`;
+  frame.style.height = `${sh / scale}px`;
+}
+function watchOverlayFrame(frame, on, rootSelector) {
+  clearInterval(_fitTimers.get(frame));
+  _fitTimers.delete(frame);
+  if (!on) return;
+  _fitTimers.set(frame, setInterval(() => fitOverlayFrame(frame, rootSelector), 500));
+  frame.addEventListener("load", () => fitOverlayFrame(frame, rootSelector), { once: true });
+}

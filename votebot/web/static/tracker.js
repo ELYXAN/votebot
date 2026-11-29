@@ -30,7 +30,7 @@ function trRate(rate) {
   if (rate == null) return "";
   const v = Number(rate);
   const [cls, tier] = v <= 5 ? ["ultra", "Ultra selten"] : v <= 15 ? ["very", "Sehr selten"] : v <= 50 ? ["rare", "Selten"] : ["common", "Häufig"];
-  const pct = v.toLocaleString("de-DE", { maximumFractionDigits: 1 });
+  const pct = v.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return `<span class="li-pill tr-rate r-${cls}" title="${tier}: ${pct} % aller Spieler dieses Spiels haben diese Trophäe">${TR_PEOPLE}<span>${pct} % der Spieler</span></span>`;
 }
 
@@ -74,6 +74,7 @@ function trackerViewChanged(name, pane) {
   if (frame) {
     if (pane === "overlay") { if (!frame.getAttribute("src")) frame.src = "/overlay/trophies"; }
     else frame.removeAttribute("src");
+    watchOverlayFrame(frame, pane === "overlay");
   }
 }
 
@@ -117,16 +118,45 @@ function renderTracker() {
   if (document.activeElement !== active) active.checked = !!d.active;
   setText("tr-interval", d.active ? (d.syncing ? "fragt gerade nach …" : `alle ${d.interval} s`) : "pausiert");
   $("tr-legacy").classList.toggle("hidden", !t.legacy);
-  setText("tr-list-sub", t.legacy ? "Erhaltene Trophäen abhaken, solange die PS3 nicht synchronisiert hat." : "Neueste zuerst, offene darunter.");
+  setText("tr-list-sub", t.legacy ? "Erhaltene Trophäen abhaken, solange die PS3 nicht synchronisiert hat."
+    : "Seltenheit = Anteil aller Spieler, die die Trophäe haben.");
   renderTrackerList();
 }
 
+// Sortierung der Trophäenliste (wird im Browser gemerkt)
+let _trSort = localStorage.getItem("tally-trophy-sort") || "default";
+const TR_TYPE_RANK = { platinum: 0, gold: 1, silver: 2, bronze: 3 };
+const byGame = (a, b) => a.id - b.id;
+const byRate = (dir) => (a, b) => {
+  const x = a.rate ?? null, y = b.rate ?? null;          // ohne Seltenheit ans Ende
+  if (x === null || y === null) return (x === null) - (y === null) || byGame(a, b);
+  return dir * (x - y) || byGame(a, b);
+};
+const TR_SORTS = {
+  game: byGame,
+  rarest: byRate(1),
+  common: byRate(-1),
+  type: (a, b) => (TR_TYPE_RANK[a.type] ?? 9) - (TR_TYPE_RANK[b.type] ?? 9) || byGame(a, b),
+  name: (a, b) => trShownName(a).localeCompare(trShownName(b), "de", { sensitivity: "base" }) || byGame(a, b),
+};
+// Versteckte, noch nicht aufgedeckte Trophäen nicht über ihren echten Namen einsortieren
+const trShownName = (r) => r.hidden && !r.earned && !_trReveal.has(r.id) ? "\uffff" : r.name;
+
 function trRows() {
   const rows = (_tr && _tr.trophies) || [];
-  const earned = rows.filter(r => r.earned).sort((a, b) => (b.earned_at || "").localeCompare(a.earned_at || ""));
-  const open = rows.filter(r => !r.earned);
-  return _trFilter === "earned" ? earned : _trFilter === "open" ? open : earned.concat(open);
+  const list = _trFilter === "earned" ? rows.filter(r => r.earned) : _trFilter === "open" ? rows.filter(r => !r.earned) : rows.slice();
+  if (TR_SORTS[_trSort]) return list.sort(TR_SORTS[_trSort]);
+  // Standard: erhaltene neueste zuerst, offene darunter in Spielreihenfolge
+  const earned = list.filter(r => r.earned).sort((a, b) => (b.earned_at || "").localeCompare(a.earned_at || "") || byGame(a, b));
+  return earned.concat(list.filter(r => !r.earned).sort(byGame));
 }
+
+$("tr-sort").value = _trSort in TR_SORTS || _trSort === "default" ? _trSort : "default";
+$("tr-sort").addEventListener("change", (ev) => {
+  _trSort = ev.target.value;
+  localStorage.setItem("tally-trophy-sort", _trSort);
+  renderTrackerList();
+});
 
 function renderTrackerList() {
   if (!_tr || !_tr.title) return;
@@ -138,33 +168,54 @@ function renderTrackerList() {
   if (q) rows = rows.filter(r => (r.name + " " + r.detail).toLowerCase().includes(q) && (!r.hidden || r.earned || _trReveal.has(r.id)));
   setText("tr-list-count", String(rows.length));
   // Nur neu zeichnen, wenn sich etwas geändert hat (sonst flackern die Bilder alle 5 s).
-  const key = JSON.stringify([rows, legacy, groups, [..._trReveal], _trFilter, q]);
+  const key = JSON.stringify([rows, legacy, groups, [..._trReveal], _trFilter, _trSort, q]);
   if (key === _trListKey) return;
   _trListKey = key;
-  $("tr-list").innerHTML = rows.length ? rows.map(r => {
+  $("tr-list").classList.toggle("legacy", !!legacy);
+  const rowHtml = (r) => {
     const secret = r.hidden && !r.earned && !_trReveal.has(r.id);
     const name = secret ? "Versteckte Trophäe" : r.name;
     const sub = secret ? "Zum Aufdecken anklicken" : r.detail;
-    const group = multi && r.group !== "default" ? `<span class="tr-group">${esc(groups[r.group] || "DLC")}</span>` : "";
+    const group = "";   // DLCs stehen in eigenen Abschnitten
     const icon = trImg(r.icon);
     const lead = `<span class="li-lead tr-ticon${r.earned ? "" : " locked"}">${icon && !secret ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.replaceWith(document.createRange().createContextualFragment(trCup('${TR_TYPE[r.type] ? r.type : "bronze"}', false)))">` : trCup(r.type, false)}</span>`;
-    let act = "";
-    const rate = trRate(r.rate);
+    // Feste Spalten rechts: Datum bzw. Fortschritt | Seltenheit | Aktion – so steht alles bündig untereinander.
+    let info = "", extra = "";
     if (r.earned) {
-      const when = `<span class="tr-when">${r.source === "manual" ? "abgehakt " : ""}${esc(trWhen(r.earned_at))}</span>`;
-      const undo = r.source === "manual" ? `<button class="icon-btn" data-act="unmark" title="Haken entfernen" aria-label="Haken entfernen">${TH_ICON.undo}</button>` : "";
-      act = `${when}${rate}${undo}`;
+      const manual = r.source === "manual";
+      info = `<span class="tr-when"${manual ? ' title="Von Hand abgehakt"' : ""}>${manual ? `<i class="tr-manual">abgehakt</i>` : ""}${esc(trWhen(r.earned_at))}</span>`;
+      if (manual) extra = `<button class="icon-btn" data-act="unmark" title="Haken entfernen" aria-label="Haken entfernen">${TH_ICON.undo}</button>`;
     } else {
-      if (r.target && r.progress != null) act += `<span class="li-pill" title="Fortschritt (PS5)">${r.progress} / ${r.target}</span>`;
-      act += rate;
-      if (legacy) act += `<button class="small secondary" data-act="mark">${TH_ICON.check}<span>Abhaken</span></button>`;
+      if (r.target && r.progress != null) info = `<span class="li-pill tr-progress-pill" title="Fortschritt (PS5)">${r.progress} / ${r.target}</span>`;
+      if (legacy) extra = `<button class="small secondary" data-act="mark">${TH_ICON.check}<span>Abhaken</span></button>`;
     }
+    const act = `<span class="tr-c-info">${info}</span><span class="tr-c-rate">${trRate(r.rate)}</span>` +
+                (legacy ? `<span class="tr-c-extra">${extra}</span>` : "");
     return `<div class="li tr-row${r.earned ? " got" : ""}${secret ? " secret" : ""}" data-id="${r.id}">
       ${lead}
       <span class="li-main"><b>${trCup(r.type)}${esc(name)}${group}</b><small>${esc(sub)}</small></span>
-      <span class="li-act">${act}</span>
+      <span class="li-act tr-act">${act}</span>
     </div>`;
-  }).join("") : `<div class="li-empty">${q ? "Keine Trophäe passt zur Suche." : _trFilter === "earned" ? "Noch keine Trophäe erhalten." : "Alle Trophäen erhalten – Glückwunsch!"}</div>`;
+  };
+  const empty = `<div class="li-empty">${q ? "Keine Trophäe passt zur Suche." : _trFilter === "earned" ? "Noch keine Trophäe erhalten." : "Alle Trophäen erhalten – Glückwunsch!"}</div>`;
+  if (!rows.length) { $("tr-list").innerHTML = empty; return; }
+  if (!multi) { $("tr-list").innerHTML = rows.map(rowHtml).join(""); return; }
+  // DLCs: eigene Abschnitte (Hauptspiel zuerst), innerhalb jeweils die gewählte Sortierung
+  const all = (_tr && _tr.trophies) || [];
+  const ids = Object.keys(groups).sort((a, b) => (a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b, undefined, { numeric: true })));
+  $("tr-list").innerHTML = ids.map(gid => {
+    const part = rows.filter(r => (r.group || "default") === gid);
+    if (!part.length) return "";
+    const inGroup = all.filter(r => (r.group || "default") === gid);
+    const got = inGroup.filter(r => r.earned).length;
+    const pct = inGroup.length ? Math.round(100 * got / inGroup.length) : 0;
+    const title = gid === "default" ? "Hauptspiel" : (groups[gid] || `DLC ${gid}`);
+    return `<div class="tr-group-head${gid === "default" ? "" : " dlc"}">
+        <span class="tr-group-name">${gid === "default" ? "" : '<span class="tr-dlc-tag">DLC</span>'}${esc(title)}</span>
+        <span class="tr-group-bar"><span style="width:${pct}%"></span></span>
+        <span class="tr-group-count">${got} / ${inGroup.length}</span>
+      </div>${part.map(rowHtml).join("")}`;
+  }).join("");
 }
 
 $("tr-filter").addEventListener("click", (ev) => {
@@ -211,9 +262,11 @@ async function trackerSyncNow() {
 async function loadTrackerTitles(fresh = false) {
   if (_trTitlesBusy) return;
   _trTitlesBusy = true;
-  showMsg("msg-tr-titles", fresh ? "" : "Lade deine Spiele von PSN …", "info");
+  showMsg("msg-tr-titles", "", "info");
+  if (!fresh || !_trTitles)   // Ladezustand in der Liste statt gelber Textzeile
+    $("tr-titles").innerHTML = '<div class="li-empty tr-loading"><span class="tr-spin" aria-hidden="true"></span>Lade deine Spiele von PSN …</div>';
   try { _trTitles = (await api("/api/tracker/titles" + (fresh ? "?fresh=1" : ""))).titles || []; }
-  catch (e) { _trTitles = null; return showMsg("msg-tr-titles", e.message, "err"); }
+  catch (e) { _trTitles = null; $("tr-titles").innerHTML = ""; return showMsg("msg-tr-titles", e.message, "err"); }
   finally { _trTitlesBusy = false; }
   showMsg("msg-tr-titles", "", "info");
   renderTrackerTitles();

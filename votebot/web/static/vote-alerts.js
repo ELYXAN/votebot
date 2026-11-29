@@ -19,6 +19,7 @@ function voteAlertsViewChanged(name, pane) {
   } else if (frame) {
     frame.removeAttribute("src");
   }
+  if (frame) watchOverlayFrame(frame, on);
 }
 
 async function loadVoteAlerts() {
@@ -45,13 +46,16 @@ function renderVoteAlerts() {
 
   const rar = d.rarities;
   const rarColor = Object.fromEntries(rar.map(r => [r.key, r.color]));
-  $("va-rewards").innerHTML = d.rewards.length ? d.rewards.map(r => {
+  const row = (r) => {
     const a = r.alert;
     const auto = a.rarity === "auto";
     const color = a.color || (auto ? "#308fff" : rarColor[a.rarity]);
     const opts = (r.kind === "random" ? [`<option value="auto"${auto ? " selected" : ""}>Nach Würfelergebnis</option>`] : [])
       .concat(rar.map(x => `<option value="${x.key}"${x.key === a.rarity ? " selected" : ""}>${esc(x.label)}</option>`)).join("");
-    const desc = r.kind === "random" ? "Random Vote · zufällige Punkte" : `Vote · ${r.weight} Punkt${r.weight === 1 ? "" : "e"}`;
+    const desc = r.kind === "random" ? "Random Vote · zufällige Punkte"
+      : r.kind === "trophy_hour" ? "Trophy Hour · Einblendung bei jeder Buchung"
+      : r.kind === "suggest_short" || r.kind === "suggest_long" ? "Spielvorschlag · Einblendung, sobald der Vorschlag eingeht"
+      : `Vote · ${r.weight} Punkt${r.weight === 1 ? "" : "e"}`;
     return `<div class="va-row${a.enabled ? "" : " off"}" data-id="${esc(r.reward_id)}">
       <label class="va-swatch${auto && !a.color ? " va-auto" : ""}" style="--c:${esc(color)}" title="Farbe wählen">
         <input type="color" value="${esc(color)}" data-f="color" aria-label="Farbe für ${esc(r.title)}">
@@ -64,7 +68,38 @@ function renderVoteAlerts() {
         <button class="small secondary" data-act="test">Test</button>
       </span>
     </div>`;
-  }).join("") : '<div class="li-empty">Noch keine Vote-Belohnung angelegt. Das geht unter <a href="#settings/rewards">Einstellungen → Belohnungen</a>.</div>';
+  };
+  // Kategorien: Votes (nach Punkten, Random Vote zuletzt), Trophy Hour, Spielvorschläge (kurz vor lang)
+  const order = (r) => r.kind === "vote" ? Number(r.weight) || 1 : r.kind === "random" ? 1e6 : r.kind === "suggest_short" ? 0 : 1;
+  const groups = [
+    ["Votes", "vote-ic", d.rewards.filter(r => r.kind === "vote" || r.kind === "random")],
+    ["Trophy Hour", "th-ic", d.rewards.filter(r => r.kind === "trophy_hour")],
+    ["Spielvorschläge", "sug-ic", d.rewards.filter(r => r.kind === "suggest_short" || r.kind === "suggest_long")],
+  ].filter(([, , list]) => list.length);
+  $("va-rewards").innerHTML = groups.length ? groups.map(([title, , list]) => `
+    <section class="panel va-group">
+      <header class="panel-head"><div><h3>${title}</h3></div><span class="panel-count">${list.length}</span></header>
+      <div class="va-group-body">${list.slice().sort((a, b) => order(a) - order(b)).map(row).join("")}</div>
+    </section>`).join("")
+    : '<div class="surface"><div class="li-empty">Noch keine passende Belohnung angelegt. Das geht unter <a href="#settings/rewards">Einstellungen → Belohnungen</a>.</div></div>';
+}
+
+// Alle Einblendungen nacheinander zeigen (in Kategorie-Reihenfolge)
+async function voteAlertsTestAll() {
+  const btn = $("va-test-all");
+  const ids = [...document.querySelectorAll("#va-rewards .va-row")].map(el => el.dataset.id);
+  if (!ids.length) return;
+  btn.disabled = true;
+  try {
+    for (const id of ids) {
+      const r = await api("/api/vote-alerts/test", "POST", { reward_id: id });
+      if (r.event && $("va-sound").checked) setTimeout(() => TallySounds.play(r.event.rarity, Number($("va-volume").value) || 70), 0);
+      // so lange wie eine Einblendung im Overlay dauert (Einfahren + Anzeige + Ausblenden)
+      const secs = Math.max(3, Math.min(20, Number($("va-seconds").value) || 6)) * (r.event?.rarity === "legendary" ? 1.4 : 1);
+      await new Promise(res => setTimeout(res, (secs + 1.4) * 1000));
+    }
+  } catch (e) { showAlert(e.message); }
+  btn.disabled = false;
 }
 
 // Allgemeine Einstellungen speichern sich beim Ändern.

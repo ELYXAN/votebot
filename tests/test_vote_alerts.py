@@ -102,3 +102,44 @@ def test_api_settings_reward_and_overlay(monkeypatch):
     assert ov["seq"] == seq + 1 and ov["events"][-1]["color"] == "#00ff00"
     page = client.get("/overlay/votes")
     assert page.status_code == 200 and "/static/vote-sounds.js" in page.text
+
+
+def test_settings_random_curve(monkeypatch):
+    from fastapi.testclient import TestClient
+    from votebot import config as cfg_mod
+    from votebot.web import app as web
+
+    monkeypatch.setattr(cfg_mod, "save_config", lambda c: None)
+    client = TestClient(web.app)
+    assert client.post("/api/settings", json={"random_curve": "strong"}).status_code == 200
+    assert web.state.cfg["random_vote"]["curve"] == "strong"
+    # Bereich ändern behält die Verteilung
+    assert client.post("/api/settings", json={"random_min": 2, "random_max": 30}).status_code == 200
+    assert web.state.cfg["random_vote"] == {"min": 2, "max": 30, "curve": "strong"}
+    assert client.post("/api/settings", json={"random_curve": "wild"}).status_code == 400
+
+
+def test_trophy_hour_booking_shows_alert(bot, fake_twitch, monkeypatch):
+    bot.cfg["rewards"].append({"reward_id": "rth", "title": "Trophy Hour buchen", "kind": "trophy_hour"})
+    monkeypatch.setattr(type(bot.sheets), "ready", True, raising=False)
+
+    async def book(user, psn):
+        return {"row": 9, "number": 2, "position": 4}
+
+    monkeypatch.setattr(bot.trophy, "book", book)
+    run(bot._handle_trophy_hour(None, "Lumi", "lumi_ps", "rth", "v1"))
+    run(bot._handle_trophy_hour(None, "Lumi", "ungültig!!", "rth", "v2"))   # abgelehnt -> keine Einblendung
+    [ev] = bot.alerts.overlay()["events"]
+    assert (ev["kind"], ev["user"], ev["psn"], ev["position"], ev["number"], ev["rarity"]) == \
+        ("trophy_hour", "Lumi", "lumi_ps", 4, 2, "epic")
+
+
+def test_test_event_for_booking_and_suggestion(bot):
+    bot.cfg["rewards"] += [{"reward_id": "rth", "title": "TH", "kind": "trophy_hour"},
+                           {"reward_id": "rs", "title": "Vorschlag", "kind": "suggest_short"},
+                           {"reward_id": "rai", "title": "AI", "kind": "ai"}]
+    assert bot.alerts.test("rth")["kind"] == "trophy_hour"
+    ev = bot.alerts.test("rs")
+    assert ev["kind"] == "suggest_short" and ev["list"] == "Platin Playlist (kurz)" and ev["rarity"] == "uncommon"
+    with pytest.raises(ValueError):
+        bot.alerts.test("rai")

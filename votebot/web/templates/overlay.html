@@ -13,7 +13,10 @@
       --edge: rgba(255,255,255,.16);
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; background: transparent; overflow: hidden; }
+    /* Nur das Fenster schneidet ab, nicht body: sonst kappt body bei Größe > 100 %
+       (scale ändert die Layout-Höhe nicht) die untere Hälfte des Overlays. */
+    html { overflow: hidden; }
+    html, body { margin: 0; background: transparent; }
     body {
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f3f6fb;
       -webkit-font-smoothing: antialiased; padding: 14px;
