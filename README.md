@@ -127,7 +127,8 @@ Links eine Seitenleiste mit Bereichen (auf schmalen Fenstern als Tab-Leiste).
 Jeder Bereich hat eine eigene Adresse, z. B. `localhost:17563/#trophy`.
 
 - **Dashboard** – Kennzahlen, Top-Spiele, Meistgevotet und Vote-Verteilung der Session, Voter
-- **Votes** – Manueller Vote, Vote-Event (×2/×3), letzte Votes umbuchen/zurücknehmen, nicht erkannte Eingaben zuordnen
+- **Votes** – Manueller Vote, Vote-Event (×2/×3), letzte Votes umbuchen/zurücknehmen, nicht erkannte Eingaben zuordnen,
+  OBS-Einblendung für Votes (siehe unten)
 - **Spiele** – Spielvorschläge prüfen, Spiel gespielt (Hall of Fame), neues Spiel aufnehmen
 - **Trophy Hour** – Warteschlange für den Podcast: Zuschauer buchen eine Folge per
   Kanalpunkte (Eingabe: PSN-ID), im Dashboard wird die Folge abgehakt, mit Datum
@@ -135,6 +136,8 @@ Jeder Bereich hat eine eigene Adresse, z. B. `localhost:17563/#trophy`.
   Im Chat zeigt `!th` den eigenen Platz.
 - **Trophy-Tracker** – verfolgt die Trophäen des Streamers im gerade gespielten Spiel
   über PSN und blendet sie per OBS-Browserquelle ein (siehe unten)
+- **Live-Chat** – Twitch, YouTube und TikTok in einem Chat mit Plattform-Logos und
+  7TV-Emotes, dazu ein OBS-Overlay (siehe unten)
 - **Verlauf** – alle Stream-Sessions
 - **Live-Log** – alle Ereignisse in Echtzeit, Filter für Warnungen und Fehler
 - **Einrichtung** – der Assistent für Twitch, Chat, Belohnungen und Google Sheet
@@ -148,6 +151,44 @@ Spiel mit 0 Votes ein, **Ablehnen** erstattet die Kanalpunkte. Alle Vorschläge
 stehen zusätzlich im Blatt „Vorschläge“.
 
 Oben rechts startet und stoppt man den Bot; der Ein/Aus-Knopf daneben beendet Tally.
+
+### 💬 Live-Chat (Twitch, YouTube, TikTok)
+
+Unter *Live-Chat* laufen alle Chats zusammen; das Logo vor dem Namen zeigt die
+Plattform. 7TV-Emotes (global und Kanal-Set, auch Zero-Width und animiert) gelten für
+alle Plattformen, Twitch-Emotes zusätzlich. Gelöschte Nachrichten, Timeouts und Banns
+verschwinden auch im Overlay.
+
+- **Twitch:** liest den Chat ohne Anmeldung mit (Standard: der verbundene Kanal).
+- **YouTube:** offizielle YouTube Data API v3 mit eigenem, kostenlosem API-Schlüssel;
+  Tally findet den laufenden Livestream über Handle, Kanal oder Stream-Link.
+  Kontingent: 10.000 Einheiten/Tag, eine Abfrage kostet 5 (bei 10 s ca. 5 h Stream).
+- **TikTok:** über die Bibliothek `TikTokLive` (inoffiziell, Signier-Dienst Euler Stream;
+  steht in `requirements.txt` und ist in der Windows-Version enthalten).
+
+**Filter** (*Live-Chat → Filter*): Tallys eigene Meldungen, bekannte Bots (StreamElements,
+Nightbot, Moobot, Fossabot, …) und eigene Bot-Namen, Befehle (`!…`), Links und ein
+Wortfilter lassen sich ausblenden. Ausgeblendetes fehlt im Overlay und steht im
+Dashboard blass mit Grund.
+
+OBS: Browserquelle `http://localhost:17563/overlay/chat` (z. B. 440 × 600) unter die
+Facecam. Einstellbar: Anzahl Nachrichten, Ausblenden nach x Sekunden, Schriftgröße,
+Breite, Logos, Hintergrund.
+
+### 🔔 Vote-Einblendung (OBS)
+
+Unter *Votes → OBS-Einblendung*: Browserquelle `http://localhost:17563/overlay/votes`
+(520 × 220, „Audio über OBS steuern“ anhaken). Bei jedem verbuchten Vote fährt eine
+Einblendung ins Bild: Zuschauer, Punkte, Spiel, neuer Platz, ggf. Event-Faktor und
+Würfelergebnis. Pro Vote-Belohnung wählbar:
+
+- **Farbe** (frei, sonst die Farbe der Seltenheit)
+- **Seltenheit** im Loot-Schema – Häufig, Ungewöhnlich, Selten, Episch, Legendär –
+  bestimmt Ton und Animation (vom kurzen „Pling“ bis zur Fanfare mit Funken und
+  umlaufendem Leuchtrand). Random Vote: auf Wunsch „nach Würfelergebnis“.
+
+Die Töne erzeugt der Browser selbst (Web Audio), es gibt keine Audiodateien.
+Allgemein einstellbar: an/aus, Ton, Lautstärke, Anzeigedauer, Größe; „Test“ je Belohnung.
 
 ### 🏆 Trophy-Tracker
 
@@ -242,6 +283,8 @@ votebot/
   suggestions.py    Spielvorschläge per Kanalpunkte (Prüfliste, Blatt „Vorschläge“)
   psn.py            PlayStation Network: NPSSO-Anmeldung, Trophäen-Abfragen
   tracker.py        Trophy-Tracker (Abfrage-Schleife, PS3-Haken, Overlay-Daten)
+  alerts.py         Vote-Einblendungen fürs OBS-Overlay (Farbe, Seltenheit)
+  livechat.py       Live-Chat aus Twitch/YouTube/TikTok, 7TV-Emotes
   unmatched.py      Nicht erkannte Eingaben und gelernte Schreibweisen
   history.py        Session-Verlauf
   updates.py        Update-Prüfung und Ein-Klick-Update (Windows)

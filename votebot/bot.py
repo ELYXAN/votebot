@@ -18,7 +18,7 @@ import time
 import uuid
 
 import aiohttp
-from . import ai, config as cfg_mod, matching, suggestions, trophyhour, twitch
+from . import ai, alerts, config as cfg_mod, matching, suggestions, trophyhour, twitch
 from .commands import ChatCommands
 from .history import SESSION_GAP, SessionHistory
 from .unmatched import UnmatchedStore
@@ -101,6 +101,7 @@ class VoteBot:
         self.unmatched = UnmatchedStore()
         self.history = SessionHistory()
         self.commands = ChatCommands(self)
+        self.alerts = alerts.VoteAlerts(cfg)   # Einblendungen fürs OBS-Overlay
         # Chat-Befehle: "off" (abgeschaltet), "connecting", "live" oder
         # "missing_scope" (Konto muss neu angemeldet werden).
         self.chat_state = "off"
@@ -539,6 +540,11 @@ class VoteBot:
         self._count_vote(str(user), match, weight, label, +1)
         self._record_vote(user, match, result, weight, label, kind)
         self.history.record(self.stats)
+        try:
+            self.alerts.push(reward_id=reward_id, user=str(user), game=match, weight=weight,
+                             result=result, boost=int(data.get("boost", 1)))
+        except Exception as e:  # noqa: BLE001 - Einblendung darf nie einen Vote kosten
+            log.error("Vote-Einblendung fehlgeschlagen: %s", e)
 
         # Chat-Nachricht und Abschluss der Einlösung sind unabhängig -> gleichzeitig.
         outcomes = await asyncio.gather(

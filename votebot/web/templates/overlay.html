@@ -30,7 +30,7 @@
     }
     .card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--grad); }
     .head { display: flex; gap: 14px; align-items: center; }
-    .icon { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; flex: none; background: rgba(255,255,255,.06);
+    .icon { height: 64px; width: auto; min-width: 64px; max-width: 118px; border-radius: 14px; object-fit: contain; flex: none; background: rgba(255,255,255,.06);
             box-shadow: 0 4px 14px rgba(0,0,0,.4); }
     .meta { min-width: 0; flex: 1; }
     .name { font-weight: 750; font-size: 18px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2;
@@ -61,7 +61,7 @@
       display: flex; align-items: center; gap: 14px; padding: 10px 16px 10px 10px; border-radius: 999px;
       background: var(--panel); border: 1px solid var(--edge); box-shadow: 0 10px 30px rgba(0,0,0,.45); width: max-content; max-width: 900px;
     }
-    .strip .icon { width: 42px; height: 42px; border-radius: 999px; }
+    .strip .icon { height: 42px; min-width: 42px; max-width: 76px; border-radius: 10px; }
     .strip .name { font-size: 16px; -webkit-line-clamp: 1; max-width: 280px; }
     .strip .bar { width: 140px; }
     .strip .count { font-size: 18px; }

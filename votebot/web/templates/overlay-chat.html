@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Tally – Chat-Overlay</title>
+  <!-- OBS-Browserquelle: http://localhost:17563/overlay/chat (z. B. 420 × 600, unter die Facecam)
+       Neue Nachrichten erscheinen unten. Optional per Adresse: ?max=8&fade=30&font=18&logos=0&bg=0&top=1 -->
+  <style>
+    html, body { margin: 0; background: transparent; overflow: hidden; height: 100%; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f3f6fb;
+           -webkit-font-smoothing: antialiased; }
+    #list { position: absolute; left: 0; bottom: 0; display: flex; flex-direction: column; justify-content: flex-end;
+            gap: .35em; padding: .5em; box-sizing: border-box; max-height: 100%; overflow: hidden; }
+    body.top #list { top: 0; bottom: auto; justify-content: flex-start; }
+
+    .cm { display: flex; align-items: flex-start; gap: .45em; line-height: 1.38; padding: .38em .6em; border-radius: .7em;
+          overflow-wrap: anywhere; text-shadow: 0 1px 2px rgba(0,0,0,.85), 0 0 3px rgba(0,0,0,.6);
+          animation: in .35s cubic-bezier(.2,.9,.25,1.1) both; }
+    body.bg .cm { background: rgba(14,17,24,.62); box-shadow: 0 4px 14px rgba(0,0,0,.25); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+    .cm.out { animation: out .6s ease-in forwards; }
+    @keyframes in { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+    @keyframes out { to { opacity: 0; transform: translateX(-12px); } }
+    .cm-logo { flex: none; width: 1.15em; height: 1.15em; margin-top: .13em; }
+    .cm-logo svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
+    .cm-body { min-width: 0; }
+    .cm-user { font-weight: 750; }
+    .cm-sep { color: rgba(255,255,255,.7); }
+    .cm-role { font-size: .62em; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; padding: .1em .45em;
+               border-radius: .5em; margin-right: .4em; vertical-align: .15em; background: rgba(255,255,255,.16); text-shadow: none; }
+    .cm-role.r-owner { background: #e91916; } .cm-role.r-mod { background: #00ad03; }
+    .cm-role.r-vip { background: #e005b9; } .cm-role.r-sub { background: #8a3cf0; }
+    .cm-badge { height: 1.1em; width: auto; margin-right: .25em; vertical-align: -.17em; border-radius: 3px; }
+    .cm-hl { display: inline-block; font-size: .7em; font-weight: 800; padding: .1em .5em; border-radius: .5em; margin-right: .4em;
+             background: linear-gradient(120deg, #ffb400, #ff6a00); color: #1b1200; text-shadow: none; vertical-align: .1em; }
+    .cm.hl:not(.action) { box-shadow: inset 3px 0 0 #ffb400; }
+    .cm.action .cm-text { font-style: italic; }
+    .emote-stack { display: inline-grid; vertical-align: middle; margin: -.25em .05em; }
+    .emote-stack > img { grid-area: 1 / 1; place-self: center; }
+    .emote { height: 1.75em; width: auto; }
+  </style>
+</head>
+<body>
+  <div id="list"></div>
+  <script src="/static/chat-render.js"></script>
+  <script>
+    const url = new URLSearchParams(location.search);
+    const list = document.getElementById("list");
+    let after = 0, first = true, settings = {};
+
+    function opt(key, fallback) {
+      if (url.has(key)) { const v = url.get(key); return v === "0" ? false : v === "1" && typeof fallback === "boolean" ? true : Number(v); }
+      return settings[key] ?? fallback;
+    }
+
+    function applySettings() {
+      document.body.style.fontSize = `${opt("font", 18)}px`;
+      list.style.width = `${opt("width", 420)}px`;
+      document.body.classList.toggle("bg", opt("bg", true) !== false);
+      document.body.classList.toggle("top", url.get("top") === "1");
+    }
+
+    function trim() {
+      const max = opt("max", 8) || 8;
+      const items = [...list.children].filter(el => !el.classList.contains("out"));
+      for (const el of items.slice(0, Math.max(0, items.length - max))) remove(el);
+      // Nicht über den Rand hinaus: ganz oben abgeschnittene Nachrichten entfernen
+      while (list.scrollHeight > window.innerHeight && list.children.length > 1) list.firstElementChild.remove();
+    }
+    function remove(el) {
+      if (el.classList.contains("out")) return;
+      el.classList.add("out");
+      setTimeout(() => el.remove(), 600);
+    }
+
+    async function tick() {
+      try {
+        const d = await (await fetch(`/api/overlay/chat?after=${after}`, { cache: "no-store" })).json();
+        if (d.seq < after) after = 0;            // Tally neu gestartet
+        settings = d.settings || {};
+        applySettings();
+        for (const id of d.removed || []) {      // Moderation: gelöschte Nachrichten verschwinden sofort
+          const el = list.querySelector(`[data-id="${CSS.escape(id)}"]`);
+          if (el) el.remove();
+        }
+        // Beim Start nur die letzten paar Nachrichten zeigen.
+        const msgs = first ? (d.messages || []).slice(-(opt("max", 8) || 8)) : (d.messages || []);
+        for (const m of msgs) {
+          list.insertAdjacentHTML("beforeend", ChatRender.message(m, { logos: opt("logos", true) !== false }));
+          const el = list.lastElementChild;
+          const fade = opt("fade", 0);
+          if (fade > 0) setTimeout(() => remove(el), fade * 1000);
+        }
+        trim();
+        after = d.seq;
+        first = false;
+      } catch (e) { /* Tally gerade nicht erreichbar */ }
+      setTimeout(tick, 1000);
+    }
+    tick();
+  </script>
+</body>
+</html>

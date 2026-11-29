@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import deque
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -266,6 +267,11 @@ def _chat_account(cfg: dict) -> str:
     return "broadcaster" if cfg.get("chat_bot", {}).get("use_broadcaster") else "chat_bot"
 
 
+# Zuletzt von Tally gesendete Chat-Nachrichten (Zeit, Text) - der Live-Chat
+# erkennt daran Tallys eigene Meldungen und kann sie ausblenden.
+SENT_MESSAGES: deque = deque(maxlen=50)
+
+
 async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: str,
                             _retry: bool = True, reply_to: str | None = None) -> bool:
     """Schreibt ``message`` in den Chat; mit ``reply_to`` (Nachrichten-ID) als
@@ -305,6 +311,7 @@ async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: 
             data = body.get("data", [{}])[0]
             if data.get("is_sent"):
                 log.info("Chat: %s", message)
+                SENT_MESSAGES.append((time.time(), message[:500]))
                 return True
             log.warning("Chat-Nachricht abgelehnt: %s", data.get("drop_reason"))
             return False
@@ -585,6 +592,27 @@ async def update_redemption(
 
 
 # --- intern --------------------------------------------------------------
+
+async def get_chat_badges(session: aiohttp.ClientSession, cfg: dict, broadcaster_id: str | None = None) -> dict:
+    """Chat-Badges als ``{"set_id/version": {"url", "title"}}`` - global oder die
+    eigenen des Kanals (Abo-, Bits-Badges). Leeres Ergebnis, wenn kein Zugang."""
+    if not cfg.get("twitch", {}).get("client_id") or not await ensure_valid_token(session, cfg, "broadcaster"):
+        return {}
+    url = f"{HELIX}/chat/badges" + ("" if broadcaster_id else "/global")
+    params = {"broadcaster_id": broadcaster_id} if broadcaster_id else None
+    async with session.get(url, headers=_broadcaster_headers(cfg), params=params) as resp:
+        if resp.status != 200:
+            return {}
+        data = await resp.json(content_type=None)
+    out: dict = {}
+    for badge_set in data.get("data") or []:
+        for v in badge_set.get("versions") or []:
+            out[f"{badge_set.get('set_id')}/{v.get('id')}"] = {
+                "url": v.get("image_url_2x") or v.get("image_url_1x") or "",
+                "title": v.get("title") or badge_set.get("set_id", ""),
+            }
+    return out
+
 
 def _broadcaster_headers(cfg: dict, json: bool = False) -> dict:
     h = {

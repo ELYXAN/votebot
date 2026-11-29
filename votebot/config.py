@@ -102,6 +102,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "manual_vote_user": "Dashboard",
     # Bot automatisch starten, sobald der Server läuft und das Setup komplett ist.
     "autostart_bot": False,
+    # Vote-Einblendungen im OBS-Overlay (/overlay/votes). Farbe und Seltenheit
+    # stehen pro Belohnung im Reward-Eintrag unter "alert".
+    "vote_alerts": {"enabled": True, "volume": 70, "seconds": 6, "scale": 100, "sound": True},
+    # Live-Chat aus Twitch, YouTube und TikTok (Dashboard + OBS-Overlay /overlay/chat).
+    "live_chat": {
+        "twitch": {"enabled": True, "channel": ""},
+        "youtube": {"enabled": False, "channel": "", "api_key": "", "poll_seconds": 10},
+        "tiktok": {"enabled": False, "username": ""},
+        "overlay": {"max": 8, "fade": 0, "font": 18, "logos": True, "width": 420, "bg": True},
+    },
     # PSN-Zugang für den Trophy-Tracker (NPSSO + Tokens, alles geheim).
     "psn": {"npsso": "", "refresh_token": "", "refresh_expires_at": 0,
             "login_online_id": "", "login_account_id": ""},
@@ -120,6 +130,7 @@ SECRET_PATHS = (
     ("openai", "api_key"),
     ("psn", "npsso"),
     ("psn", "refresh_token"),
+    ("live_chat", "youtube", "api_key"),
 )
 
 _lock = threading.Lock()

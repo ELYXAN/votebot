@@ -145,6 +145,7 @@
         <div class="seg" data-view="votes" role="tablist">
           <button data-pane="recent" role="tab">Letzte Votes <span class="seg-n" id="rec-count"></span></button>
           <button data-pane="unmatched" role="tab">Nicht erkannt <span class="seg-n" id="unm-count"></span></button>
+          <button data-pane="alerts" role="tab">OBS-Einblendung</button>
         </div>
 
         <div class="pane" data-pane="recent">
@@ -160,6 +161,55 @@
           <div class="hidden" id="alias-wrap">
             <h3 class="sec-title">Gelernte Schreibweisen</h3>
             <div class="alias-list" id="alias-list"></div>
+          </div>
+        </div>
+
+        <div class="pane" data-pane="alerts" hidden>
+          <div class="tr-ov-layout">
+            <div class="tr-ov-main">
+              <h3 class="sec-title first">Browserquelle in OBS</h3>
+              <ol class="tr-steps">
+                <li>In OBS bei <b>Quellen</b> auf <b>+</b> → <b>Browser</b>.</li>
+                <li>Diese Adresse eintragen, Breite <b>520</b>, Höhe <b>220</b>, und <b>„Audio über OBS steuern“</b> anhaken, damit der Ton im Stream landet:</li>
+              </ol>
+              <div class="code"><span id="va-url"></span><button class="small secondary" onclick="copyVoteOverlayUrl()">Kopieren</button></div>
+              <p class="pane-desc tr-ov-hint">Bei jedem verbuchten Vote fährt eine Einblendung ins Bild: wer gevotet hat, wie viele Punkte, für welches Spiel und auf welchem Platz es jetzt steht. Farbe, Ton und Animation stellst du unten je Belohnung ein.</p>
+
+              <h3 class="sec-title">Je Belohnung</h3>
+              <p class="pane-desc">Die <b>Seltenheit</b> bestimmt Ton und Animation (Loot-Schema: Häufig, Ungewöhnlich, Selten, Episch, Legendär). Die <b>Farbe</b> ist frei wählbar, ohne eigene Farbe gilt die Farbe der Seltenheit. Beim Random Vote kann die Seltenheit dem Würfelergebnis folgen.</p>
+              <div class="surface"><div id="va-rewards"></div></div>
+              <div class="msg" id="msg-va"></div>
+
+              <h3 class="sec-title">Allgemein</h3>
+              <div class="set-list" id="va-set">
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Vote-Einblendungen</span><span class="sr-desc">Schaltet alle Einblendungen ein oder aus.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="va-enabled"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Ton</span><span class="sr-desc">Je seltener, desto aufwendiger: vom kurzen „Pling“ bis zur Fanfare.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="va-sound"></span>
+                </label>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Lautstärke</div><div class="sr-desc">In Prozent (0–100). Feinabstimmung zusätzlich im OBS-Mixer.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="va-volume" min="0" max="100" step="5" aria-label="Lautstärke"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Anzeigedauer</div><div class="sr-desc">Sekunden (3–20). Legendäre Votes bleiben etwas länger, bei vielen Votes auf einmal kürzer.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="va-seconds" min="3" max="20" aria-label="Anzeigedauer"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Größe</div><div class="sr-desc">In Prozent (50–200).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="va-scale" min="50" max="200" step="10" aria-label="Größe"></div>
+                </div>
+              </div>
+
+            </div>
+            <div class="tr-ov-preview-wrap">
+              <h3 class="sec-title first">Vorschau</h3>
+              <div class="tr-ov-preview va-preview"><iframe id="va-frame" title="Vorschau der Vote-Einblendung"></iframe></div>
+              <p class="pane-desc tr-ov-hint">„Test“ zeigt die Einblendung hier und in OBS. Den Ton spielt das Dashboard dabei selbst ab.</p>
+            </div>
           </div>
         </div>
       </section>
@@ -504,6 +554,176 @@
         </div>
       </section>
 
+      <!-- ========== Live-Chat ========== -->
+      <section class="view" data-view="chat" data-title="Live-Chat" hidden>
+        <header class="view-head">
+          <div><h2>Live-Chat</h2><p>Twitch, YouTube und TikTok in einem Chat, mit 7TV-Emotes. Das Logo vor jedem Namen zeigt, woher die Nachricht kommt.</p></div>
+          <div class="head-actions"><div class="chat-status" id="chat-status"></div></div>
+        </header>
+
+        <div class="seg" data-view="chat" role="tablist">
+          <button data-pane="feed" role="tab">Chat</button>
+          <button data-pane="sources" role="tab">Plattformen</button>
+          <button data-pane="filters" role="tab">Filter</button>
+          <button data-pane="overlay" role="tab">OBS-Overlay</button>
+        </div>
+
+        <div class="pane" data-pane="feed">
+          <section class="panel chat-panel">
+            <div class="panel-tool">
+              <div class="chip-toggle" id="chat-filter" role="group" aria-label="Plattform">
+                <button data-p="" class="active">Alle</button>
+                <button data-p="twitch">Twitch</button>
+                <button data-p="youtube">YouTube</button>
+                <button data-p="tiktok">TikTok</button>
+              </div>
+              <label class="inline-switch chat-show-hidden" title="Gefilterte Nachrichten blass im Verlauf zeigen (im Overlay fehlen sie immer)"><input type="checkbox" role="switch" id="chat-show-hidden" checked> Ausgeblendete zeigen</label>
+              <span class="muted chat-emotes" id="chat-emotes"></span>
+            </div>
+            <div class="chat-list" id="chat-list"><div class="li-empty" id="chat-empty">Noch keine Nachrichten. Sobald im Chat geschrieben wird, erscheint es hier.</div></div>
+            <button class="chat-jump hidden" id="chat-jump" onclick="chatJump()">Neue Nachrichten ↓</button>
+          </section>
+        </div>
+
+        <div class="pane" data-pane="sources" hidden>
+          <div class="tr-account">
+            <h3 class="sec-title first"><span class="chat-plat-h" data-logo="twitch"></span>Twitch</h3>
+            <div class="set-list">
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Twitch-Chat anzeigen</span><span class="sr-desc">Liest den Chat ohne Anmeldung mit (nur lesen).</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="cs-tw-on"></span>
+              </label>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Kanal</div><div class="sr-desc">Leer lassen = dein verbundener Twitch-Kanal.</div></div>
+                <div class="sr-ctrl"><input type="text" id="cs-tw-ch" maxlength="25" aria-label="Twitch-Kanal"></div>
+              </div>
+            </div>
+
+            <h3 class="sec-title"><span class="chat-plat-h" data-logo="youtube"></span>YouTube</h3>
+            <div class="set-list">
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">YouTube-Chat anzeigen</span><span class="sr-desc">Über die offizielle YouTube-API. Tally sucht selbst nach deinem laufenden Livestream.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="cs-yt-on"></span>
+              </label>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Kanal oder Stream</div><div class="sr-desc">Dein Handle (z. B. <code>@deinkanal</code>), die Kanal-Adresse oder direkt der Link zum Livestream.</div></div>
+                <div class="sr-ctrl"><input type="text" id="cs-yt-ch" maxlength="200" placeholder="@deinkanal" aria-label="YouTube-Kanal"></div>
+              </div>
+              <div class="set-row tr-npsso-row">
+                <div class="sr-text"><div class="sr-label">API-Schlüssel</div>
+                  <div class="sr-desc">
+                    <ol class="tr-steps small">
+                      <li>In der <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a> ein Projekt anlegen und „YouTube Data API v3“ aktivieren.</li>
+                      <li>Unter <i>APIs &amp; Dienste → Anmeldedaten</i> „API-Schlüssel erstellen“ und hier einfügen.</li>
+                    </ol>
+                    Kostenlos. Das Tageskontingent reicht bei 10 s Abfrage-Takt für gut 5 Stunden Stream.
+                  </div>
+                </div>
+                <div class="sr-ctrl"><input type="password" id="cs-yt-key" autocomplete="off" spellcheck="false" aria-label="YouTube-API-Schlüssel"></div>
+              </div>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Abfrage-Takt</div><div class="sr-desc">Sekunden (5–60). Kürzer = schneller im Chat, verbraucht aber mehr Kontingent (je Abfrage 5 von 10.000 Einheiten am Tag).</div></div>
+                <div class="sr-ctrl"><input type="number" id="cs-yt-poll" min="5" max="60" aria-label="YouTube-Abfrage-Takt"></div>
+              </div>
+            </div>
+
+            <h3 class="sec-title"><span class="chat-plat-h" data-logo="tiktok"></span>TikTok</h3>
+            <div class="set-list">
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">TikTok-Chat anzeigen</span><span class="sr-desc">TikTok hat keine offizielle Schnittstelle. Tally nutzt die Bibliothek TikTokLive, die die Verbindung über den Dienst Euler Stream beglaubigen lässt (dabei geht dein TikTok-Name an diesen Dienst).</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="cs-tt-on"></span>
+              </label>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">TikTok-Name</div><div class="sr-desc">Dein @-Name, z. B. <code>@deinname</code>.</div></div>
+                <div class="sr-ctrl"><input type="text" id="cs-tt-user" maxlength="25" placeholder="@deinname" aria-label="TikTok-Name"></div>
+              </div>
+            </div>
+            <div class="form-actions chat-save"><button onclick="chatSaveSources()">Speichern und verbinden</button></div>
+            <div class="msg" id="msg-chat-src"></div>
+          </div>
+        </div>
+
+        <div class="pane" data-pane="filters" hidden>
+          <div class="tr-account">
+            <p class="pane-desc">Ausgeblendete Nachrichten erscheinen nicht im OBS-Overlay. Im Chat-Verlauf hier bleiben sie blass sichtbar, mit dem Grund daneben. Änderungen gelten für neue Nachrichten und speichern sich sofort.</p>
+            <div class="set-list" id="cf-set">
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Tallys eigene Meldungen</span><span class="sr-desc">Vote-Bestätigungen, Antworten auf Befehle und Meilensteine, die Tally selbst in den Chat schreibt.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="cf-tally"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Bots</span><span class="sr-desc">Bekannte Chat-Bots wie StreamElements, Nightbot, Moobot, Fossabot, Streamlabs, Sery_Bot, SoundAlerts, Ko-fi und viele mehr.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="cf-bots"></span>
+              </label>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Weitere Bots</div><div class="sr-desc">Eigene Namen, mit Komma getrennt. Gilt für alle Plattformen.</div></div>
+                <div class="sr-ctrl"><input type="text" id="cf-botnames" maxlength="1000" placeholder="z. B. meinbot, quizbot" aria-label="Weitere Bots"></div>
+              </div>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Befehle</span><span class="sr-desc">Nachrichten, die mit <code>!</code> beginnen, z. B. <code>!votes</code>, <code>!discord</code>, <code>!top</code>.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="cf-commands"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Links</span><span class="sr-desc">Nachrichten mit Internet-Adressen (Schutz vor Werbung und Spam im Bild).</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="cf-links"></span>
+              </label>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Wortfilter</div><div class="sr-desc">Nachrichten mit diesen Wörtern oder Wortteilen, mit Komma getrennt (Groß-/Kleinschreibung egal).</div></div>
+                <div class="sr-ctrl"><input type="text" id="cf-words" maxlength="1000" placeholder="z. B. spoiler, follower kaufen" aria-label="Wortfilter"></div>
+              </div>
+            </div>
+            <div class="msg" id="msg-chat-filter"></div>
+          </div>
+        </div>
+
+        <div class="pane" data-pane="overlay" hidden>
+          <div class="tr-ov-layout">
+            <div class="tr-ov-main">
+              <h3 class="sec-title first">Browserquelle in OBS</h3>
+              <ol class="tr-steps">
+                <li>In OBS bei <b>Quellen</b> auf <b>+</b> → <b>Browser</b>.</li>
+                <li>Diese Adresse eintragen, z. B. Breite <b>440</b>, Höhe <b>600</b>, und die Quelle unter deine Facecam ziehen:</li>
+              </ol>
+              <div class="code"><span id="co-url"></span><button class="small secondary" onclick="copyChatOverlayUrl()">Kopieren</button></div>
+              <p class="pane-desc tr-ov-hint">Neue Nachrichten erscheinen unten, ältere rutschen nach oben. Gelöschte Nachrichten (Timeout, Bann) verschwinden auch im Overlay sofort.</p>
+
+              <h3 class="sec-title">Aussehen</h3>
+              <div class="set-list" id="co-set">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Nachrichten gleichzeitig</div><div class="sr-desc">Höchstens so viele stehen untereinander (1–30).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="co-max" min="1" max="30" aria-label="Nachrichten gleichzeitig"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Ausblenden nach</div><div class="sr-desc">Sekunden, bis eine Nachricht verschwindet (0 = stehen lassen).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="co-fade" min="0" max="600" step="5" aria-label="Ausblenden nach"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Schriftgröße</div><div class="sr-desc">In Pixel (10–48). Emotes wachsen mit.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="co-font" min="10" max="48" aria-label="Schriftgröße"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Breite</div><div class="sr-desc">In Pixel (200–1200), am besten so breit wie deine Facecam.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="co-width" min="200" max="1200" step="10" aria-label="Breite"></div>
+                </div>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Plattform-Logos</span><span class="sr-desc">Twitch-, YouTube- oder TikTok-Logo vor jedem Namen.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="co-logos"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Hintergrund</span><span class="sr-desc">Halbdurchsichtige Fläche hinter jeder Nachricht, besser lesbar auf unruhigem Bild.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="co-bg"></span>
+                </label>
+              </div>
+              <div class="form-actions tr-ov-actions"><button class="secondary" onclick="chatTest()">Beispielnachrichten schicken</button></div>
+            </div>
+            <div class="tr-ov-preview-wrap">
+              <h3 class="sec-title first">Vorschau</h3>
+              <div class="tr-ov-preview"><iframe id="co-frame" title="Vorschau des Chat-Overlays"></iframe></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ========== Verlauf ========== -->
       <section class="view" data-view="history" data-title="Verlauf" hidden>
         <header class="view-head">
@@ -694,6 +914,10 @@
 
   <script src="/static/common.js"></script>
   <script src="/static/charts.js"></script>
+  <script src="/static/chat-render.js"></script>
+  <script src="/static/live-chat.js"></script>
+  <script src="/static/vote-sounds.js"></script>
+  <script src="/static/vote-alerts.js"></script>
   <script src="/static/tracker.js"></script>
   <script src="/static/app.js"></script>
 </body>

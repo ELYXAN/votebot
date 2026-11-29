@@ -1243,7 +1243,7 @@ $("sug-list").addEventListener("click", async (ev) => {
 });
 
 // --- Navigation: Bereiche als Tabs (Adresse #dashboard, #votes, …) ---
-const VIEWS = ["dashboard", "votes", "games", "trophy", "tracker", "history", "log", "settings"];
+const VIEWS = ["dashboard", "votes", "games", "trophy", "tracker", "chat", "history", "log", "settings"];
 let _prefilling = false;   // Einstellungen werden gerade vorbefüllt -> nicht speichern
 
 // Adresse: #bereich oder #bereich/unterbereich (z. B. #settings/rewards).
@@ -1277,6 +1277,8 @@ function showView(hash) {
   // Daten, die nur in diesem Bereich zu sehen sind, frisch holen
   if (name === "trophy") loadTrophy();
   trackerViewChanged(name, pane);
+  voteAlertsViewChanged(name, pane);
+  chatViewChanged(name, pane);
   if (name === "games") { loadSuggestions(); loadPlayed(); }
   if (name === "history") loadSessions();
   if (name === "settings") loadBackups();

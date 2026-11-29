@@ -48,6 +48,17 @@ $PIP install --quiet --disable-pip-version-check --no-deps \
   --target "$STAGE/python/Lib/site-packages" \
   --platform win_amd64 --python-version "${PY_VERSION%.*}" --implementation cp --abi "cp${PY_VERSION%%.*}$(echo "$PY_VERSION" | cut -d. -f2)" \
   --only-binary=:all: -r "$HERE/requirements-win.txt"
+# Reine Python-Pakete ohne veröffentlichtes Wheel: hier zu Wheels bauen
+# (plattformunabhängig, py3-none-any) und ebenso ohne Abhängigkeiten einspielen.
+PURE_WHEELS="$CACHE/pure-wheels"
+rm -rf "$PURE_WHEELS"; mkdir -p "$PURE_WHEELS"
+$PIP wheel --quiet --disable-pip-version-check --no-deps --no-binary=:all: \
+  -w "$PURE_WHEELS" -r "$HERE/requirements-win-pure.txt"
+if ls "$PURE_WHEELS"/*.whl | grep -v -- '-py3-none-any\.whl$\|-py2\.py3-none-any\.whl$' | grep -q .; then
+  echo "FEHLER: requirements-win-pure.txt enthält ein Paket mit kompiliertem Code." >&2; exit 1
+fi
+$PIP install --quiet --disable-pip-version-check --no-deps \
+  --target "$STAGE/python/Lib/site-packages" "$PURE_WHEELS"/*.whl
 rm -rf "$STAGE/python/Lib/site-packages/bin"
 find "$STAGE/python" -name '__pycache__' -type d -prune -exec rm -rf {} +
 

@@ -232,7 +232,7 @@ function renderTrackerTitles() {
     const icon = trImg(t.icon);
     const on = t.np_id === current;
     return `<div class="li tr-title${on ? " next" : ""}" data-np="${esc(t.np_id)}">
-      <span class="li-lead tr-gicon">${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+      <span class="li-lead tr-gicon"${icon ? ` style="--bg:url('${esc(encodeURI(icon).replace(/'/g, "%27"))}')"` : ""}>${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
       <span class="li-main"><b>${esc(t.name)}</b><small>${esc(trPlatLabel(t.platform))} · ${got}/${total} Trophäen · ${t.progress} %${last ? ` · zuletzt ${esc(last)}` : ""}</small></span>
       <span class="li-act">${on ? '<span class="li-tag">läuft</span>' : '<button class="small secondary" data-act="pick">Auswählen</button>'}</span>
     </div>`;

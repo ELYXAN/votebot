@@ -1,0 +1,4 @@
+# Reine Python-Pakete ohne veröffentlichtes Wheel. build.sh baut sie selbst zu
+# py3-none-any-Wheels (kein kompilierter Code erlaubt) und spielt sie mit ein.
+# TikTok-Live-Chat (TikTokLive):
+protobuf3-to-dict==0.1.5

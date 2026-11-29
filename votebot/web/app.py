@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -17,7 +18,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from .. import config as cfg_mod
+from .. import alerts as alerts_mod
 from .. import lifecycle, logging_setup, psn, trophyhour, twitch
+from ..livechat import ChatHub
 from ..tracker import TrophyTracker
 from .. import suggestions as suggest_mod
 from ..bot import VoteBot
@@ -43,6 +46,7 @@ class AppState:
         self.psn = psn.PSNClient(self.cfg, cfg_mod.save_config)
         self.tracker = TrophyTracker(self.cfg, self.psn, cfg_mod.save_config, cfg_mod.TROPHY_MANUAL_FILE)
         self.bot.tracker = self.tracker  # für den Chat-Befehl !trophies
+        self.chat = ChatHub(self.cfg, cfg_mod.save_config)
 
 
 state = AppState()
@@ -61,7 +65,9 @@ async def lifespan(app: FastAPI):
             log.error("Auto-Start des Bots fehlgeschlagen: %s", e)
     state.updates.start(lambda: state.cfg.get("update_check", True))
     state.tracker.start()  # Trophy-Tracker weiterlaufen lassen, falls ein Spiel gewählt ist
+    state.chat.start()     # Live-Chat (Twitch/YouTube/TikTok) mitlesen
     yield
+    state.chat.stop()
     state.tracker.stop()
     await state.updates.stop()
     await state.bot.stop()
@@ -100,6 +106,18 @@ async def index():
 @app.get("/setup", response_class=HTMLResponse)
 async def setup_page():
     return FileResponse(os.path.join(TEMPLATE_DIR, "setup.html"))
+
+
+@app.get("/overlay/chat", response_class=HTMLResponse)
+async def overlay_chat_page():
+    """OBS-Browserquelle: gemeinsamer Chat aller Plattformen (transparent)."""
+    return FileResponse(os.path.join(TEMPLATE_DIR, "overlay-chat.html"))
+
+
+@app.get("/overlay/votes", response_class=HTMLResponse)
+async def overlay_votes_page():
+    """OBS-Browserquelle: Einblendung bei jedem Vote (transparent, mit Ton)."""
+    return FileResponse(os.path.join(TEMPLATE_DIR, "overlay-votes.html"))
 
 
 @app.get("/overlay/trophies", response_class=HTMLResponse)
@@ -1033,6 +1051,159 @@ async def tracker_test_popup():
 @app.get("/api/overlay/trophies")
 async def overlay_data():
     return state.tracker.overlay()
+
+
+# --- Vote-Einblendungen (OBS) ---------------------------------------------
+@app.get("/api/vote-alerts")
+async def vote_alerts_state():
+    rewards = [{"reward_id": r["reward_id"], "title": r.get("title", ""), "kind": r.get("kind"),
+                "weight": r.get("weight", 1), "alert": alerts_mod.reward_alert(r)}
+               for r in state.cfg.get("rewards", []) if r.get("kind") in alerts_mod.COUNTED_KINDS]
+    return {"settings": state.bot.alerts.settings, "rewards": rewards,
+            "rarities": [{"key": k, "label": alerts_mod.RARITY_LABEL[k], "color": alerts_mod.RARITY_COLOR[k]}
+                         for k in alerts_mod.RARITIES]}
+
+
+@app.post("/api/vote-alerts/settings")
+async def vote_alerts_settings(payload: dict):
+    s = state.bot.alerts.settings
+    for key in ("enabled", "sound"):
+        if key in payload:
+            s[key] = bool(payload[key])
+    for key, lo, hi in (("volume", 0, 100), ("seconds", 3, 20), ("scale", 50, 200)):
+        if key in payload:
+            try:
+                s[key] = max(lo, min(hi, int(payload[key])))
+            except (TypeError, ValueError):
+                return JSONResponse({"error": "Bitte eine Zahl eingeben."}, status_code=400)
+    cfg_mod.save_config(state.cfg)
+    return {"ok": True}
+
+
+@app.post("/api/rewards/{reward_id}/alert")
+async def reward_alert_set(reward_id: str, payload: dict):
+    reward = next((r for r in state.cfg.get("rewards", []) if r.get("reward_id") == reward_id), None)
+    if not reward or reward.get("kind") not in alerts_mod.COUNTED_KINDS:
+        return JSONResponse({"error": "Belohnung nicht gefunden oder zählt keine Votes."}, status_code=404)
+    try:
+        changes = alerts_mod.validate(payload, reward["kind"])
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    reward.setdefault("alert", {}).update(changes)
+    cfg_mod.save_config(state.cfg)
+    return {"ok": True, "alert": alerts_mod.reward_alert(reward)}
+
+
+@app.post("/api/vote-alerts/test")
+async def vote_alerts_test(payload: dict):
+    try:   # echter Spielname fürs Beispiel, wenn das Sheet erreichbar ist
+        games = state.bot.sheets.games_list if state.bot.sheets.ready else []
+    except Exception:  # noqa: BLE001
+        games = []
+    try:
+        ev = state.bot.alerts.test(payload.get("reward_id") or "", games[0] if games else "Beispielspiel")
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, "event": ev}
+
+
+@app.get("/api/overlay/votes")
+async def overlay_votes_data():
+    return state.bot.alerts.overlay()
+
+
+# --- Live-Chat ----------------------------------------------------------------
+@app.get("/api/chat")
+async def chat_messages(after: int = 0):
+    return state.chat.since(after)
+
+
+@app.get("/api/overlay/chat")
+async def overlay_chat_data(after: int = 0):
+    return {**state.chat.since(after, limit=50, include_hidden=False), "settings": state.chat.settings["overlay"]}
+
+
+@app.get("/api/chat/settings")
+async def chat_settings_get():
+    return {"settings": state.chat.public_settings(), "status": state.chat.status,
+            "emotes": len(state.chat.seventv.emotes), "badges": len(state.chat.badges),
+            "seventv_error": state.chat.seventv.error}
+
+
+def _clean_text(v, limit: int = 120) -> str:
+    return str(v or "").strip()[:limit]
+
+
+@app.post("/api/chat/settings")
+async def chat_settings_set(payload: dict):
+    s = state.chat.settings
+    tw, yt, tt, ov = (payload.get(k) for k in ("twitch", "youtube", "tiktok", "overlay"))
+    if isinstance(tw, dict):
+        if "enabled" in tw:
+            s["twitch"]["enabled"] = bool(tw["enabled"])
+        if "channel" in tw:
+            ch = _clean_text(tw["channel"], 40).lstrip("#@").lower()
+            if ch and not re.fullmatch(r"[a-z0-9_]{3,25}", ch):
+                return JSONResponse({"error": "Ungültiger Twitch-Kanal."}, status_code=400)
+            s["twitch"]["channel"] = ch
+    if isinstance(yt, dict):
+        if "enabled" in yt:
+            s["youtube"]["enabled"] = bool(yt["enabled"])
+        if "channel" in yt:
+            s["youtube"]["channel"] = _clean_text(yt["channel"], 200)
+        if yt.get("api_key"):
+            key = _clean_text(yt["api_key"], 100)
+            if not re.fullmatch(r"[A-Za-z0-9_-]{30,60}", key):
+                return JSONResponse({"error": "Das sieht nicht nach einem YouTube-API-Schlüssel aus."}, status_code=400)
+            s["youtube"]["api_key"] = key
+        if "poll_seconds" in yt:
+            try:
+                s["youtube"]["poll_seconds"] = max(5, min(60, int(yt["poll_seconds"])))
+            except (TypeError, ValueError):
+                pass
+    if isinstance(tt, dict):
+        if "enabled" in tt:
+            s["tiktok"]["enabled"] = bool(tt["enabled"])
+        if "username" in tt:
+            name = _clean_text(tt["username"], 40).lstrip("@")
+            if name and not re.fullmatch(r"[A-Za-z0-9._]{2,24}", name):
+                return JSONResponse({"error": "Ungültiger TikTok-Name."}, status_code=400)
+            s["tiktok"]["username"] = name
+    if isinstance(ov, dict):
+        for key, lo, hi in (("max", 1, 30), ("fade", 0, 600), ("font", 10, 48), ("width", 200, 1200)):
+            if key in ov:
+                try:
+                    s["overlay"][key] = max(lo, min(hi, int(ov[key])))
+                except (TypeError, ValueError):
+                    pass
+        for key in ("logos", "bg"):
+            if key in ov:
+                s["overlay"][key] = bool(ov[key])
+    fl = payload.get("filters")
+    if isinstance(fl, dict):
+        for key in ("tally", "bots", "commands", "links"):
+            if key in fl:
+                s["filters"][key] = bool(fl[key])
+        for key in ("bot_names", "words"):
+            if key in fl:
+                s["filters"][key] = _clean_text(fl[key], 1000)
+    cfg_mod.save_config(state.cfg)
+    if any(isinstance(x, dict) for x in (tw, yt, tt)):
+        state.chat.start()   # Quellen mit den neuen Einstellungen neu verbinden
+    return {"ok": True}
+
+
+@app.post("/api/chat/test")
+async def chat_test():
+    """Beispielnachrichten aller Plattformen (zum Einrichten des Overlays)."""
+    emotes = list(state.chat.seventv.emotes)[:3]
+    e = " ".join(emotes)
+    samples = [("twitch", "Streamfan", f"Hallo aus dem Twitch-Chat {e}".strip()),
+               ("youtube", "YT Zuschauer", "Grüße von YouTube!"),
+               ("tiktok", "tiktok.fan", f"Ich schaue auf TikTok zu {emotes[0] if emotes else ''}".strip())]
+    for platform, user, text in samples:
+        state.chat.add(platform, user, text, msg_id=f"test-{platform}-{time.time()}")
+    return {"ok": True}
 
 
 # --- Bot-Steuerung -------------------------------------------------------
