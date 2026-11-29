@@ -1,0 +1,8 @@
+# GitGuardian / ggshield: bekannte, öffentliche Werte, die kein Geheimnis sind.
+version: 2
+secret:
+  ignored-matches:
+    # App-Kennung der offiziellen PlayStation-App (öffentlich, u. a. in PSNAWP);
+    # gibt ohne den NPSSO des Nutzers keinen Zugriff auf ein Konto.
+    - name: PlayStation-App-Kennung (öffentlich)
+      match: ucPjka5tntB2KqsP

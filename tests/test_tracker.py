@@ -380,3 +380,18 @@ def test_link_explains_error_page():
     c, _, _ = client_with(lambda *a: FakeResp())
     with pytest.raises(psn.PSNAuthError, match="noch nicht angemeldet"):
         run(c.link('{"error":"invalid_grant","error_description":"Invalid login"}'))
+
+
+def test_token_request_authenticates_app():
+    seen = []
+
+    def handler(method, url, kw):
+        seen.append(kw["headers"]["Authorization"])
+        return FakeResp(200, {"access_token": "acc", "expires_in": 3600})
+
+    c, _, _ = client_with(handler, {"refresh_token": "r", "refresh_expires_at": 9e12})
+    run(c._token())
+    import base64
+    kind, value = seen[0].split(" ", 1)
+    assert kind == "Basic"
+    assert base64.b64decode(value).decode() == f"{psn.CLIENT_ID}:{psn.APP_TAG}"

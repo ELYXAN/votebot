@@ -26,6 +26,7 @@ Tokens und NPSSO landen nie im Log und gehen nie ans Frontend.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import re
 import time
@@ -48,8 +49,11 @@ NPSSO_URL = "https://ca.account.sony.com/api/v1/ssocookie"
 CLIENT_ID = "09515159-7237-4370-9b40-3806e67c0891"
 SCOPE = "psn:mobile.v2.core psn:clientapp"
 REDIRECT = "com.scee.psxandroid.scecompcall://redirect"
-# Öffentlich bekannte Kennung der PlayStation-App (client_id:client_secret).
-BASIC_AUTH = "Basic MDk1MTUxNTktNzIzNy00MzcwLTliNDAtMzgwNmU2N2MwODkxOnVjUGprYTV0bnRCMktxc1A="
+# Zweiter Teil der App-Kennung der offiziellen PlayStation-App. Sie steckt in
+# jeder Kopie der App, ist öffentlich bekannt (z. B. PSNAWP) und gibt allein
+# keinen Zugriff auf ein Konto - dafür braucht es immer den NPSSO des Nutzers.
+# Der Anmelde-Header entsteht erst zur Laufzeit (app_auth_header).
+APP_TAG = "ucPjka5tntB2KqsP"
 TOKEN_UA = "com.sony.snei.np.android.sso.share.oauth.versa.USER_AGENT"
 API_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
@@ -78,6 +82,11 @@ class PSNPrivateError(PSNError):
 
 class PSNNotFound(PSNError):
     pass
+
+
+def app_auth_header() -> str:
+    """Anmeldung der App selbst am Token-Endpunkt (HTTP Basic, client_id:Kennung)."""
+    return "Basic " + base64.b64encode(f"{CLIENT_ID}:{APP_TAG}".encode()).decode()
 
 
 # --- Plattform-Helfer ------------------------------------------------------
@@ -200,7 +209,7 @@ class PSNClient:
         })
 
     async def _token_request(self, data: dict) -> None:
-        headers = {"Authorization": BASIC_AUTH, "User-Agent": TOKEN_UA,
+        headers = {"Authorization": app_auth_header(), "User-Agent": TOKEN_UA,
                    "Content-Type": "application/x-www-form-urlencoded"}
         async with self.session_factory() as s:
             async with s.post(f"{AUTH_BASE}/token", data=data, headers=headers) as r:
