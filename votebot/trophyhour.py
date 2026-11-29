@@ -265,6 +265,28 @@ class TrophyHour:
         return {"available": True, "positions": mine, "queue": len(ov["queue"]), "last_date": ov["last_date"]}
 
     # Schreiben ------------------------------------------------------------------
+    async def create_sheet(self) -> dict:
+        """Legt das Blatt „Trophy Hour Liste“ mit Kopfzeile an, falls es noch fehlt.
+        Ein vorhandenes Blatt bleibt unangetastet."""
+        async with self._lock:
+            def _do():
+                ws = self._ws()
+                if ws is not None:
+                    return {"created": False, "sheet": ws.title}
+                ws = self.sheets.spreadsheet.add_worksheet(title=SHEET_TITLES[0], rows=200, cols=len(NEW_HEADER))
+                ws.update(values=[NEW_HEADER], range_name="A1", raw=True)
+                try:
+                    ws.format("A1:E1", {"textFormat": {"bold": True}})
+                    ws.freeze(rows=1)
+                except Exception:  # noqa: BLE001 – nur Optik, das Blatt ist trotzdem nutzbar
+                    pass
+                return {"created": True, "sheet": ws.title}
+            result = await asyncio.to_thread(_do)
+            self._changed()
+        if result["created"]:
+            log.info("Blatt „%s“ für die Trophy Hour angelegt.", result["sheet"])
+        return result
+
     async def book(self, user: str, psn: str) -> dict:
         """Trägt eine Buchung am Ende der Liste ein. Gibt Folgennummer und
         Warteschlangenplatz zurück. Wirft ``LookupError`` ohne Blatt."""

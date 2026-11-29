@@ -80,15 +80,23 @@ Der Wizard führt dich Schritt für Schritt – jeder wird direkt im Browser erl
 3. **Chat-Account wählen** – Benachrichtigungen über deinen eigenen Account oder einen
    separaten Bot-Account.
 4. **Belohnungen anlegen** – Tally erstellt die Kanalpunkte-Belohnungen (Normaler Vote,
-   Super Vote, …) direkt auf deinem Kanal. Namen, Kosten und Vote-Gewicht sind einstellbar.
-5. **Google Sheet verbinden** – Service-Account-JSON hochladen, Sheet-Link eintragen,
-   Verbindung testen. Fertig.
-6. **AI-Chat (optional)** – OpenAI-Key hinterlegen oder überspringen.
+   Super Vote, Random Vote, Trophy Hour, Vorschläge …) direkt auf deinem Kanal. Namen,
+   Kosten und Vote-Gewicht sind einstellbar; eigene Belohnungen lassen sich frei anlegen.
+5. **Google Sheet verbinden** – Service-Account-JSON hochladen (entfällt, wenn er
+   mitgeliefert ist), Sheet-Link eintragen, Verbindung testen. Für die Trophy Hour legt
+   Tally auf Wunsch das Blatt „Trophy Hour Liste“ an.
+6. **AI-Chat (optional)** – OpenAI-Key hinterlegen oder überspringen. Empfohlenes Modell:
+   `gpt-6-luna` (`gpt-4o` schaltet OpenAI am 14.01.2027 ab).
+7. **Fertig** – Übersicht mit Status aller Extras (Vote-Einblendung, Trophy Hour,
+   Trophy-Tracker, Death Counter, Live-Chat) und Sprungknöpfen ins Dashboard, dazu alle
+   Chat-Befehle zum Weitergeben.
 
 > 💡 **Warum legt Tally die Belohnungen selbst an?** Twitch erlaubt es nur, Belohnungen
 > über die API als „erledigt" zu markieren, wenn sie von *derselben* App erstellt wurden.
 > Deshalb erstellt Tally sie für dich – direkt auf Twitch angelegte Belohnungen
-> ließen sich nicht verwalten (z. B. keine Punkte-Erstattung).
+> ließen sich nicht verwalten (z. B. keine Punkte-Erstattung). Tally zeigt solche
+> Belohnungen im Assistenten und unter *Votes → Belohnungen* an; gleichnamige alte vorher
+> auf Twitch umbenennen oder löschen.
 
 ---
 
@@ -128,7 +136,7 @@ Jeder Bereich hat eine eigene Adresse, z. B. `localhost:17563/#trophy`.
 
 - **Dashboard** – Kennzahlen, Top-Spiele, Meistgevotet und Vote-Verteilung der Session, Voter
 - **Votes** – Manueller Vote, Vote-Event (×2/×3), letzte Votes umbuchen/zurücknehmen, nicht erkannte Eingaben zuordnen,
-  OBS-Einblendung für Votes (siehe unten)
+  OBS-Einblendung für Votes (siehe unten), neue Kanalpunkte-Belohnungen anlegen
 - **Spiele** – Spielvorschläge prüfen, Spiel gespielt (Hall of Fame), neues Spiel aufnehmen
 - **Trophy Hour** – Warteschlange für den Podcast: Zuschauer buchen eine Folge per
   Kanalpunkte (Eingabe: PSN-ID), im Dashboard wird die Folge abgehakt, mit Datum
@@ -136,12 +144,17 @@ Jeder Bereich hat eine eigene Adresse, z. B. `localhost:17563/#trophy`.
   Im Chat zeigt `!th` den eigenen Platz.
 - **Trophy-Tracker** – verfolgt die Trophäen des Streamers im gerade gespielten Spiel
   über PSN und blendet sie per OBS-Browserquelle ein (siehe unten)
+- **Death Counter** – zählt die Tode je Spiel per Tastenkürzel, Chat-Befehl oder
+  automatisch über das Spielbild in OBS, mit OBS-Overlay (siehe unten)
 - **Live-Chat** – Twitch, YouTube und TikTok in einem Chat mit Plattform-Logos und
   7TV-Emotes, dazu ein OBS-Overlay (siehe unten)
 - **Verlauf** – alle Stream-Sessions
 - **Live-Log** – alle Ereignisse in Echtzeit, Filter für Warnungen und Fehler
 - **Einrichtung** – der Assistent für Twitch, Chat, Belohnungen und Google Sheet
 - **Einstellungen** – Bot, Chat, Belohnungen (inkl. Einlöse-Grenze), Sheet-Sicherungen, AI, Updates; speichern sich sofort
+
+Oben rechts schaltet ein Schalter (Sonne/Mond) zwischen hellem und dunklem Design um;
+die Wahl merkt sich der Browser. Die OBS-Overlays bleiben davon unberührt.
 
 **Spielvorschläge:** Mit den Belohnungsarten „Vorschlag Platin Playlist (kurz)“
 und „Vorschlag Platin Playlist“ schlagen Zuschauer Spiele vor. Steht das Spiel
@@ -211,6 +224,33 @@ abhaken; nach dem nächsten Sync übernimmt Tally den echten PSN-Stand. PS5-Spie
 laufen über den Dienst `trophy2`, PS3/PS4 über `trophy`; Fortschritts-Trophäen
 (z. B. 73/300) gibt es nur auf der PS5. Im Chat zeigt `!trophies` den Stand.
 
+### 💀 Death Counter
+
+Einschalten oben rechts im Bereich *Death Counter*. Jedes Spiel hat einen eigenen
+Zähler; ist im Trophy-Tracker ein Spiel gewählt, zählt Tally dort (abschaltbar). Eine
+Session endet nach 4 Stunden ohne Tod oder per „Neue Session“. Gezählt wird über:
+
+- **Knöpfe** im Dashboard (+1 / −1, Zähler von Hand ändern).
+- **Tastenkürzel** (nur Windows, systemweit): Standard `Strg+Umschalt+F9` (+1) und
+  `Strg+Umschalt+F10` (−1), unter *Kürzel & Chat* änderbar. Auf anderen Systemen per
+  `POST /api/deaths/add` mit `{"source": "remote"}`.
+- **Chat:** `!death` (auch `!tod`) zählt – je nach Einstellung nur Streamer und Mods,
+  zusätzlich VIPs, oder alle; `!death -1` zieht ab, `!deaths` zeigt den Stand für alle.
+  Melden mehrere denselben Tod innerhalb von 5 s (einstellbar), zählt nur die erste Meldung.
+- **Automatisch** (*Death Counter → Automatisch*): Tally verbindet sich mit dem
+  WebSocket-Server von OBS (ab OBS 28 eingebaut: *Werkzeuge → WebSocket-Server-Einstellungen*),
+  holt ca. 3× pro Sekunde ein kleines Standbild der Capture-Quelle und vergleicht einen
+  Ausschnitt mit einem gespeicherten **Todesbild** (z. B. „YOU DIED“). Einrichten je Spiel:
+  im Spiel sterben, „Standbild aufnehmen“, Rahmen um den Schriftzug ziehen, speichern.
+  Der Vergleich (normierte Kreuzkorrelation) ist unabhängig von Helligkeit und Auflösung;
+  Schwelle und Pause nach einem Tod sind einstellbar, die Live-Anzeige zeigt den aktuellen
+  Wert. Gedacht für Spiele mit festem Todesbildschirm (Souls-likes).
+
+OBS: Browserquelle `http://localhost:17563/overlay/deaths` (520 × 200). Darstellung Karte
+oder schlicht, Beschriftung, Spiel, Session-Zähler, Größe; bei jedem Tod wackelt der
+Totenkopf, die Zahl rollt hoch und ein „+1“ steigt auf. Zähler und Todesbilder liegen in
+`deaths.json` im Datenordner.
+
 ---
 
 ## 💬 Chat-Befehle
@@ -225,6 +265,8 @@ Abschaltbar unter Einstellungen → Chat. Tally antwortet direkt auf die Nachric
 | `!info <Spiel>` | Plattform, Besonderheiten usw. aus dem Sheet und der Platz |
 | `!th` | Eigener Platz in der Trophy-Hour-Warteschlange (auch `!trophyhour`) |
 | `!trophies` | Trophäen-Stand im aktuellen Spiel (Trophy-Tracker, auch `!trophäen`) |
+| `!death` / `!death -1` | Tod zählen bzw. abziehen (Death Counter, nur Berechtigte, auch `!tod`) |
+| `!deaths` | Tode im aktuellen Spiel und in dieser Session (auch `!tode`) |
 | `!tally` | Übersicht der Befehle (auch `!befehle`) |
 
 Dazu meldet Tally auf Wunsch **Meilensteine** (neuer Spitzenreiter, 100/250/500 Votes …),
@@ -278,12 +320,16 @@ votebot/
   sheets.py         Google-Sheets-Anbindung, Sicherungen, Hall of Fame
   matching.py       Spielnamen erkennen (auch mit Tippfehlern)
   bot.py            Kern-Bot (Listener + Verarbeitung, Events, Meilensteine)
-  commands.py       Chat-Befehle (!top, !rang, !votes, !info, !th, !trophies, !tally)
+  commands.py       Chat-Befehle (!top, !rang, !votes, !info, !th, !trophies, !death, !tally)
   trophyhour.py     Trophy-Hour-Warteschlange (Blatt „Trophy Hour Liste“)
   suggestions.py    Spielvorschläge per Kanalpunkte (Prüfliste, Blatt „Vorschläge“)
   psn.py            PlayStation Network: NPSSO-Anmeldung, Trophäen-Abfragen
   tracker.py        Trophy-Tracker (Abfrage-Schleife, PS3-Haken, Overlay-Daten)
   alerts.py         Vote-Einblendungen fürs OBS-Overlay (Farbe, Seltenheit)
+  deaths.py         Death Counter (Zähler je Spiel, Session, automatische Erkennung)
+  obs.py            Client für den OBS-WebSocket-Server (Quellen, Standbilder)
+  vision.py         Bildvergleich für die Tod-Erkennung (Todesbilder)
+  hotkeys.py        Systemweite Tastenkürzel (Windows)
   livechat.py       Live-Chat aus Twitch/YouTube/TikTok, 7TV-Emotes
   unmatched.py      Nicht erkannte Eingaben und gelernte Schreibweisen
   history.py        Session-Verlauf

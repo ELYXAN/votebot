@@ -93,23 +93,18 @@ function renderKpis() {
   const st = bot.stats || {};
 
   // Votes · Session: gewichtete Votes (ein Super Vote zählt mit seinem Gewicht),
-  // also dieselbe Einheit wie im Sheet. Darunter die Zahl der Einlösungen.
+  // also dieselbe Einheit wie im Sheet.
   const sessionVotes = Object.values(st.votes_by_game || {}).reduce((a, b) => a + b, 0);
-  const redeemed = st.votes_processed || 0;
   setKpi("st-votes", sessionVotes);
-  setText("sub-votes", redeemed ? `aus ${fmtNum(redeemed)} ${redeemed === 1 ? "Einlösung" : "Einlösungen"}` : "in dieser Session");
 
   const voters = Object.entries(st.voters || {});
   setKpi("st-voters", voters.length);
-  const top = voters.sort((a, b) => (b[1].weight || 0) - (a[1].weight || 0))[0];
-  setText("sub-voters", top ? `aktivster: ${top[0]} (${fmtNum(top[1].weight)})` : "in dieser Session");
 
   const standings = _kpi.standings;
   if (standings) {
     const voted = standings.filter(g => Number(g.votes) > 0);
     setKpi("st-total", voted.reduce((a, g) => a + Number(g.votes), 0));
     setKpi("st-games", standings.length);
-    setText("sub-games", voted.length ? `davon ${fmtNum(voted.length)} mit Votes` : "im Google Sheet");
   } else {
     setKpi("st-games", bot.games_count || 0);
   }
@@ -185,8 +180,6 @@ function applyStatus(s) {
   }
   if (changed("voters", voters)) {
     renderVoters($("voters"), voters);
-    const vc = Object.keys(voters).length;
-    setText("voters-count", vc ? `${vc} Voter` : "");
   }
   const rewards = s.rewards || [];
   if (changed("rewards", rewards)) renderRewards(rewards);
@@ -225,7 +218,7 @@ function applyStatus(s) {
       $(id).dispatchEvent(new Event("change"));  // Plus/Minus-Knöpfe bzw. Auswahl nachziehen
     }
     renderRandomOdds();
-    $("set-model").value = (s.openai && s.openai.model) || "gpt-4o";
+    $("set-model").value = (s.openai && s.openai.model) || "gpt-6-luna";
     $("key-set-label").textContent = s.openai && s.openai.api_key_set ? "(gesetzt)" : "(nicht gesetzt)";
     window._settingsInit = true;
     _prefilling = false;
@@ -865,6 +858,11 @@ $("alias-list").addEventListener("click", async (ev) => {
 
 // --- Rewards ---
 function renderRewards(rewards) {
+  const linked = $("rw-linked");
+  linked.innerHTML = rewards.length ? rewards.map(r => `<div class="li no-lead">
+      <span class="li-main"><b>${esc(r.title)} ${rewardTag(r)}</b><small>${esc(rewardDesc(r))}</small></span>
+      <span class="li-act"><span class="li-pill">${esc((REWARD_LIMITS.find(l => l[0] === (r.limit || "none")) || REWARD_LIMITS[0])[2])}</span></span>
+    </div>`).join("") : '<div class="li-empty">Noch keine Belohnung verknüpft.</div>';
   const wrap = $("reward-list");
   if (!rewards.length) { wrap.innerHTML = '<p class="muted">Keine Belohnungen verknüpft.</p>'; return; }
   wrap.innerHTML = "";
@@ -890,45 +888,16 @@ $("reward-list").addEventListener("change", async (ev) => {
   sel.disabled = true;
   try {
     await api(`/api/rewards/${encodeURIComponent(sel.dataset.id)}/limit`, "POST", { limit: sel.value });
-    showMsg("msg-reward", "Einlöse-Grenze auf Twitch geändert.", "ok");
-  } catch (e) { showMsg("msg-reward", e.message, "err"); }
+    showMsg("rf-settings-msg", "Einlöse-Grenze auf Twitch geändert.", "ok");
+  } catch (e) { showMsg("rf-settings-msg", e.message, "err"); }
   sel.disabled = false;
 });
 
-function onNewKind() {
-  const kind = $("nr-kind").value;
-  $("nr-weight-wrap").classList.toggle("hidden", kind !== "vote");
-  $("nr-random-hint").classList.toggle("hidden", kind !== "random");
-  $("nr-th-hint").classList.toggle("hidden", kind !== "trophy_hour");
-  $("nr-sug-hint").classList.toggle("hidden", !kind.startsWith("suggest_"));
-  // Passenden Namen vorschlagen, solange keiner eingetragen ist.
-  const title = $("nr-title");
-  const suggested = { random: "Random Vote", ai: "AI Chat", trophy_hour: "Trophy Hour buchen",
-                      suggest_short: "Vorschlag Platin Playlist (kurz)", suggest_long: "Vorschlag Platin Playlist" };
-  if (!title.value.trim() || Object.values(suggested).includes(title.value.trim())) {
-    title.value = suggested[kind] || "";
-  }
-}
-
-async function createReward() {
-  const kind = $("nr-kind").value;
-  const body = {
-    title: $("nr-title").value.trim(),
-    kind,
-    cost: Number($("nr-cost").value) || 500,
-    limit: $("nr-limit").value,
-  };
-  if (kind === "vote") body.weight = Number($("nr-weight").value) || 1;
-  if (kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
-  if (kind === "trophy_hour") body.prompt = TROPHY_REWARD_PROMPT;
-  if (SUGGEST_REWARD_PROMPT[kind]) body.prompt = SUGGEST_REWARD_PROMPT[kind];
-  if (!body.title) return showMsg("msg-reward", "Name fehlt.", "err");
-  try {
-    await api("/api/rewards/create", "POST", body);
-    showMsg("msg-reward", `Belohnung "${body.title}" angelegt.`, "ok");
-    $("nr-title").value = "";
-  } catch (e) { showMsg("msg-reward", e.message, "err"); }
-}
+// Neue Belohnung: dasselbe Formular unter Einstellungen und im Votes-Tab (common.js)
+mountRewardForm("rf-settings", () => renderForeignRewards("foreign-settings"));
+mountRewardForm("rf-votes", () => renderForeignRewards("foreign-votes"));
+renderForeignRewards("foreign-settings");
+renderForeignRewards("foreign-votes");
 
 async function removeReward(id) {
   if (!await askConfirm({ title: "Belohnung entfernen?", text: "Tally verarbeitet sie nicht mehr. Die Belohnung auf Twitch bleibt bestehen.", ok: "Entfernen", danger: true })) return;
@@ -1052,8 +1021,6 @@ function renderTrophy() {
   }
   const q = d.queue || [], games = d.games || [], eps = d.episodes || [];
   setBadge("nav-trophy", q.length);
-  setText("th-count-queue", String(q.length));
-  setText("th-count-games", String(games.length));
   // Offenes Formular nicht überschreiben (Eingaben gingen sonst verloren).
   if (!(_thOpen && $("th-form"))) renderTrophyQueue();
   renderTrophyGames();
@@ -1280,7 +1247,7 @@ $("sug-list").addEventListener("click", async (ev) => {
 });
 
 // --- Navigation: Bereiche als Tabs (Adresse #dashboard, #votes, …) ---
-const VIEWS = ["dashboard", "votes", "games", "trophy", "tracker", "chat", "history", "log", "settings"];
+const VIEWS = ["dashboard", "votes", "games", "trophy", "tracker", "deaths", "chat", "history", "log", "settings"];
 let _prefilling = false;   // Einstellungen werden gerade vorbefüllt -> nicht speichern
 
 // Adresse: #bereich oder #bereich/unterbereich (z. B. #settings/rewards).
@@ -1314,6 +1281,7 @@ function showView(hash) {
   // Daten, die nur in diesem Bereich zu sehen sind, frisch holen
   if (name === "trophy") loadTrophy();
   trackerViewChanged(name, pane);
+  deathsViewChanged(name, pane);
   voteAlertsViewChanged(name, pane);
   chatViewChanged(name, pane);
   if (name === "games") { loadSuggestions(); loadPlayed(); }

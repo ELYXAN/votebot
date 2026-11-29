@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Tally – Death Counter</title>
+  <!-- OBS-Browserquelle: http://localhost:17563/overlay/deaths
+       Optional per Adresse überschreiben: ?layout=card|minimal&scale=50-300 -->
+  <style>
+    :root {
+      --red: #ff5a52; --red-deep: #c0262f;
+      --panel: linear-gradient(160deg, rgba(34,39,54,.92), rgba(18,21,30,.9));
+      --edge: rgba(255,255,255,.16);
+    }
+    * { box-sizing: border-box; }
+    /* Nur das Fenster schneidet ab, nicht body (sonst kappt body bei Größe > 100 %). */
+    html { overflow: hidden; }
+    html, body { margin: 0; background: transparent; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f3f6fb;
+      -webkit-font-smoothing: antialiased; padding: 40px 14px 14px;   /* oben Platz für das aufsteigende „+1“ */
+    }
+    #root { transform-origin: top left; width: max-content; position: relative; }
+    .hidden { display: none !important; }
+
+    /* --- Karte ------------------------------------------------------------ */
+    .card {
+      display: flex; align-items: center; gap: 16px; padding: 10px 28px 10px 10px; border-radius: 999px;
+      background: var(--panel); border: 1px solid var(--edge); position: relative;
+      box-shadow: 0 14px 36px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.18);
+    }
+    .badge {
+      width: 66px; height: 66px; border-radius: 50%; display: grid; place-items: center; flex: none; position: relative;
+      background: radial-gradient(circle at 50% 36%, #ff7a70 0%, var(--red-deep) 58%, #4d0c16 100%);
+      box-shadow: 0 6px 18px rgba(192,38,47,.45), inset 0 2px 0 rgba(255,255,255,.28), inset 0 -6px 12px rgba(0,0,0,.35);
+    }
+    .badge svg { width: 40px; height: 40px; fill: #fff; filter: drop-shadow(0 2px 2px rgba(0,0,0,.45)); position: relative; }
+    .badge::after { /* Ring beim Tod */
+      content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--red); opacity: 0; pointer-events: none;
+    }
+    .num {
+      position: relative; display: inline-grid; overflow: hidden; font-size: 46px; line-height: 1.1; font-weight: 820;
+      font-variant-numeric: tabular-nums; letter-spacing: -.02em; text-shadow: 0 2px 6px rgba(0,0,0,.5); padding: 0 2px;
+    }
+    .num > span { grid-area: 1 / 1; text-align: center; }
+    .meta { display: flex; flex-direction: column; justify-content: center; min-width: 0; gap: 1px; }
+    .lbl { font-size: 13px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; color: #ff9a92; white-space: nowrap; }
+    .game { font-size: 16px; font-weight: 720; max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+    .sess { font-size: 12.5px; font-weight: 650; color: #b7c0cf; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .sess b { color: #f3f6fb; }
+
+    /* --- Schlicht: ohne Hintergrund -------------------------------------- */
+    .card.minimal { background: none; border: 0; box-shadow: none; padding: 4px 8px; gap: 12px; }
+    .card.minimal .badge { width: auto; height: auto; background: none; box-shadow: none; }
+    .card.minimal .badge svg { width: 46px; height: 46px; filter: drop-shadow(0 0 2px rgba(0,0,0,.9)) drop-shadow(0 3px 6px rgba(0,0,0,.6)); }
+    .card.minimal .badge::after { inset: -8px; }
+    .card.minimal .num { font-size: 52px; text-shadow: 0 0 3px rgba(0,0,0,.95), 0 2px 8px rgba(0,0,0,.7); }
+    .card.minimal .lbl, .card.minimal .game, .card.minimal .sess { text-shadow: 0 0 3px rgba(0,0,0,.95), 0 1px 4px rgba(0,0,0,.8); }
+    .card.minimal .lbl { color: #ffb3ad; }
+
+    /* --- Animation bei einem Tod ------------------------------------------ */
+    .num .out { animation: roll-out .5s cubic-bezier(.5,0,.75,0) forwards; }
+    .num .in { animation: roll-in .55s .12s cubic-bezier(.2,.9,.3,1.25) both; }
+    .num.down .out { animation-name: roll-out-down; }
+    .num.down .in { animation-name: roll-in-down; }
+    @keyframes roll-out { to { transform: translateY(-105%); opacity: 0; } }
+    @keyframes roll-in { from { transform: translateY(105%); opacity: 0; } }
+    @keyframes roll-out-down { to { transform: translateY(105%); opacity: 0; } }
+    @keyframes roll-in-down { from { transform: translateY(-105%); opacity: 0; } }
+    .died .badge { animation: shake .7s cubic-bezier(.36,.07,.19,.97); }
+    .died .badge::after { animation: ring 1s ease-out; }
+    .died.card:not(.minimal) { animation: flash 1.4s ease-out; }
+    @keyframes shake {
+      15% { transform: rotate(-14deg) scale(1.12); } 30% { transform: rotate(11deg) scale(1.12); }
+      45% { transform: rotate(-8deg) scale(1.08); } 60% { transform: rotate(5deg); } 75% { transform: rotate(-2deg); }
+    }
+    @keyframes ring { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.75); } }
+    @keyframes flash { 18% { box-shadow: 0 14px 36px rgba(0,0,0,.45), 0 0 0 2px rgba(255,90,82,.75), 0 0 34px rgba(255,90,82,.55), inset 0 1px 0 rgba(255,255,255,.18); } }
+    .plus {
+      position: absolute; top: 4px; font-size: 26px; font-weight: 850; color: var(--red); pointer-events: none;
+      text-shadow: 0 0 3px rgba(0,0,0,.9), 0 2px 10px rgba(255,60,50,.6); animation: float-up 1.5s ease-out forwards;
+    }
+    @keyframes float-up {
+      0% { opacity: 0; transform: translateY(6px) scale(.5); }
+      18% { opacity: 1; transform: translateY(-6px) scale(1.15); }
+      100% { opacity: 0; transform: translateY(-40px) scale(1); }
+    }
+  </style>
+</head>
+<body>
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+    <symbol id="skull" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4c-4.8 0-8.3 3.4-8.3 7.9 0 2.6 1.2 4.7 3.1 6v2.6c0 .9.7 1.6 1.6 1.6h7.2c.9 0 1.6-.7 1.6-1.6v-2.6c1.9-1.3 3.1-3.4 3.1-6 0-4.5-3.5-7.9-8.3-7.9zM6.6 11.2a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0-4.6 0zM12.8 11.2a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0-4.6 0zM12 13.9l-1.3 2.3h2.6zM9.9 17.7h1v2.6h-1zM13.1 17.7h1v2.6h-1z"/></symbol>
+  </svg>
+
+  <div id="root">
+    <div class="card hidden" id="card">
+      <div class="badge"><svg viewBox="0 0 24 24"><use href="#skull"/></svg></div>
+      <div class="num" id="num"><span></span></div>
+      <div class="meta">
+        <div class="lbl" id="lbl"></div>
+        <div class="game" id="game"></div>
+        <div class="sess" id="sess"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const url = new URLSearchParams(location.search);
+    const $ = (id) => document.getElementById(id);
+    const fmt = (n) => Number(n || 0).toLocaleString("de-DE");
+    let lastSeq = null, shown = null, animTimer = null;
+
+    function opts(s) {
+      const o = { ...(s || {}) };
+      if (url.has("layout")) o.layout = url.get("layout");
+      if (url.has("scale")) o.scale = Number(url.get("scale"));
+      o.layout = o.layout === "minimal" ? "minimal" : "card";
+      return o;
+    }
+
+    // Zahl setzen; mit Animation rollt die alte hinaus und die neue herein.
+    function setNumber(n, animate) {
+      const box = $("num");
+      if (shown === n && !animate) return;
+      const text = fmt(n);
+      if (!animate || shown === null) {
+        box.innerHTML = `<span>${text}</span>`;
+        shown = n;
+        return;
+      }
+      const down = n < shown;
+      box.classList.toggle("down", down);
+      [...box.children].slice(0, -1).forEach(el => el.remove());   // Reste älterer Animationen
+      const old = box.lastElementChild;
+      if (old) old.className = "out";
+      const span = document.createElement("span");
+      span.className = "in";
+      span.textContent = text;
+      box.appendChild(span);
+      shown = n;
+      setTimeout(() => { if (old && old.parentNode) old.remove(); span.className = ""; }, 800);
+    }
+
+    function died(o) {
+      const card = $("card");
+      card.classList.remove("died");
+      void card.offsetWidth;   // Animation neu starten
+      card.classList.add("died");
+      const plus = document.createElement("span");
+      plus.className = "plus";
+      plus.textContent = "+1";
+      $("num").parentNode.insertBefore(plus, $("num").nextSibling);
+      plus.style.left = ($("num").offsetLeft + $("num").offsetWidth - 4) + "px";
+      setTimeout(() => plus.remove(), 1600);
+      clearTimeout(animTimer);
+      animTimer = setTimeout(() => card.classList.remove("died"), 1500);
+    }
+
+    function render(d) {
+      const o = opts(d.settings);
+      const card = $("card");
+      card.classList.remove("hidden");
+      card.classList.toggle("minimal", o.layout === "minimal");
+      $("root").style.transform = `scale(${Math.max(50, Math.min(300, o.scale || 100)) / 100})`;
+      $("lbl").textContent = o.label || "Tode";
+      $("game").textContent = d.game || "";
+      $("game").classList.toggle("hidden", !(o.show_game && d.game));
+      $("sess").innerHTML = `Session: <b>${fmt(d.session)}</b>`;
+      $("sess").classList.toggle("hidden", !o.show_session);
+
+      if (lastSeq === null || d.seq < lastSeq) {   // Start oder Tally neu gestartet: nichts nachholen
+        lastSeq = d.seq;
+        setNumber(d.count, false);
+        return;
+      }
+      if (d.seq > lastSeq) {
+        const ev = d.last && d.last.seq > lastSeq ? d.last : null;
+        lastSeq = d.seq;
+        const fanfare = ev && ev.delta > 0 && o.animate !== false;
+        setNumber(d.count, o.animate !== false && d.count !== shown);
+        if (fanfare) died(o);
+        return;
+      }
+      setNumber(d.count, false);
+    }
+
+    async function tick() {
+      try {
+        const res = await fetch("/api/overlay/deaths", { cache: "no-store" });
+        render(await res.json());
+      } catch (e) { /* Tally gerade nicht erreichbar: letzten Stand stehen lassen */ }
+      setTimeout(tick, 700);
+    }
+    tick();
+  </script>
+</body>
+</html>

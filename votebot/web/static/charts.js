@@ -6,6 +6,17 @@ function _hx(h) { h = h.replace("#", ""); return [parseInt(h.slice(0, 2), 16), p
 function _hex(r, g, b) { return "#" + [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join(""); }
 function _lerp(a, b, t) { const A = _hx(a), B = _hx(b); return _hex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t); }
 
+// Clean-Rainbow wie --grad in style.css: Farbe an Stelle u (0…1) des Verlaufs
+const RAINBOW = [[0, "#34d6c6"], [0.28, "#4a9eff"], [0.52, "#8b7bff"], [0.76, "#e46fd1"], [1, "#ff9a63"]];
+function rainbowAt(u) {
+  u = Math.min(1, Math.max(0, u));
+  for (let i = 1; i < RAINBOW.length; i++) {
+    const [p1, c1] = RAINBOW[i], [p0, c0] = RAINBOW[i - 1];
+    if (u <= p1) return _lerp(c0, c1, (u - p0) / (p1 - p0));
+  }
+  return RAINBOW[RAINBOW.length - 1][1];
+}
+
 // --- Trophäen: Plätze 1-4 in Platin, Gold, Silber, Bronze ---
 // Ein Pokal-Symbol pro Metall liegt einmal als <symbol> im Dokument und wird
 // per <use> eingebunden (keine doppelten Verlaufs-IDs).
@@ -15,8 +26,6 @@ const TROPHIES = [
   { key: "silv", name: "Silber", stops: ["#ffffff", "#e3e8ef", "#8e98a9", "#f5f7fa", "#6f7a8c"], pair: ["#ffffff", "#8e98a9"] },
   { key: "brnz", name: "Bronze", stops: ["#ffe0c4", "#eea46a", "#9d5527", "#f6bb88", "#7a3c17"], pair: ["#f6bb88", "#9d5527"] },
 ];
-// Plätze ab 5: silbrig-weiße Abstufungen
-const SILVER_PAIRS = [["#f3f6fa", "#aeb8c6"], ["#dde3eb", "#8c97a8"], ["#e9edf3", "#9ea9b9"], ["#cfd6e0", "#7d889a"]];
 
 function ensureTrophySprite() {
   if (document.getElementById("trophy-sprite")) return;
@@ -151,6 +160,30 @@ function renderVoters(el, voters) {
 
 // --- Verteilung nach Belohnung: breiter Ring aus Verlaufsflächen, Zahl in der Mitte ---
 
+// Zahl und „VOTES“ in der Donut-Mitte als Block genau mittig setzen: nach der
+// sichtbaren Höhe der Zeichen (Ziffern und Großbuchstaben haben keine Unterlänge),
+// nicht nach der Schriftbox, die oben mehr Luft hat als unten.
+// Die Laufweite (letter-spacing) hängt auch hinter dem letzten Zeichen an und
+// würde den Text seitlich verschieben, daher x um die halbe Laufweite versetzt.
+const NUM_LS = -2, CAP_LS = 4, CAP_FS = 12, CAP_GAP = 11;
+let _inkCanvas;
+function _inkHeight(text, weight, size, family) {
+  _inkCanvas = _inkCanvas || document.createElement("canvas");
+  const ctx = _inkCanvas.getContext("2d");
+  ctx.font = `${weight} ${size}px ${family}`;
+  const m = ctx.measureText(text);
+  return m.actualBoundingBoxAscent || size * 0.72;
+}
+function centerDonutText(svg, cx, fs) {
+  const num = svg.querySelector(".dn-num"), cap = svg.querySelector(".dn-cap");
+  const family = getComputedStyle(num).fontFamily || "sans-serif";
+  const hNum = _inkHeight(num.textContent, 750, fs, family);
+  const hCap = _inkHeight("VOTES", 700, CAP_FS, family);
+  const topY = cx - (hNum + CAP_GAP + hCap) / 2;
+  num.setAttribute("y", (topY + hNum).toFixed(2));
+  cap.setAttribute("y", (topY + hNum + CAP_GAP + hCap).toFixed(2));
+}
+
 function renderRewardDonut(el, byReward) {
   const entries = Object.entries(byReward || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const total = entries.reduce((s, [, v]) => s + v, 0);
@@ -161,53 +194,67 @@ function renderRewardDonut(el, byReward) {
   }
   el.classList.add("donut");
 
-  // Ring: außen 124, innen 90 -> 34 breit. cr = Eckenradius der Flächen.
-  const size = 260, cx = size / 2, ro = 124, ri = 90, rm = (ro + ri) / 2, cr = 5;
+  // Ring: außen 124, innen 90 -> 34 breit. Flächen mit geraden Kanten.
+  const size = 260, cx = size / 2, ro = 124, ri = 90, rm = (ro + ri) / 2;
   const re = ri - 8;                      // Radius der feinen Farblinie in der Mitte
   const TAU = 2 * Math.PI, top = -Math.PI / 2;
   const many = entries.length > 1;
-  const gap = many ? 4 / rm : 0;          // Lücke zwischen zwei Flächen (als Winkel)
-  const inset = many ? cr / rm : 0;       // Platz für die runden Ecken an den Enden
+  // Lücke zwischen zwei Flächen: überall gleich breit (parallele Kanten), nicht
+  // als Winkel, sonst liefe sie nach außen keilförmig auseinander.
+  const half = many ? 2.5 : 0;            // halbe Lückenbreite in px
+  const cut = (r) => Math.asin(half / r); // Winkel, um den die Kante bei Radius r zurückweicht
   // Sehr kleine Anteile bekommen eine Mindestbreite, damit sie als eigene
   // Fläche sichtbar bleiben; die übrigen teilen sich den Rest anteilig.
-  const minSpan = gap + 2 * inset + 5 / rm;
+  const minSpan = 2 * cut(ri) + 6 / ri;
   const isSmall = (v) => many && (v / total) * TAU < minSpan;
   const small = entries.filter(([, v]) => isSmall(v)).length;
   const restTotal = entries.reduce((s, [, v]) => s + (isSmall(v) ? 0 : v), 0);
 
   const pt = (r, a) => `${(cx + r * Math.cos(a)).toFixed(2)} ${(cx + r * Math.sin(a)).toFixed(2)}`;
-  const sector = (a0, a1) =>
-    `M${pt(ro - cr, a0)} A${ro - cr} ${ro - cr} 0 0 1 ${pt(ro - cr, a1)} L${pt(ri + cr, a1)} A${ri + cr} ${ri + cr} 0 0 0 ${pt(ri + cr, a0)}Z`;
+  // Ringstück von s bis e; an einer echten Segmentgrenze (cs/ce) springt die
+  // Kante um die halbe Lücke zurück, so bleibt sie gerade und die Lücke gleich breit.
+  const sector = (s0, e0, cs, ce) => {
+    const so = s0 + (cs ? cut(ro) : 0), eo = e0 - (ce ? cut(ro) : 0);
+    const si = s0 + (cs ? cut(ri) : 0), ei = e0 - (ce ? cut(ri) : 0);
+    return `M${pt(ro, so)} A${ro} ${ro} 0 0 1 ${pt(ro, eo)} L${pt(ri, ei)} A${ri} ${ri} 0 0 0 ${pt(ri, si)}Z`;
+  };
 
   let pos = top, defs = "";
   const arcs = entries.map(([name, val], i) => {
     const frac = val / total;
-    // Größter Anteil in Platin, dann Gold, Silber, Bronze, danach Silbertöne.
-    const [c0, c1] = TROPHIES[i] ? TROPHIES[i].pair : SILVER_PAIRS[(i - TROPHIES.length) % SILVER_PAIRS.length];
     const span = !many ? TAU : (isSmall(val) ? minSpan : (val / restTotal) * (TAU - small * minSpan));
-    const a0 = pos + gap / 2 + inset, a1 = Math.max(pos + span - gap / 2 - inset, a0 + 0.002);
+    const a0 = pos, a1 = pos + span;
     pos += span;
-    // Ein geschlossener Ring läuft Farbe A -> B -> A, damit oben keine Naht entsteht.
-    const colorAt = (t) => _lerp(c0, c1, many ? t : 1 - Math.abs(2 * t - 1));
+    // Der ganze Ring trägt den Clean-Rainbow-Verlauf (wie die Fortschrittsleisten),
+    // im Uhrzeigersinn von oben: jedes Segment zeigt den Ausschnitt an seiner Stelle.
+    // Ein geschlossener Ring läuft Türkis -> Orange -> Türkis, damit oben keine Naht entsteht.
+    const u0 = (a0 - top) / TAU, u1 = (a1 - top) / TAU;
+    const colorAt = (t) => many ? rainbowAt(u0 + (u1 - u0) * t) : rainbowAt(1 - Math.abs(2 * t - 1));
+    const c0 = colorAt(0), c1 = many ? colorAt(1) : rainbowAt(1);
     // Der Verlauf soll dem Bogen folgen. SVG kennt nur gerade Verläufe, deshalb
-    // wird die Fläche in Stücke von höchstens 90° geteilt, jedes mit eigenem
-    // Verlauf entlang seiner Sehne. Die Stücke überlappen sich leicht und haben
-    // an der Nahtstelle dieselbe Farbe, so bleibt der Übergang unsichtbar.
-    const n = Math.max(1, Math.ceil((a1 - a0) / (Math.PI / 2)));
+    // wird die Fläche in Stücke von höchstens 22,5° geteilt, jedes mit eigenem
+    // Verlauf entlang seiner Sehne. Innere Stücke ragen ein wenig ins nächste
+    // (gleiche Farbe an der Naht), so entsteht keine feine Haarlinie.
+    const n = Math.max(1, Math.ceil(span / (Math.PI / 8)));
     let paths = "", echo = "";
     for (let k = 0; k < n; k++) {
-      const s = a0 + (a1 - a0) * k / n, e = a0 + (a1 - a0) * (k + 1) / n;
-      const last = k === n - 1;
+      const s = a0 + span * k / n, e = a0 + span * (k + 1) / n;
+      const first = k === 0, last = k === n - 1;
       const id = `dn-g-${i}-${k}`;
       const [x1, y1] = pt(rm, s).split(" "), [x2, y2] = pt(rm, e).split(" ");
       defs += `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
         <stop offset="0" stop-color="${colorAt(k / n)}"/><stop offset="1" stop-color="${colorAt((k + 1) / n)}"/></linearGradient>`;
-      const over = last && many ? 0 : (2 * cr + 2) / rm;
-      echo += `<path d="M${pt(re, s)} A${re} ${re} 0 0 1 ${pt(re, e)}" stroke="url(#${id})"/>`;
-      paths += `<path d="${sector(s, e + over)}" fill="url(#${id})" stroke="url(#${id})" stroke-width="${2 * cr}" stroke-linejoin="round"/>`;
+      const cs = many && first, ce = many && last;
+      const over = ce ? 0 : 0.015;
+      const es = s + (cs ? cut(re) : 0), ee = e - (ce ? cut(re) : 0);
+      echo += `<path d="M${pt(re, es)} A${re} ${re} 0 0 1 ${pt(re, ee + (ce ? 0 : over))}" stroke="url(#${id})"/>`;
+      paths += `<path d="${sector(s, e + over, cs, ce)}" fill="url(#${id})"/>`;
     }
     const pct = frac * 100 < 1 ? "<1%" : Math.round(frac * 100) + "%";
-    return { name, val, frac, c0, c1, paths, echo, pct };
+    // Legende: derselbe Ausschnitt mit mehreren Stützstellen, damit der Verlauf
+    // nicht direkt (und matschig) von einer Farbe zur anderen springt.
+    const css = many ? `linear-gradient(90deg,${[0, .25, .5, .75, 1].map(colorAt).join(",")})` : "var(--grad)";
+    return { name, val, frac, c0, c1, css, paths, echo, pct };
   });
 
   const segs = arcs.map((a, i) => `<g class="seg" data-i="${i}">${a.paths}</g>`).join("");
@@ -217,7 +264,7 @@ function renderRewardDonut(el, byReward) {
   const fs = digits <= 2 ? 70 : digits === 3 ? 58 : digits === 4 ? 46 : 38;
 
   const legend = arcs.map((a, i) => {
-    const grad = `linear-gradient(90deg,${a.c0},${a.c1})`;
+    const grad = a.css;
     return `<div class="li" data-i="${i}">
        <div class="lrow">
          ${TROPHIES[i] ? rankMark(i + 1) : `<span class="sw" style="background:${grad}"></span>`}
@@ -260,12 +307,14 @@ function renderRewardDonut(el, byReward) {
         <g class="segs">${segs}</g>
         <!-- Glanz: oben etwas heller, unten etwas dunkler -->
         <circle cx="${cx}" cy="${cx}" r="${rm}" fill="none" stroke="url(#dn-gloss)" stroke-width="${ro - ri}" pointer-events="none"/>
-        <text class="dn-num" x="${cx}" y="${cx - 5}" text-anchor="middle" dominant-baseline="central"
+        <text class="dn-num" x="${cx - NUM_LS / 2}" y="${cx}" text-anchor="middle"
           fill="url(#dn-num)" font-size="${fs}">${total}</text>
-        <text class="dn-cap" x="${cx}" y="${cx + fs / 2 + 9}" text-anchor="middle" dominant-baseline="central">VOTES</text>
+        <text class="dn-cap" x="${cx + CAP_LS / 2}" y="${cx}" text-anchor="middle">VOTES</text>
       </svg>
       <div class="legend">${legend}</div>
     </div>`;
+
+  centerDonutText(el.querySelector(".donut-wrap svg"), cx, fs);
 
   // Segment und Legendenzeile heben sich gegenseitig hervor.
   const wrap = el.querySelector(".donut-wrap");

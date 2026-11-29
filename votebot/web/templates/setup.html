@@ -6,187 +6,207 @@
   <title>Tally – Einrichtung</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css">
+  <!-- Hell/Dunkel vor dem ersten Zeichnen setzen, sonst blitzt kurz das falsche Design auf -->
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem("tally-theme") === "light" ? "light" : "dark"; } catch (e) {}</script>
 </head>
 <body>
   <header class="topbar">
-    <img class="logo" src="/static/favicon.svg" alt="" width="40" height="40">
+    <img class="logo logo-dark" src="/static/favicon.svg" alt="" width="40" height="40">
+    <img class="logo logo-light" src="/static/logo-light.svg" alt="" width="40" height="40">
     <h1><span class="wordmark">Tally</span> <span class="muted" style="font-weight:400">· Einrichtung</span></h1>
     <span class="pill" id="mode-badge"></span>
     <span class="spacer"></span>
     <a href="/" id="to-dashboard" class="pill hidden">Zum Dashboard →</a>
+    <button class="theme-switch" id="theme-toggle" type="button" role="switch" aria-checked="true" onclick="toggleTheme()" title="Dunkler Modus" aria-label="Dunkler Modus"><span class="ts-knob" aria-hidden="true"></span><span class="ts-ic ts-sun"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg></span><span class="ts-ic ts-moon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></svg></span></button>
   </header>
 
   <div class="app">
   <nav class="sidenav" id="sidenav" data-active="setup" aria-label="Bereiche"></nav>
   <main class="main setup-main">
   <div class="container">
+    <header class="view-head">
+      <div><h2>Einrichtung</h2><p>In wenigen Schritten zum laufenden Vote-Bot. Alles hier kannst du später unter <a href="/#settings">Einstellungen</a> ändern.</p></div>
+    </header>
     <div class="steps" id="steps"></div>
 
     <!-- Schritt: Twitch-App (nur Entwickler-Modus) -->
-    <section class="card step" data-step="0">
-      <h2>Twitch-App anlegen</h2>
-      <p class="hint">Tally braucht eine eigene Twitch-Anwendung (einmalig, kostenlos).
-        Damit bekommt der Bot Zugriff auf deine Kanalpunkte und den Chat.</p>
-      <ol class="muted" style="font-size:.9rem; line-height:1.7">
-        <li>Öffne die <a href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener">Twitch Developer Console</a> und melde dich an.</li>
-        <li>Name frei wählbar, Kategorie z.&nbsp;B. „Application Integration".</li>
-        <li>Trage als <b>OAuth Redirect URL</b> exakt diese Adresse ein:</li>
-      </ol>
-      <div class="code">
-        <span id="redirect-uri">http://localhost:17563/oauth/callback</span>
-        <button class="small secondary" onclick="copyText('redirect-uri')">Kopieren</button>
+    <section class="panel step" data-step="0">
+      <header class="panel-head"><div><h3>Twitch-App anlegen</h3><p>Tally braucht eine eigene Twitch-Anwendung (einmalig, kostenlos). Damit bekommt der Bot Zugriff auf deine Kanalpunkte und den Chat.</p></div></header>
+      <div class="wz-body">
+        <ol class="wz-list">
+          <li>Öffne die <a href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener">Twitch Developer Console</a> und melde dich an.</li>
+          <li>Name frei wählbar, Kategorie z.&nbsp;B. „Application Integration“.</li>
+          <li>Trage als <b>OAuth Redirect URL</b> exakt diese Adresse ein:</li>
+        </ol>
+        <div class="code">
+          <span id="redirect-uri">http://localhost:17563/oauth/callback</span>
+          <button class="small secondary" onclick="copyText('redirect-uri')">Kopieren</button>
+        </div>
+        <p class="wz-text">Danach „Create“, dann bei der App auf „Manage“: Dort findest du die <b>Client-ID</b> und kannst ein <b>Client-Secret</b> erzeugen („New Secret“).</p>
+        <div class="form-grid">
+          <div><label class="first" for="client_id">Client-ID</label><input type="text" id="client_id" placeholder="z. B. abcd1234..."></div>
+          <div><label class="first" for="client_secret">Client-Secret</label><input type="password" id="client_secret" placeholder="wird sicher lokal gespeichert"></div>
+        </div>
+        <div class="row mt"><button onclick="saveTwitchApp()">Speichern &amp; weiter</button></div>
+        <div class="msg" id="msg-app"></div>
       </div>
-      <p class="hint mt">Danach „Create", dann bei der App auf „Manage" → dort findest du die
-        <b>Client-ID</b> und kannst ein <b>Client-Secret</b> erzeugen („New Secret").</p>
-
-      <label>Client-ID</label>
-      <input type="text" id="client_id" placeholder="z. B. abcd1234...">
-      <label>Client-Secret</label>
-      <input type="password" id="client_secret" placeholder="wird sicher lokal gespeichert">
-      <div class="row mt">
-        <button onclick="saveTwitchApp()">Speichern &amp; weiter</button>
-      </div>
-      <div class="msg" id="msg-app"></div>
     </section>
 
     <!-- Schritt: Broadcaster-Login -->
-    <section class="card step hidden" data-step="1">
-      <h2>Als Streamer anmelden</h2>
-      <p class="hint">Melde dich mit deinem <b>Streamer-Account</b> (dem Kanal, auf dem die Votes laufen) an.
-        Der Login öffnet sich in einem neuen Fenster – du musst keinen Code kopieren.</p>
-      <div class="row">
-        <button onclick="startOAuth('broadcaster')" id="btn-broadcaster">Mit Twitch anmelden</button>
-        <span class="pill off" id="broadcaster-status"><span class="dot off"></span> nicht verknüpft</span>
+    <section class="panel step hidden" data-step="1">
+      <header class="panel-head"><div><h3>Als Streamer anmelden</h3><p>Melde dich mit deinem <b>Streamer-Account</b> an, also dem Kanal, auf dem die Votes laufen. Der Login öffnet sich in einem neuen Fenster, du musst keinen Code kopieren.</p></div></header>
+      <div class="wz-body">
+        <div class="row">
+          <button onclick="startOAuth('broadcaster')" id="btn-broadcaster">Mit Twitch anmelden</button>
+          <span class="pill off" id="broadcaster-status"><span class="dot off"></span> nicht verknüpft</span>
+        </div>
+        <div class="msg" id="msg-broadcaster"></div>
       </div>
-      <div class="msg" id="msg-broadcaster"></div>
     </section>
 
     <!-- Schritt: Chat-Account -->
-    <section class="card step hidden" data-step="2">
-      <h2>Chat-Benachrichtigungen</h2>
-      <p class="hint">Über welchen Account sollen die Vote-Nachrichten im Chat gepostet werden?</p>
-      <label><input type="radio" name="chatmode" value="broadcaster" checked onchange="onChatMode()"> Über meinen Streamer-Account (einfachste Variante)</label>
-      <label><input type="radio" name="chatmode" value="bot" onchange="onChatMode()"> Über einen separaten Bot-Account</label>
-      <div id="bot-login" class="mt hidden">
-        <p class="hint">Melde dich jetzt mit dem <b>Bot-Account</b> an (in einem anderen Browser/Inkognito-Tab,
-          damit du nicht als Streamer eingeloggt bist).</p>
-        <div class="row">
-          <button onclick="startOAuth('chat_bot')" class="secondary">Bot-Account anmelden</button>
-          <span class="pill off" id="bot-status"><span class="dot off"></span> nicht verknüpft</span>
+    <section class="panel step hidden" data-step="2">
+      <header class="panel-head"><div><h3>Chat-Benachrichtigungen</h3><p>Über welchen Account soll Tally im Chat antworten (Vote-Meldungen, Chat-Befehle)?</p></div></header>
+      <div class="wz-body">
+        <div class="wz-choices">
+          <label class="wz-choice"><input type="radio" name="chatmode" value="broadcaster" checked onchange="onChatMode()"><span><b>Über meinen Streamer-Account</b><small>Die einfachste Variante, nichts weiter zu tun.</small></span></label>
+          <label class="wz-choice"><input type="radio" name="chatmode" value="bot" onchange="onChatMode()"><span><b>Über einen separaten Bot-Account</b><small>Nachrichten kommen von einem eigenen Account, z. B. „DeinKanalBot“.</small></span></label>
         </div>
+        <div id="bot-login" class="mt hidden">
+          <p class="wz-text">Melde dich jetzt mit dem <b>Bot-Account</b> an, am besten in einem anderen Browser oder privaten Fenster, damit du nicht als Streamer eingeloggt bist.</p>
+          <div class="row">
+            <button onclick="startOAuth('chat_bot')" class="secondary">Bot-Account anmelden</button>
+            <span class="pill off" id="bot-status"><span class="dot off"></span> nicht verknüpft</span>
+          </div>
+        </div>
+        <div class="msg" id="msg-chat"></div>
       </div>
-      <div class="msg" id="msg-chat"></div>
     </section>
 
     <!-- Schritt: Rewards -->
-    <section class="card step hidden" data-step="3">
-      <h2>Voting-Belohnungen anlegen</h2>
-      <p class="hint">Tally legt die Kanalpunkte-Belohnungen direkt auf deinem Kanal an.
-        Du kannst Namen und Kosten anpassen – später im Dashboard beliebig weitere ergänzen.</p>
-      <div id="reward-presets"></div>
-      <div class="row mt">
-        <button onclick="createPresetRewards()" id="btn-rewards">Ausgewählte Belohnungen anlegen</button>
+    <section class="panel step hidden" data-step="3">
+      <header class="panel-head"><div><h3>Kanalpunkte-Belohnungen anlegen</h3><p>Tally legt die Belohnungen direkt auf deinem Kanal an. Namen und Kosten kannst du anpassen und später im Dashboard weitere ergänzen.</p></div></header>
+      <div class="wz-body">
+        <div id="foreign-wizard"></div>
+        <div id="reward-presets"></div>
+        <div class="row mt"><button onclick="createPresetRewards()" id="btn-rewards">Ausgewählte Belohnungen anlegen</button></div>
+        <div class="msg" id="msg-rewards"></div>
+        <h4 class="wz-sub">Eigene Belohnung anlegen</h4>
+        <p class="wz-text wz-text-tight">Fehlt dir eine Belohnung in den Vorlagen, z. B. ein „Mega Vote“ mit eigenem Gewicht? Lege sie hier an.</p>
+        <div class="wz-form"><div id="rf-wizard"></div></div>
+        <h4 class="wz-sub">Bereits verknüpft</h4>
+        <div id="reward-list"><p class="muted">Noch keine.</p></div>
       </div>
-      <div class="msg" id="msg-rewards"></div>
-      <hr class="sep">
-      <h3>Aktuell verknüpfte Belohnungen</h3>
-      <div id="reward-list"><p class="muted">Noch keine.</p></div>
     </section>
 
     <!-- Schritt: Google Sheets -->
-    <section class="card step hidden" data-step="4">
-      <h2>Google Sheet verbinden</h2>
-
-      <!-- Variante A: Service-Account wird mitgeliefert (End-User-Modus) -->
-      <div id="sheet-bundled" class="hidden">
-        <p class="hint">Deine Votes werden in deine eigene Google-Tabelle geschrieben – ganz einfach:</p>
-        <ol class="muted" style="font-size:.9rem; line-height:1.7">
-          <li>Erstelle (oder öffne) ein <a href="https://sheets.new" target="_blank" rel="noopener">Google-Sheet</a>.</li>
-          <li>Klick oben rechts auf <b>Freigeben</b> und teile es als <b>Bearbeiter</b> mit dieser E-Mail:</li>
-        </ol>
-        <div class="code">
-          <span id="sa-email">—</span>
-          <button class="small secondary" onclick="copyText('sa-email')">Kopieren</button>
+    <section class="panel step hidden" data-step="4">
+      <header class="panel-head"><div><h3>Google Sheet verbinden</h3><p>Tally schreibt die Votes in deine eigene Google-Tabelle und liest von dort die Rangliste.</p></div></header>
+      <div class="wz-body">
+        <!-- Variante A: Service-Account wird mitgeliefert (End-User-Modus) -->
+        <div id="sheet-bundled" class="hidden">
+          <ol class="wz-list">
+            <li>Erstelle (oder öffne) ein <a href="https://sheets.new" target="_blank" rel="noopener">Google-Sheet</a>.</li>
+            <li>Klick oben rechts auf <b>Freigeben</b> und teile es als <b>Bearbeiter</b> mit dieser E-Mail:</li>
+          </ol>
+          <div class="code">
+            <span id="sa-email">—</span>
+            <button class="small secondary" onclick="copyText('sa-email')">Kopieren</button>
+          </div>
+          <p class="wz-text">Dann unten den Link deines Sheets einfügen.</p>
         </div>
-        <p class="hint mt">Dann unten den Link deines Sheets einfügen.</p>
-      </div>
 
-      <!-- Variante B: eigener Service-Account (Entwickler / nicht gebündelt) -->
-      <div id="sheet-upload">
-        <p class="hint">Die Votes werden in deine Google-Tabelle geschrieben. Dafür brauchst du eine
-          kostenlose <b>Service-Account-JSON</b> aus der Google Cloud Console
-          (<a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Anleitung</a>:
-          Projekt anlegen → „Google Sheets API" aktivieren → Dienstkonto → Schlüssel (JSON) erstellen).</p>
-        <label>1) Service-Account-JSON hochladen</label>
-        <label class="file-drop" id="sa-drop">
-          <input type="file" id="sa-file" accept="application/json" onchange="onFilePicked()">
-          <span class="fd-icon">📄</span>
-          <span class="fd-text">
-            <span class="fd-title">Datei auswählen…</span>
-            <span class="fd-name" id="sa-fname">JSON aus der Google Cloud Console</span>
-          </span>
-        </label>
+        <!-- Variante B: eigener Service-Account (Entwickler / nicht gebündelt) -->
+        <div id="sheet-upload">
+          <p class="wz-text">Dafür brauchst du eine kostenlose <b>Service-Account-JSON</b> aus der Google Cloud Console
+            (<a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Anleitung</a>:
+            Projekt anlegen → „Google Sheets API“ aktivieren → Dienstkonto → Schlüssel (JSON) erstellen).</p>
+          <label class="first">1) Service-Account-JSON hochladen</label>
+          <label class="file-drop" id="sa-drop">
+            <input type="file" id="sa-file" accept="application/json" onchange="onFilePicked()">
+            <span class="fd-icon">📄</span>
+            <span class="fd-text">
+              <span class="fd-title">Datei auswählen…</span>
+              <span class="fd-name" id="sa-fname">JSON aus der Google Cloud Console</span>
+            </span>
+          </label>
+          <div class="row mt">
+            <button onclick="uploadServiceAccount()" class="secondary">Hochladen</button>
+            <span id="sa-status" class="muted"></span>
+          </div>
+          <div class="msg info" id="sa-share"></div>
+        </div>
+
+        <label class="mt" for="spreadsheet_id">Google-Sheet-Link oder -ID</label>
+        <input type="text" id="spreadsheet_id" placeholder="https://docs.google.com/spreadsheets/d/....">
+        <small class="note">Spalte A = Votes, Spalte B = Spielname. Leeres Blatt? Tally legt die Kopfzeile selbst an.</small>
         <div class="row mt">
-          <button onclick="uploadServiceAccount()" class="secondary">Hochladen</button>
-          <span id="sa-status" class="muted"></span>
+          <button onclick="saveSheet()" class="secondary">Speichern</button>
+          <button onclick="testSheet()">Verbindung testen</button>
         </div>
-        <div class="msg info" id="sa-share"></div>
-      </div>
+        <div class="msg" id="msg-sheet"></div>
 
-      <label class="mt">Google-Sheet-Link oder -ID</label>
-      <input type="text" id="spreadsheet_id" placeholder="https://docs.google.com/spreadsheets/d/....">
-      <small class="note">Spalte A = Votes, Spalte B = Spielname. Leeres Blatt? Tally legt die Kopfzeile selbst an.</small>
-
-      <div class="row mt">
-        <button onclick="saveSheet()" class="secondary">Speichern</button>
-        <button onclick="testSheet()">Verbindung testen</button>
+        <div class="wz-extra hidden" id="th-sheet-box">
+          <div class="grow"><b>Trophy Hour (optional)</b><small id="th-sheet-text">Für die Trophy-Hour-Warteschlange braucht Tally ein eigenes Blatt „Trophy Hour Liste“ in derselben Mappe.</small></div>
+          <button class="small secondary" id="btn-th-sheet" onclick="createTrophySheet()">Blatt anlegen</button>
+        </div>
+        <div class="msg" id="msg-th-sheet"></div>
       </div>
-      <div class="msg" id="msg-sheet"></div>
     </section>
 
     <!-- Schritt: AI (optional) -->
-    <section class="card step hidden" data-step="5">
-      <h2>AI-Chat (optional)</h2>
-      <p class="hint">Optional: Mit einem OpenAI-API-Key können Zuschauer per Kanalpunkte-Belohnung
-        Fragen an einen AI-Bot stellen. Kannst du auch überspringen und später aktivieren.</p>
-      <label>OpenAI API-Key</label>
-      <input type="password" id="openai_key" placeholder="sk-... (optional)">
-      <label>Modell</label>
-      <input type="text" id="openai_model" placeholder="gpt-4o" value="gpt-4o">
-      <div class="row mt">
-        <button onclick="saveOpenAI()" class="secondary">Speichern &amp; weiter</button>
-        <button onclick="nextStep()" class="ghost">Überspringen</button>
+    <section class="panel step hidden" data-step="5">
+      <header class="panel-head"><div><h3>AI-Chat <span class="wz-opt">optional</span></h3><p>Mit einem OpenAI-API-Key können Zuschauer per Kanalpunkte-Belohnung Fragen an einen AI-Bot stellen. Du kannst das überspringen und später aktivieren.</p></div></header>
+      <div class="wz-body">
+        <div class="form-grid">
+          <div><label class="first" for="openai_key">OpenAI API-Key</label><input type="password" id="openai_key" placeholder="sk-... (optional)"></div>
+          <div><label class="first" for="openai_model">Modell</label><input type="text" id="openai_model" placeholder="gpt-6-luna" value="gpt-6-luna"></div>
+        </div>
+        <small class="note">Empfohlen ist <code>gpt-6-luna</code> (günstig und schnell). <code>gpt-4o</code> schaltet OpenAI am 14.01.2027 ab.</small>
+        <div class="row mt">
+          <button onclick="saveOpenAI()" class="secondary">Speichern &amp; weiter</button>
+          <button onclick="nextStep()" class="ghost">Überspringen</button>
+        </div>
+        <div class="msg" id="msg-openai"></div>
       </div>
-      <div class="msg" id="msg-openai"></div>
     </section>
 
     <!-- Fertig -->
-    <section class="card step hidden" data-step="6">
-      <h2>Fertig!</h2>
-      <p class="hint">Dein Tally ist eingerichtet. Im Dashboard kannst du den Bot starten,
-        das Live-Log sehen, Belohnungen verwalten und manuelle Votes abgeben.</p>
-      <div id="final-summary"></div>
-      <div class="row mt">
-        <button onclick="location.href='/'">Zum Dashboard →</button>
-      </div>
+    <section class="step hidden" data-step="6">
+      <section class="panel">
+        <header class="panel-head"><div><h3>Fertig, dein Tally ist eingerichtet</h3><p>Starte den Bot im Dashboard oben rechts mit <b>Starten</b>, dann zählt Tally jede eingelöste Belohnung.</p></div></header>
+        <div class="wz-body">
+          <div class="wz-summary" id="final-summary"></div>
+          <div class="row mt"><button onclick="location.href='/'">Zum Dashboard →</button></div>
+        </div>
+      </section>
+
+      <section class="panel mt-panel">
+        <header class="panel-head"><div><h3>Was du noch einrichten kannst</h3><p>Alles optional. Ein Klick bringt dich direkt an die richtige Stelle im Dashboard.</p></div></header>
+        <div class="panel-body" id="extras"></div>
+      </section>
+
+      <section class="panel mt-panel">
+        <header class="panel-head"><div><h3>Chat-Befehle</h3><p>Zum Weitergeben an deine Zuschauer und Mods, z. B. als Panel unter dem Stream oder als Befehl in deinem Chat-Bot.</p></div></header>
+        <div class="panel-body" id="cmd-list"></div>
+      </section>
 
       <!-- Entwickler: Weitergabe vorbereiten -->
-      <div id="dev-bundle" class="hidden">
-        <hr class="sep">
-        <h3>🛠️ Version für Weitergabe erstellen</h3>
-        <p class="hint">Erzeugt eine <code>app_credentials.json</code> mit deinen Twitch-App-Daten.
-          End-User, die deine Version nutzen, überspringen dann den Twitch-Developer-Schritt.</p>
-        <label class="toggle-row">
-          <span class="tt"><span class="tl">Meinen Google-Service-Account mitliefern</span><span class="ts">End-User müssen dann nur ihr Sheet teilen, keine Cloud Console</span></span>
-          <input type="checkbox" role="switch" id="bundle-sheets" checked>
-        </label>
-        <div class="row mt">
-          <button class="secondary" onclick="createBundle()">app_credentials.json erzeugen</button>
-          <button class="ghost" onclick="deleteBundle()" id="btn-del-bundle">Bundle entfernen</button>
+      <section class="panel mt-panel hidden" id="dev-bundle">
+        <header class="panel-head"><div><h3>🛠️ Version für Weitergabe erstellen</h3><p>Erzeugt eine <code>app_credentials.json</code> mit deinen Twitch-App-Daten. End-User, die deine Version nutzen, überspringen dann den Twitch-Developer-Schritt.</p></div></header>
+        <div class="wz-body">
+          <label class="toggle-row">
+            <span class="tt"><span class="tl">Meinen Google-Service-Account mitliefern</span><span class="ts">End-User müssen dann nur ihr Sheet teilen, keine Cloud Console</span></span>
+            <input type="checkbox" role="switch" id="bundle-sheets" checked>
+          </label>
+          <div class="row mt">
+            <button class="secondary" onclick="createBundle()">app_credentials.json erzeugen</button>
+            <button class="ghost" onclick="deleteBundle()" id="btn-del-bundle">Bundle entfernen</button>
+          </div>
+          <div class="msg" id="msg-bundle"></div>
+          <div id="bundle-result" class="mt"></div>
         </div>
-        <div class="msg" id="msg-bundle"></div>
-        <div id="bundle-result" class="mt"></div>
-      </div>
+      </section>
     </section>
 
     <div class="wizard-nav">

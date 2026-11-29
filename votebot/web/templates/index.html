@@ -6,16 +6,20 @@
   <title>Tally – Dashboard</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css">
+  <!-- Hell/Dunkel vor dem ersten Zeichnen setzen, sonst blitzt kurz das falsche Design auf -->
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem("tally-theme") === "light" ? "light" : "dark"; } catch (e) {}</script>
 </head>
 <body>
   <header class="topbar" id="topbar">
-    <img class="logo" src="/static/favicon.svg" alt="" width="40" height="40">
+    <img class="logo logo-dark" src="/static/favicon.svg" alt="" width="40" height="40">
+    <img class="logo logo-light" src="/static/logo-light.svg" alt="" width="40" height="40">
     <h1 class="wordmark">Tally</h1>
     <span class="version-tag" id="app-version" title="Installierte Version"></span>
     <span class="pill stop" id="bot-pill"><span class="dot off"></span> gestoppt</span>
     <span class="pill event hidden" id="event-pill" title="Vote-Event läuft"></span>
     <span class="spacer"></span>
     <span class="pill channel hidden" id="channel-label"></span>
+    <button class="theme-switch" id="theme-toggle" type="button" role="switch" aria-checked="true" onclick="toggleTheme()" title="Dunkler Modus" aria-label="Dunkler Modus"><span class="ts-knob" aria-hidden="true"></span><span class="ts-ic ts-sun"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg></span><span class="ts-ic ts-moon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></svg></span></button>
     <div class="bot-ctl">
       <button id="btn-toggle" onclick="toggleBot()">Starten</button>
       <button class="power" id="btn-quit" onclick="quitTally()" title="Tally beenden" aria-label="Tally beenden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
@@ -63,32 +67,56 @@
 
       <!-- ========== Dashboard ========== -->
       <section class="view" data-view="dashboard" data-title="Dashboard">
+        <header class="view-head">
+          <div><h2>Dashboard</h2><p>Überblick über alle Votes aus dem Google Sheet und die laufende Session.</p></div>
+          <div class="head-actions">
+            <button class="refresh-btn reset-btn" onclick="resetStats()" title="Session-Statistiken zurücksetzen (z. B. zu Stream-Beginn)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4.5h4.5"/></svg><span>Session zurücksetzen</span></button>
+          </div>
+        </header>
+
         <div class="kpis">
-          <div class="kpi"><div class="v" id="st-total">0</div><div class="txt"><div class="k">Votes gesamt</div><div class="sub" id="sub-total">seit Messbeginn</div></div></div>
-          <div class="kpi"><div class="v" id="st-votes">0</div><div class="txt"><div class="k">Votes · Session</div><div class="sub" id="sub-votes">in dieser Session</div></div></div>
-          <div class="kpi"><div class="v" id="st-voters">0</div><div class="txt"><div class="k">Voter · Session</div><div class="sub" id="sub-voters">in dieser Session</div></div></div>
-          <div class="kpi"><div class="v" id="st-games">0</div><div class="txt"><div class="k">Spiele</div><div class="sub" id="sub-games">im Google Sheet</div></div></div>
+          <div class="kpi"><div class="k">Votes gesamt</div><div class="v" id="st-total">0</div></div>
+          <div class="kpi"><div class="k">Votes · Session</div><div class="v" id="st-votes">0</div></div>
+          <div class="kpi"><div class="k">Voter · Session</div><div class="v" id="st-voters">0</div></div>
+          <div class="kpi"><div class="k">Spiele</div><div class="v" id="st-games">0</div></div>
         </div>
 
         <div class="dash">
-          <div class="card flexcol d-top">
-            <div class="row between"><h2>Top-Spiele · Gesamt</h2><button class="refresh-btn icon-only" data-refresh="standings" title="Aus dem Google Sheet neu laden" aria-label="Aus dem Google Sheet neu laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg></button></div>
-            <div class="chart" id="chart-top"></div>
-            <div class="chart-foot" id="foot-top"></div>
-          </div>
-          <div class="card flexcol d-ses">
-            <div class="row between"><h2>Meistgevotet · Session</h2><button class="refresh-btn reset-btn" onclick="resetStats()" title="Session-Statistiken zurücksetzen (z. B. zu Stream-Beginn)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4.5h4.5"/></svg><span>Zurücksetzen</span></button></div>
-            <div class="chart" id="chart-session"></div>
-            <div class="chart-foot" id="foot-session"></div>
-          </div>
-          <div class="card flexcol d-dis">
-            <h2>Vote-Verteilung · Session</h2>
-            <div class="chart" id="chart-rewards"></div>
-          </div>
-          <div class="card flexcol d-vot">
-            <div class="row between"><h2>Voter · Session</h2><span class="muted" id="voters-count"></span></div>
-            <div class="voters-scroll" id="voters"></div>
-          </div>
+          <section class="panel d-top">
+            <header class="panel-head">
+              <div><h3>Top-Spiele · Gesamt</h3><p>Die zehn Spiele mit den meisten Votes im Google Sheet.</p></div>
+              <button class="refresh-btn icon-only" data-refresh="standings" title="Aus dem Google Sheet neu laden" aria-label="Aus dem Google Sheet neu laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg></button>
+            </header>
+            <div class="panel-pad">
+              <div class="chart" id="chart-top"></div>
+              <div class="chart-foot" id="foot-top"></div>
+            </div>
+          </section>
+          <section class="panel d-ses">
+            <header class="panel-head">
+              <div><h3>Meistgevotet · Session</h3><p>Welche Spiele in dieser Session die meisten Votes bekommen haben.</p></div>
+            </header>
+            <div class="panel-pad">
+              <div class="chart" id="chart-session"></div>
+              <div class="chart-foot" id="foot-session"></div>
+            </div>
+          </section>
+          <section class="panel d-dis">
+            <header class="panel-head">
+              <div><h3>Vote-Verteilung · Session</h3><p>Votes dieser Session nach Belohnung.</p></div>
+            </header>
+            <div class="panel-pad">
+              <div class="chart" id="chart-rewards"></div>
+            </div>
+          </section>
+          <section class="panel d-vot">
+            <header class="panel-head">
+              <div><h3>Voter · Session</h3><p>Wer in dieser Session wie oft für welche Spiele gevotet hat.</p></div>
+            </header>
+            <div class="panel-pad">
+              <div class="voters-scroll" id="voters"></div>
+            </div>
+          </section>
         </div>
       </section>
 
@@ -146,6 +174,7 @@
           <button data-pane="recent" role="tab">Letzte Votes <span class="seg-n" id="rec-count"></span></button>
           <button data-pane="unmatched" role="tab">Nicht erkannt <span class="seg-n" id="unm-count"></span></button>
           <button data-pane="alerts" role="tab">OBS-Einblendung</button>
+          <button data-pane="rewards" role="tab">Belohnungen</button>
         </div>
 
         <div class="pane" data-pane="recent">
@@ -162,6 +191,21 @@
             <h3 class="sec-title">Gelernte Schreibweisen</h3>
             <div class="alias-list" id="alias-list"></div>
           </div>
+        </div>
+
+        <div class="pane" data-pane="rewards" hidden>
+          <p class="pane-desc">Neue Kanalpunkte-Belohnung direkt auf Twitch anlegen. Tally verknüpft sie sofort und zählt sie ab dem nächsten Einlösen. Grenzen ändern oder Belohnungen trennen kannst du unter <a href="#settings/rewards">Einstellungen → Belohnungen</a>.</p>
+          <div class="rw-layout">
+            <section class="panel">
+              <header class="panel-head"><div><h3>Neue Belohnung</h3><p>Name, Kosten und Typ festlegen, Tally legt sie auf deinem Kanal an.</p></div></header>
+              <div class="wz-body"><div id="rf-votes"></div></div>
+            </section>
+            <section class="panel">
+              <header class="panel-head"><div><h3>Mit Tally verknüpft</h3><p>Diese Belohnungen zählt Tally.</p></div></header>
+              <div class="panel-body" id="rw-linked"></div>
+            </section>
+          </div>
+          <div id="foreign-votes" class="mt"></div>
         </div>
 
         <div class="pane" data-pane="alerts" hidden>
@@ -310,7 +354,6 @@
               <section class="panel">
                 <header class="panel-head">
                   <div><h3>Warteschlange</h3><p>In der Reihenfolge der Liste. <b>Abgedreht</b> trägt Datum und besprochene Spiele ins Sheet ein.</p></div>
-                  <span class="panel-count" id="th-count-queue"></span>
                 </header>
                 <div class="panel-body" id="th-queue"></div>
               </section>
@@ -321,7 +364,6 @@
               <section class="panel">
                 <header class="panel-head">
                   <div><h3>Besprochene Spiele</h3><p>Vor einer Folge nachsehen, ob ein Spiel schon dran war.</p></div>
-                  <span class="panel-count" id="th-count-games"></span>
                 </header>
                 <div class="panel-tool">
                   <input type="search" id="th-search" placeholder="Spiel suchen …" aria-label="Spiel suchen" oninput="renderTrophyGames()">
@@ -386,7 +428,6 @@
             <section class="panel">
               <header class="panel-head">
                 <div><h3>Trophäen</h3><p id="tr-list-sub"></p></div>
-                <span class="panel-count" id="tr-list-count"></span>
               </header>
               <div class="panel-tool">
                 <div class="chip-toggle" id="tr-filter" role="group" aria-label="Filter">
@@ -561,6 +602,233 @@
               </div>
             </div>
             <div class="msg" id="msg-tr-set"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== Death Counter ========== -->
+      <section class="view" data-view="deaths" data-title="Death Counter" hidden>
+        <header class="view-head">
+          <div><h2>Death Counter</h2><p>Zählt deine Tode je Spiel, per Tastenkürzel, Chat-Befehl oder automatisch über das Spielbild in OBS, und zeigt sie per Browserquelle im Stream.</p></div>
+          <div class="head-actions">
+            <label class="inline-switch dc-master"><input type="checkbox" role="switch" id="dc-enabled"> <span id="dc-enabled-txt">Aus</span></label>
+          </div>
+        </header>
+
+        <div class="seg" data-view="deaths" role="tablist">
+          <button data-pane="count" role="tab">Zähler</button>
+          <button data-pane="auto" role="tab">Automatisch</button>
+          <button data-pane="overlay" role="tab">OBS-Overlay</button>
+          <button data-pane="control" role="tab">Kürzel &amp; Chat</button>
+        </div>
+
+        <!-- Zähler -->
+        <div class="pane" data-pane="count">
+          <div class="dc-off hidden" id="dc-off">
+            <span class="tr-tip-icon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.2v.3"/></svg></span>
+            <div><b>Der Death Counter ist ausgeschaltet.</b> Zählen über die Knöpfe hier geht trotzdem. Tastenkürzel, <code>!death</code> im Chat und die automatische Erkennung arbeiten erst, wenn du ihn oben rechts einschaltest.</div>
+          </div>
+
+          <div class="dc-hero surface">
+            <div class="dc-badge" id="dc-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#dc-skull"/></svg></div>
+            <div class="dc-hero-main">
+              <div class="dc-hero-title"><h3 id="dc-game"></h3><span class="dc-follow hidden" id="dc-follow" title="Spiel kommt aus dem Trophy-Tracker">aus dem Trophy-Tracker</span></div>
+              <div class="dc-count"><b id="dc-count">0</b><span id="dc-count-word">Tode</span></div>
+              <div class="dc-sub" id="dc-sub"></div>
+            </div>
+            <div class="dc-hero-btns">
+              <button class="secondary dc-minus" onclick="deathsAdd(-1)" title="Einen Tod abziehen" aria-label="Einen Tod abziehen">−1</button>
+              <button class="dc-plus" onclick="deathsAdd(1)" title="Tod zählen">+1 Tod</button>
+            </div>
+          </div>
+
+          <div class="dc-cols">
+            <section class="panel">
+              <header class="panel-head">
+                <div><h3>Spiele</h3><p>Jedes Spiel hat seinen eigenen Zähler. Ist im Trophy-Tracker ein Spiel gewählt, zählt Tally automatisch dort.</p></div>
+              </header>
+              <div class="panel-tool dc-game-tool">
+                <label class="inline-switch"><input type="checkbox" role="switch" id="dc-follow-sw"> Spiel aus dem Trophy-Tracker</label>
+                <input type="text" id="dc-game-input" list="dc-game-list" maxlength="200" placeholder="Anderes Spiel …" aria-label="Spiel wählen" onkeydown="if(event.key==='Enter')deathsPickGame()">
+                <datalist id="dc-game-list"></datalist>
+                <button class="small secondary" onclick="deathsPickGame()">Wechseln</button>
+              </div>
+              <div class="panel-body" id="dc-games"></div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head">
+                <div><h3>Zuletzt gezählt</h3><p id="dc-events-sub">Wer oder was den Tod gemeldet hat.</p></div>
+                <button class="small ghost" onclick="deathsNewSession()" title="Den Session-Zähler auf 0 setzen">Neue Session</button>
+              </header>
+              <div class="panel-body" id="dc-events"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- Automatisch -->
+        <div class="pane" data-pane="auto" hidden>
+          <div class="dc-auto">
+            <div class="tr-tip">
+              <span class="tr-tip-icon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="13" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg></span>
+              <div>
+                <b>So funktioniert's:</b> Tally schaut sich ein paar Mal pro Sekunde das Spielbild aus OBS an und vergleicht einen Ausschnitt mit deinem gespeicherten <b>Todesbild</b>, z. B. dem Schriftzug „YOU DIED“. Passt es, zählt Tally einen Tod. Das klappt am besten bei Spielen mit festem Todesbildschirm (Souls-likes).
+                <small>Einmal je Spiel einrichten: Stirb im Spiel, klick auf „Standbild aufnehmen“, solange der Schriftzug zu sehen ist, und zieh einen Rahmen darum.</small>
+              </div>
+            </div>
+
+            <h3 class="sec-title first">1. Verbindung zu OBS</h3>
+            <div class="set-list" id="dc-obs-set">
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">WebSocket-Server in OBS</div><div class="sr-desc">In OBS unter <i>Werkzeuge → WebSocket-Server-Einstellungen</i> „WebSocket-Server aktivieren“ anhaken. Dort stehen auch Port und Passwort („Verbindungsinformationen anzeigen“).</div></div>
+                <div class="sr-ctrl"><button class="small" id="btn-dc-obs" onclick="deathsObsConnect()">Verbinden</button></div>
+              </div>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Adresse und Port</div><div class="sr-desc">Läuft OBS auf diesem PC, bleibt es bei <code>localhost</code> und <code>4455</code>.</div></div>
+                <div class="sr-ctrl"><input type="text" id="dc-obs-host" maxlength="120" class="dc-host" aria-label="Adresse"><input type="number" id="dc-obs-port" min="1" max="65535" aria-label="Port"></div>
+              </div>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Passwort</div><div class="sr-desc" id="dc-obs-pw-desc">Das Server-Passwort aus OBS. Es bleibt nur auf diesem PC.</div></div>
+                <div class="sr-ctrl"><input type="password" id="dc-obs-pw" autocomplete="off" placeholder="Server-Passwort" aria-label="Passwort"></div>
+              </div>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Quelle mit dem Spielbild</div><div class="sr-desc">Meist das Videoaufnahmegerät der Capture-Karte.</div></div>
+                <div class="sr-ctrl"><select id="dc-source" aria-label="Quelle"><option value="">– erst verbinden –</option></select></div>
+              </div>
+            </div>
+            <div class="msg" id="msg-dc-obs"></div>
+
+            <h3 class="sec-title">2. Todesbild für <span id="dc-auto-game"></span></h3>
+            <div class="dc-capture surface">
+              <div class="dc-capture-bar">
+                <button id="btn-dc-snap" onclick="deathsSnapshot()">Standbild aufnehmen</button>
+                <button class="secondary" id="btn-dc-snap-delay" onclick="deathsSnapshot(5)" title="Nimmt das Bild erst in 5 Sekunden auf – Zeit, um im Spiel zu sterben">In 5 s aufnehmen</button>
+                <span class="muted" id="dc-snap-hint">Nimm das Bild auf, während der Schriftzug zu sehen ist.</span>
+              </div>
+              <div class="dc-shot hidden" id="dc-shot">
+                <div class="dc-shot-frame" id="dc-shot-frame">
+                  <img id="dc-shot-img" alt="Standbild aus OBS" draggable="false">
+                  <div class="dc-sel hidden" id="dc-sel"></div>
+                </div>
+                <div class="dc-shot-act">
+                  <span class="muted" id="dc-sel-hint">Zieh mit der Maus einen Rahmen eng um den Schriftzug.</span>
+                  <span class="grow"></span>
+                  <button class="ghost small" onclick="deathsShotClose()">Verwerfen</button>
+                  <button class="small" id="btn-dc-save-tpl" onclick="deathsSaveTemplate()" disabled>Als Todesbild speichern</button>
+                </div>
+              </div>
+              <div class="dc-tpls" id="dc-tpls"></div>
+            </div>
+
+            <h3 class="sec-title">3. Erkennung</h3>
+            <div class="set-list" id="dc-auto-set">
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Automatisch zählen</span><span class="sr-desc">Zählt einen Tod, sobald das Todesbild im Spielbild auftaucht. Braucht den eingeschalteten Death Counter.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="dc-auto-on"></span>
+              </label>
+              <div class="set-row dc-meter-row">
+                <div class="sr-text"><div class="sr-label">Übereinstimmung jetzt</div><div class="sr-desc" id="dc-meter-desc">Live-Wert des Vergleichs. Im Spiel liegt er meist weit unten und springt beim Todesbildschirm nach oben.</div></div>
+                <div class="sr-ctrl dc-meter-ctrl">
+                  <div class="dc-meter" id="dc-meter"><div class="dc-meter-fill" id="dc-meter-fill"></div><div class="dc-meter-th" id="dc-meter-th"></div></div>
+                  <b class="dc-meter-val" id="dc-meter-val">–</b>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Schwelle</div><div class="sr-desc">Ab diesem Wert zählt ein Tod (50–98 %). Zählt Tally zu oft, höher stellen; verpasst es Tode, niedriger.</div></div>
+                <div class="sr-ctrl"><input type="number" id="dc-threshold" min="50" max="98" step="1" aria-label="Schwelle"></div>
+              </div>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Pause nach einem Tod</div><div class="sr-desc">Sekunden (3–300), in denen nach einem erkannten Tod nicht erneut gezählt wird. Sollte länger sein, als der Todesbildschirm zu sehen ist.</div></div>
+                <div class="sr-ctrl"><input type="number" id="dc-cooldown" min="3" max="300" step="1" aria-label="Pause nach einem Tod"></div>
+              </div>
+            </div>
+            <div class="msg" id="msg-dc-auto"></div>
+          </div>
+        </div>
+
+        <!-- OBS-Overlay -->
+        <div class="pane" data-pane="overlay" hidden>
+          <div class="tr-ov-layout">
+            <div class="tr-ov-main">
+              <h3 class="sec-title first">Browserquelle in OBS</h3>
+              <ol class="tr-steps">
+                <li>In OBS bei <b>Quellen</b> auf <b>+</b> → <b>Browser</b>.</li>
+                <li>Diese Adresse eintragen, Breite <b>520</b>, Höhe <b>200</b>:</li>
+              </ol>
+              <div class="code"><span id="dc-ov-url"></span><button class="small secondary" onclick="copyDeathsOverlayUrl()">Kopieren</button></div>
+              <p class="pane-desc tr-ov-hint">Der Hintergrund ist durchsichtig. Änderungen unten übernimmt das Overlay sofort, ohne die Quelle neu zu laden.</p>
+
+              <h3 class="sec-title">Aussehen</h3>
+              <div class="set-list" id="dc-ov-set">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Darstellung</div><div class="sr-desc">Karte mit Totenkopf, Zahl und Spiel, oder schlicht nur Totenkopf und Zahl ohne Hintergrund.</div></div>
+                  <div class="sr-ctrl"><select id="dc-ov-layout" aria-label="Darstellung"><option value="card">Karte</option><option value="minimal">Schlicht</option></select></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Beschriftung</div><div class="sr-desc">Steht neben der Zahl, z. B. „Tode“ oder „Deaths“.</div></div>
+                  <div class="sr-ctrl"><input type="text" id="dc-ov-label" maxlength="24" aria-label="Beschriftung"></div>
+                </div>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Spiel anzeigen</span><span class="sr-desc">Name des Spiels, zu dem der Zähler gehört.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="dc-ov-game"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Tode dieser Session</span><span class="sr-desc">Zusätzlich die Tode im aktuellen Stream.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="dc-ov-session"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Animation bei jedem Tod</span><span class="sr-desc">Der Totenkopf wackelt, die Zahl rollt hoch und ein rotes „+1“ steigt auf.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="dc-ov-animate"></span>
+                </label>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Größe</div><div class="sr-desc">In Prozent (50–300). Alternativ die Quelle in OBS skalieren.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="dc-ov-scale" min="50" max="300" step="10" aria-label="Größe"></div>
+                </div>
+              </div>
+              <div class="form-actions tr-ov-actions"><button class="secondary" onclick="deathsTestOverlay()">Test-Animation zeigen</button></div>
+            </div>
+            <div class="tr-ov-preview-wrap">
+              <h3 class="sec-title first">Vorschau</h3>
+              <div class="tr-ov-preview dc-ov-preview"><iframe id="dc-ov-frame" title="Overlay-Vorschau"></iframe></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kürzel & Chat -->
+        <div class="pane" data-pane="control" hidden>
+          <div class="dc-control">
+            <h3 class="sec-title first">Tastenkürzel</h3>
+            <div class="banner warn hidden" id="dc-hk-unsupported">Tastenkürzel gibt es nur in der Windows-Version von Tally. Hier kannst du stattdessen die Adresse unten auf ein Kürzel deines Systems legen.</div>
+            <div class="set-list" id="dc-hk-set">
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Tod zählen (+1)</div><div class="sr-desc" id="dc-hk-add-desc">Wirkt systemweit, auch wenn OBS oder ein anderes Programm im Vordergrund ist.</div></div>
+                <div class="sr-ctrl"><span class="dc-keys" id="dc-hk-add"></span><button class="small secondary" data-hk="add">Ändern</button><button class="icon-btn" data-hk-clear="add" title="Kürzel entfernen" aria-label="Kürzel entfernen"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+              </div>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Tod abziehen (−1)</div><div class="sr-desc" id="dc-hk-sub-desc">Für Fehlzählungen.</div></div>
+                <div class="sr-ctrl"><span class="dc-keys" id="dc-hk-sub"></span><button class="small secondary" data-hk="sub">Ändern</button><button class="icon-btn" data-hk-clear="sub" title="Kürzel entfernen" aria-label="Kürzel entfernen"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+              </div>
+            </div>
+            <p class="pane-desc dc-url-hint">Andere Programme (z. B. ein Makro deiner Tastatur) können einen Tod auch über diese Adresse zählen:</p>
+            <div class="code"><span id="dc-remote"></span><button class="small secondary" onclick="copyDeathsRemote()">Kopieren</button></div>
+            <div class="msg" id="msg-dc-hk"></div>
+
+            <h3 class="sec-title">Chat</h3>
+            <div class="set-list" id="dc-chat-set">
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Wer darf mit <code>!death</code> zählen?</div><div class="sr-desc">Alle anderen sehen bei <code>!death</code> nur den Stand. <code>!death -1</code> zieht einen Tod ab, <code>!deaths</code> zeigt den Stand für alle.</div></div>
+                <div class="sr-ctrl"><select id="dc-perm" aria-label="Wer darf zählen"><option value="mods">Streamer und Mods</option><option value="mods_vips">Streamer, Mods und VIPs</option><option value="everyone">Alle Zuschauer</option></select></div>
+              </div>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Abklingzeit nach einem Tod</div><div class="sr-desc">Sekunden (0–60): So lange nach einem gezählten Tod zählt <code>!death</code> nicht erneut. Das bremst Spam und fasst doppelte Meldungen zusammen, etwa wenn zwei Mods denselben Tod melden oder ein Mod nach der automatischen Erkennung tippt. Die Knöpfe im Dashboard zählen immer.</div></div>
+                <div class="sr-ctrl"><input type="number" id="dc-merge" min="0" max="60" step="1" aria-label="Zusammenfassen"></div>
+              </div>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Kürzel und Erkennung im Chat melden</span><span class="sr-desc">Schreibt auch bei Toden per Tastenkürzel oder automatischer Erkennung „💀 Tod Nr. …“ in den Chat (nur, solange der Bot läuft). Bei <code>!death</code> antwortet Tally immer.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="dc-announce"></span>
+              </label>
+            </div>
+            <div class="msg" id="msg-dc-chat"></div>
           </div>
         </div>
       </section>
@@ -830,35 +1098,8 @@
               <div class="surface"><div id="reward-list"></div></div>
 
               <h3 class="sec-title">Neue Belohnung anlegen</h3>
-              <div class="surface form-surface">
-                <div class="form-grid">
-                  <div class="span-2"><label class="first">Typ</label>
-                    <select id="nr-kind" onchange="onNewKind()">
-                      <option value="vote">Vote (zählt ins Sheet)</option>
-                      <option value="random">Random Vote (zufällige Punkte)</option>
-                      <option value="ai">AI-Chat</option>
-                      <option value="trophy_hour">Trophy Hour (Folge buchen, Eingabe: PSN-ID)</option>
-                      <option value="suggest_short">Vorschlag Platin Playlist (kurzes Spiel)</option>
-                      <option value="suggest_long">Vorschlag Platin Playlist (längeres Spiel)</option>
-                    </select>
-                  </div>
-                  <div class="span-2"><label class="first">Name auf Twitch</label><input type="text" id="nr-title" placeholder="z. B. Mega Vote"></div>
-                  <div><label class="first">Kosten (Kanalpunkte)</label><input type="number" id="nr-cost" value="500" min="0" step="50"></div>
-                  <div id="nr-weight-wrap"><label class="first">Gewicht (zählt als … Votes)</label><input type="number" id="nr-weight" value="5" min="1"></div>
-                  <div class="span-2"><label class="first">Einlösbar</label>
-                    <select id="nr-limit">
-                      <option value="none">Beliebig oft</option>
-                      <option value="stream">1× pro Stream (insgesamt)</option>
-                      <option value="user_stream">1× pro Zuschauer und Stream</option>
-                    </select>
-                  </div>
-                  <p class="pane-desc span-2 hidden" id="nr-sug-hint">Zuschauer geben einen Spielnamen ein. Der Vorschlag landet unter <b>Spiele → Vorschläge</b>: <b>Aufnehmen</b> trägt das Spiel mit 0 Votes in die Voting-Liste ein, <b>Ablehnen</b> erstattet die Kanalpunkte. Steht das Spiel schon in der Liste, gibt es die Punkte sofort zurück.</p>
-                  <p class="pane-desc span-2 hidden" id="nr-th-hint">Zuschauer geben beim Einlösen ihre PSN-ID ein. Tally trägt die Buchung in das Blatt „Trophy Hour Liste“ ein und nennt im Chat den Platz in der Warteschlange.</p>
-                  <p class="pane-desc span-2 hidden" id="nr-random-hint">Bei jeder Einlösung wird neu gewürfelt, der Chat zeigt die gewürfelten Punkte an. Den Bereich legst du unter <b>Allgemein → Random Vote</b> fest.</p>
-                  <div class="form-actions span-2"><button onclick="createReward()">Auf Twitch anlegen</button></div>
-                </div>
-                <div class="msg" id="msg-reward"></div>
-              </div>
+              <div class="surface form-surface"><div id="rf-settings"></div></div>
+              <div id="foreign-settings" class="mt"></div>
             </div>
 
             <!-- Google Sheet -->
@@ -886,8 +1127,8 @@
               <p class="pane-desc">Für die Belohnung „AI-Chat“: Tally beantwortet die Frage des Zuschauers mit OpenAI. Ohne Key werden die Punkte erstattet.</p>
               <div class="set-list">
                 <div class="set-row">
-                  <div class="sr-text"><div class="sr-label">OpenAI-Modell</div><div class="sr-desc">z. B. gpt-4o</div></div>
-                  <div class="sr-ctrl"><input type="text" id="set-model" placeholder="gpt-4o" aria-label="OpenAI-Modell"></div>
+                  <div class="sr-text"><div class="sr-label">OpenAI-Modell</div><div class="sr-desc">Empfohlen: <code>gpt-6-luna</code>. <code>gpt-4o</code> schaltet OpenAI am 14.01.2027 ab.</div></div>
+                  <div class="sr-ctrl"><input type="text" id="set-model" placeholder="gpt-6-luna" aria-label="OpenAI-Modell"></div>
                 </div>
                 <div class="set-row">
                   <div class="sr-text"><div class="sr-label">OpenAI API-Key <span class="muted" id="key-set-label"></span></div><div class="sr-desc">Leer lassen, um den gespeicherten Key zu behalten.</div></div>
@@ -927,6 +1168,9 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+    <symbol id="dc-skull" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2.4c-4.8 0-8.3 3.4-8.3 7.9 0 2.6 1.2 4.7 3.1 6v2.6c0 .9.7 1.6 1.6 1.6h7.2c.9 0 1.6-.7 1.6-1.6v-2.6c1.9-1.3 3.1-3.4 3.1-6 0-4.5-3.5-7.9-8.3-7.9zM6.6 11.2a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0-4.6 0zM12.8 11.2a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0-4.6 0zM12 13.9l-1.3 2.3h2.6zM9.9 17.7h1v2.6h-1zM13.1 17.7h1v2.6h-1z"/></symbol>
+  </svg>
 
   <!-- Während des Ein-Klick-Updates: Tally beendet sich und startet neu -->
   <div class="update-overlay hidden" id="upd-overlay" role="status" aria-live="polite">
@@ -945,6 +1189,7 @@
   <script src="/static/vote-sounds.js"></script>
   <script src="/static/vote-alerts.js"></script>
   <script src="/static/tracker.js"></script>
+  <script src="/static/deaths.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

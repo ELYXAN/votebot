@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
     <linearGradient id="tl-tile" x1="0" y1="3" x2="0" y2="61" gradientUnits="userSpaceOnUse"><stop stop-color="#2b3140"/><stop offset=".55" stop-color="#181c26"/><stop offset="1" stop-color="#0d1016"/></linearGradient>
-    <radialGradient id="tl-glow" cx="32" cy="34" r="30" gradientUnits="userSpaceOnUse"><stop stop-color="#7a5cff" stop-opacity=".30"/><stop offset="1" stop-color="#7a5cff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="tl-glow" cx="32" cy="34" r="30" gradientUnits="userSpaceOnUse"><stop stop-color="#8b7bff" stop-opacity=".26"/><stop offset="1" stop-color="#8b7bff" stop-opacity="0"/></radialGradient>
     <linearGradient id="tl-hi" x1="32" y1="3" x2="32" y2="24" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <linearGradient id="tl-rim" x1="32" y1="3" x2="32" y2="61" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".42"/><stop offset=".5" stop-color="#fff" stop-opacity=".10"/><stop offset="1" stop-color="#fff" stop-opacity=".18"/></linearGradient>
-    <linearGradient id="tl-bar" x1="14" y1="20" x2="50" y2="16" gradientUnits="userSpaceOnUse"><stop stop-color="#3dffe3"/><stop offset=".5" stop-color="#4a9eff"/><stop offset="1" stop-color="#8b6bff"/></linearGradient>
-    <linearGradient id="tl-stem" x1="0" y1="24" x2="0" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#6d8cff"/><stop offset=".55" stop-color="#9a64ff"/><stop offset="1" stop-color="#d45cf0"/></linearGradient>
-    <radialGradient id="tl-dot" cx="45" cy="44" r="5" gradientUnits="userSpaceOnUse"><stop stop-color="#ffb3cf"/><stop offset="1" stop-color="#ff5c9a"/></radialGradient>
+    <linearGradient id="tl-bar" x1="13" y1="13" x2="49" y2="47" gradientUnits="userSpaceOnUse"><stop stop-color="#34d6c6"/><stop offset=".28" stop-color="#4a9eff"/><stop offset=".52" stop-color="#8b7bff"/><stop offset=".76" stop-color="#e46fd1"/><stop offset="1" stop-color="#ff9a63"/></linearGradient>
+    <linearGradient id="tl-stem" x1="13" y1="13" x2="49" y2="47" gradientUnits="userSpaceOnUse"><stop stop-color="#34d6c6"/><stop offset=".28" stop-color="#4a9eff"/><stop offset=".52" stop-color="#8b7bff"/><stop offset=".76" stop-color="#e46fd1"/><stop offset="1" stop-color="#ff9a63"/></linearGradient>
+    <radialGradient id="tl-dot" cx="44.6" cy="43.4" r="5" gradientUnits="userSpaceOnUse"><stop stop-color="#ffc79f"/><stop offset="1" stop-color="#ff9a63"/></radialGradient>
     <filter id="tl-sh" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.2"/></filter>
   </defs>
   <rect x="3" y="3" width="58" height="58" rx="17" fill="url(#tl-tile)"/>
@@ -15,8 +15,8 @@
   <rect x="3.5" y="3.5" width="57" height="57" rx="16.5" stroke="url(#tl-rim)"/>
   <!-- Leuchten unter dem Zeichen -->
   <g opacity=".55" filter="url(#tl-sh)">
-    <path d="M15.5 20.5 L48.5 16.5" stroke="#4a9eff" stroke-width="6.5" stroke-linecap="round"/>
-    <path d="M28.5 26.5v20.5M35.5 26v21" stroke="#9a64ff" stroke-width="5.2" stroke-linecap="round"/>
+    <path d="M15.5 20.5 L48.5 16.5" stroke="url(#tl-bar)" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M28.5 26.5v20.5M35.5 26v21" stroke="url(#tl-stem)" stroke-width="5.2" stroke-linecap="round"/>
   </g>
   <!-- Stamm: zwei Zählstriche -->
   <path d="M28.5 26.5v20.5M35.5 26v21" stroke="url(#tl-stem)" stroke-width="5.2" stroke-linecap="round"/>

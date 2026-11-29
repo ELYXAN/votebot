@@ -20,6 +20,7 @@ const PRESETS = [
   { id: "ultra", title: "Ultra Vote", kind: "vote", cost: 1000, weight: 25, checked: false },
   { id: "random", title: "Random Vote", kind: "random", cost: 300, checked: false },
   { id: "ai", title: "AI Chat", kind: "ai", cost: 1000, weight: 0, checked: false },
+  { id: "trophy", title: "Trophy Hour buchen", kind: "trophy_hour", cost: 5000, checked: false },
   { id: "sugshort", title: "Vorschlag Platin Playlist (kurz)", kind: "suggest_short", cost: 2000, checked: false },
   { id: "suglong", title: "Vorschlag Platin Playlist", kind: "suggest_long", cost: 3000, checked: false },
 ];
@@ -121,7 +122,7 @@ async function refresh() {
   if (stateCache.twitch.client_secret_set && $("client_secret")) $("client_secret").placeholder = "•••••••• (gespeichert)";
   if ($("redirect-uri")) $("redirect-uri").textContent = stateCache.redirect_uri;
   $("spreadsheet_id").value = stateCache.sheets.spreadsheet_id || "";
-  $("openai_model").value = stateCache.openai.model || "gpt-4o";
+  $("openai_model").value = stateCache.openai.model || "gpt-6-luna";
   if (stateCache.openai.api_key_set) $("openai_key").placeholder = "•••••••• (gespeichert)";
 
   updateOAuthStatus(stateCache.broadcaster.linked, stateCache.broadcaster.login, "broadcaster-status");
@@ -143,6 +144,9 @@ async function refresh() {
 
   renderPresets();
   renderRewardList();
+  refreshTrophySheet();
+  if (!_wizardFormMounted) { _wizardFormMounted = true; mountRewardForm("rf-wizard", () => refresh()); }
+  refreshForeign();
   renderSteps();
   applyPos();
   $("to-dashboard").classList.toggle("hidden", !stateCache.status.complete);
@@ -195,27 +199,45 @@ async function onChatMode() {
 }
 
 // --- Rewards ---
+const PRESET_DESC = {
+  vote: "Kosten und Gewicht anpassbar",
+  random: "zufällige Punkte, Bereich unter Einstellungen im Dashboard",
+  ai: "Zuschauer stellen dem AI-Bot eine Frage (braucht den AI-Schritt)",
+  trophy_hour: "Zuschauer buchen mit ihrer PSN-ID einen Platz in der Trophy Hour (braucht das Blatt aus dem Sheet-Schritt)",
+  suggest_short: "Spielvorschlag, du prüfst ihn im Dashboard",
+  suggest_long: "Spielvorschlag, du prüfst ihn im Dashboard",
+};
+
+let _foreignTitles = new Set();   // Namen von Belohnungen, die nicht von Tally stammen
+async function refreshForeign() {
+  if (!stateCache.status.broadcaster) return;
+  const list = await renderForeignRewards("foreign-wizard");
+  _foreignTitles = new Set(list.map(r => r.title.trim().toLowerCase()));
+  renderPresets();
+}
+
 function renderPresets() {
   const wrap = $("reward-presets");
   const existing = new Set((stateCache.rewards || []).map(r => r.title.toLowerCase()));
-  wrap.innerHTML = "";
+  wrap.innerHTML = '<div class="pre-head"><span></span><span class="pre-fields"><span>Name auf Twitch</span><span>Kosten</span><span>Gewicht</span><span>Grenze</span></span></div>';
   PRESETS.forEach(p => {
     const already = existing.has(p.title.toLowerCase());
+    const taken = !already && _foreignTitles.has(p.title.toLowerCase());
     const div = document.createElement("div");
     div.className = "reward-item";
     div.innerHTML = `
       <div class="row" style="gap:.6rem">
-        <input type="checkbox" id="pre-${p.id}" ${p.checked && !already ? "checked" : ""} ${already ? "disabled" : ""}>
+        <input type="checkbox" id="pre-${p.id}" ${p.checked && !already && !taken ? "checked" : ""} ${already ? "disabled" : ""}>
         <div class="meta">
           <span class="t">${esc(p.title)} ${rewardTag(p)}</span>
-          <span class="s">${already ? "bereits angelegt" : (p.kind === "random" ? "zufällige Punkte, Bereich unter Einstellungen im Dashboard" : p.kind.startsWith("suggest_") ? "Spielvorschlag, du prüfst ihn im Dashboard" : "Kosten/Gewicht anpassbar")}</span>
+          <span class="s${taken ? " warn" : ""}">${already ? "bereits angelegt" : taken ? "Name schon vergeben (nicht von Tally), bitte anderen Namen wählen" : PRESET_DESC[p.kind] || "Kosten/Gewicht anpassbar"}</span>
         </div>
       </div>
-      <div class="row" style="gap:.4rem">
-        <input type="text" id="pre-${p.id}-title" value="${esc(p.title)}" style="width:150px" ${already ? "disabled" : ""}>
-        <input type="number" id="pre-${p.id}-cost" value="${p.cost}" min="0" step="50" title="Kosten (Punkte)" style="width:132px" ${already ? "disabled" : ""}>
-        ${p.kind === "vote" ? `<input type="number" id="pre-${p.id}-weight" value="${p.weight}" min="1" title="Vote-Gewicht" style="width:116px" ${already ? "disabled" : ""}>` : ""}
-        <select id="pre-${p.id}-limit" title="Wie oft pro Stream einlösbar" style="width:150px" ${already ? "disabled" : ""}>${limitOptions("none", true)}</select>
+      <div class="pre-fields">
+        <input type="text" id="pre-${p.id}-title" value="${esc(p.title)}" title="Name auf Twitch" aria-label="Name" ${already ? "disabled" : ""}>
+        <input type="number" id="pre-${p.id}-cost" value="${p.cost}" min="0" step="50" title="Kosten (Punkte)" aria-label="Kosten" ${already ? "disabled" : ""}>
+        ${p.kind === "vote" ? `<input type="number" id="pre-${p.id}-weight" value="${p.weight}" min="1" title="Vote-Gewicht" aria-label="Gewicht" ${already ? "disabled" : ""}>` : '<span class="pre-none" aria-hidden="true">–</span>'}
+        <select id="pre-${p.id}-limit" title="Wie oft pro Stream einlösbar" aria-label="Grenze" ${already ? "disabled" : ""}>${limitOptions("none", true)}</select>
       </div>`;
     wrap.appendChild(div);
   });
@@ -232,6 +254,7 @@ async function createPresetRewards() {
                    limit: $(`pre-${p.id}-limit`).value };
     if (p.kind === "vote") body.weight = Number($(`pre-${p.id}-weight`).value) || 1;
     if (p.kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
+    if (p.kind === "trophy_hour") body.prompt = TROPHY_REWARD_PROMPT;
     if (SUGGEST_REWARD_PROMPT[p.kind]) body.prompt = SUGGEST_REWARD_PROMPT[p.kind];
     try { await api("/api/rewards/create", "POST", body); created++; }
     catch (e) { errors.push(`${body.title}: ${e.message}`); }
@@ -357,14 +380,89 @@ async function deleteBundle() {
 function renderSummary() {
   if (!stateCache) return;
   const s = stateCache.status;
-  const item = (ok, label) => `<div class="row" style="gap:.5rem"><span class="dot ${ok ? "ok" : "off"}"></span> ${label}</div>`;
+  const item = (ok, label, opt) => `<div class="wz-sum-item${ok ? " ok" : ""}"><span class="dot ${ok ? "ok" : "off"}"></span>${label}${opt && !ok ? ' <span class="wz-opt">optional</span>' : ""}</div>`;
   $("final-summary").innerHTML =
     (stateCache.mode === "developer" ? item(s.twitch_app, "Twitch-App") : "") +
     item(s.broadcaster, "Streamer-Login") +
     item(s.chat, "Chat-Benachrichtigungen") +
     item(s.rewards, `Belohnungen (${(stateCache.rewards || []).length})`) +
     item(s.sheets, "Google Sheet") +
-    item(s.openai, "AI-Chat (optional)");
+    item(s.openai, "AI-Chat", true);
+  renderExtras();
+  renderCommands();
+}
+
+// --- Trophy-Hour-Blatt (Sheet-Schritt und Checkliste) ---
+let _wizardFormMounted = false;
+let _thSheet = null;   // null = unbekannt, sonst Antwort von /api/trophyhour
+async function refreshTrophySheet() {
+  const box = $("th-sheet-box");
+  if (!stateCache.status.sheets) { box.classList.add("hidden"); _thSheet = null; return; }
+  try { _thSheet = await api("/api/trophyhour"); } catch (e) { _thSheet = { available: false, error: e.message }; }
+  box.classList.remove("hidden");
+  const ok = !!_thSheet.available;
+  $("btn-th-sheet").classList.toggle("hidden", ok);
+  $("th-sheet-text").innerHTML = ok
+    ? `Blatt „${esc(_thSheet.sheet)}“ ist vorhanden, die Trophy Hour ist startklar.`
+    : "Für die Trophy-Hour-Warteschlange braucht Tally ein eigenes Blatt „Trophy Hour Liste“ in derselben Mappe. Tally legt es mit den passenden Spalten an.";
+  if (domStep() === 6) renderExtras();
+}
+async function createTrophySheet() {
+  const btn = $("btn-th-sheet");
+  btn.disabled = true;
+  try {
+    const r = await api("/api/trophyhour/create-sheet", "POST");
+    showMsg("msg-th-sheet", r.created ? `Blatt „${r.sheet}“ angelegt.` : `Blatt „${r.sheet}“ gab es schon, es bleibt unverändert.`, "ok");
+  } catch (e) { showMsg("msg-th-sheet", e.message, "err"); }
+  btn.disabled = false;
+  await refreshTrophySheet();
+}
+
+// --- Fertig: was es noch gibt (mit Status) ---
+async function renderExtras() {
+  const wrap = $("extras");
+  const get = (url) => api(url).catch(() => null);
+  const [tracker, deaths, chat] = await Promise.all([get("/api/tracker"), get("/api/deaths"), get("/api/chat/settings")]);
+  const hasTrophyReward = (stateCache.rewards || []).some(r => r.kind === "trophy_hour");
+  const chatOn = chat ? ["twitch", "youtube", "tiktok"].filter(k => chat.settings[k] && chat.settings[k].enabled) : [];
+  const PLAT = { twitch: "Twitch", youtube: "YouTube", tiktok: "TikTok" };
+  const st = (ok, on, off) => `<span class="li-pill${ok ? " ok" : ""}">${ok ? on : off}</span>`;
+  const rows = [
+    { icon: "📣", title: "Vote-Einblendung in OBS", text: "Zeigt jeden Vote mit Sound im Stream. Browserquelle in OBS anlegen, fertig.",
+      status: "", href: "/#votes/alerts", btn: "Einrichten" },
+    { icon: "🎙️", title: "Trophy Hour", text: "Warteschlange für den Podcast: Zuschauer buchen per Kanalpunkte, du hakst ab.",
+      status: st(hasTrophyReward && _thSheet && _thSheet.available, "startklar",
+        !hasTrophyReward ? "Belohnung fehlt" : "Blatt fehlt"),
+      href: "/#trophy", btn: "Öffnen" },
+    { icon: "🏆", title: "Trophy-Tracker", text: "Zeigt deine PlayStation-Trophäen live im Stream. Dafür einmal dein PSN-Konto verbinden.",
+      status: st(tracker && tracker.linked, "PSN verbunden", "nicht verbunden"),
+      href: tracker && tracker.linked ? "/#tracker" : "/#tracker/account", btn: tracker && tracker.linked ? "Öffnen" : "Verbinden" },
+    { icon: "💀", title: "Death Counter", text: "Zählt deine Tode per Tastenkürzel, Chat-Befehl oder automatisch über das Spielbild in OBS.",
+      status: st(deaths && deaths.enabled, "eingeschaltet", "aus"), href: "/#deaths", btn: "Öffnen" },
+    { icon: "💬", title: "Live-Chat", text: "Twitch, YouTube und TikTok in einem Chat, auch als Overlay für OBS.",
+      status: st(chatOn.length, chatOn.map(k => PLAT[k]).join(", "), "nicht verbunden"), href: "/#chat/sources", btn: "Plattformen" },
+  ];
+  wrap.innerHTML = rows.map(r => `<div class="li wz-extra-row">
+      <span class="li-lead wz-ico" aria-hidden="true">${r.icon}</span>
+      <span class="li-main"><b>${esc(r.title)}</b><small>${esc(r.text)}</small></span>
+      <span class="li-act">${r.status}<a class="pill" href="${r.href}">${esc(r.btn)} →</a></span>
+    </div>`).join("");
+}
+
+function renderCommands() {
+  const cmds = [
+    ["!top", "Die aktuelle Rangliste (z. B. <code>!top 5</code>)", "alle"],
+    ["!rang &lt;Spiel&gt;", "Platz eines Spiels und Abstand zum nächsten", "alle"],
+    ["!info &lt;Spiel&gt;", "Details zu einem Spiel aus dem Sheet", "alle"],
+    ["!votes", "Die eigenen Votes in dieser Session", "alle"],
+    ["!th", "Der eigene Platz in der Trophy-Hour-Warteschlange", "alle"],
+    ["!trophies", "Trophäen-Stand im aktuellen Spiel", "alle"],
+    ["!deaths", "Tode im aktuellen Spiel", "alle"],
+    ["!death", "Einen Tod zählen, <code>!death -1</code> zieht einen ab", "Mods, VIPs, Streamer"],
+    ["!tally", "Übersicht aller Befehle", "alle"],
+  ];
+  $("cmd-list").innerHTML = `<div class="wz-cmds">${cmds.map(([c, d, who]) =>
+    `<div class="wz-cmd"><code>${c}</code><span>${d}</span><small>${who}</small></div>`).join("")}</div>`;
 }
 
 // --- Start ---

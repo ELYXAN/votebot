@@ -19,7 +19,10 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import config as cfg_mod
 from .. import alerts as alerts_mod
+from .. import hotkeys as hotkeys_mod
 from .. import lifecycle, logging_setup, psn, trophyhour, twitch
+from ..deaths import DeathCounter, PERMISSIONS as DEATH_PERMISSIONS, SNAPSHOT_WIDTH
+from ..obs import OBSError
 from ..livechat import ChatHub
 from ..tracker import TrophyTracker
 from .. import suggestions as suggest_mod
@@ -47,6 +50,27 @@ class AppState:
         self.tracker = TrophyTracker(self.cfg, self.psn, cfg_mod.save_config, cfg_mod.TROPHY_MANUAL_FILE)
         self.bot.tracker = self.tracker  # für den Chat-Befehl !trophies
         self.chat = ChatHub(self.cfg, cfg_mod.save_config)
+        self.deaths = DeathCounter(self.cfg, cfg_mod.save_config, cfg_mod.DEATHS_FILE, self.tracker)
+        self.deaths.announce = self._announce
+        self.bot.deaths = self.deaths    # für !death / !deaths
+        self.hotkeys = hotkeys_mod.HotkeyManager(self._on_hotkey)
+        self.death_snap: tuple[str, object] | None = None   # (id, Bild) zum Markieren eines Todesbilds
+
+    async def _announce(self, text: str) -> None:
+        if self.bot.running:
+            await self.bot._say(text)
+
+    def _on_hotkey(self, name: str) -> None:
+        if not self.deaths.conf.get("enabled"):
+            return
+        delta = 1 if name == "add" else -1
+        result = self.deaths.add(delta, "hotkey")
+        self.deaths.notify(result, delta)
+
+    def apply_hotkeys(self) -> dict:
+        c = self.deaths.conf
+        mapping = dict(c["hotkeys"]) if c.get("enabled") else {k: "" for k in c["hotkeys"]}
+        return self.hotkeys.apply(mapping)
 
 
 state = AppState()
@@ -66,7 +90,11 @@ async def lifespan(app: FastAPI):
     state.updates.start(lambda: state.cfg.get("update_check", True))
     state.tracker.start()  # Trophy-Tracker weiterlaufen lassen, falls ein Spiel gewählt ist
     state.chat.start()     # Live-Chat (Twitch/YouTube/TikTok) mitlesen
+    state.apply_hotkeys()  # Death Counter: Tastenkürzel (Windows)
+    state.deaths.detector.start()
     yield
+    state.hotkeys.stop()
+    await state.deaths.detector.stop()
     state.chat.stop()
     state.tracker.stop()
     await state.updates.stop()
@@ -118,6 +146,12 @@ async def overlay_chat_page():
 async def overlay_votes_page():
     """OBS-Browserquelle: Einblendung bei jedem Vote (transparent, mit Ton)."""
     return FileResponse(os.path.join(TEMPLATE_DIR, "overlay-votes.html"))
+
+
+@app.get("/overlay/deaths", response_class=HTMLResponse)
+async def overlay_deaths_page():
+    """OBS-Browserquelle: Death Counter (transparent)."""
+    return FileResponse(os.path.join(TEMPLATE_DIR, "overlay-deaths.html"))
 
 
 @app.get("/overlay/trophies", response_class=HTMLResponse)
@@ -253,6 +287,19 @@ async def rewards_existing():
         return {"ok": True, "rewards": [
             {"id": r["id"], "title": r["title"], "cost": r.get("cost", 0)} for r in rewards
         ]}
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
+
+@app.get("/api/rewards/foreign")
+async def rewards_foreign():
+    """Belohnungen auf dem Kanal, die nicht mit Tally (dieser Twitch-App) angelegt wurden."""
+    try:
+        async with aiohttp.ClientSession() as session:
+            rewards = await twitch.get_foreign_rewards(session, state.cfg)
+        return {"ok": True, "login": state.cfg.get("broadcaster", {}).get("login", ""), "rewards": [
+            {"id": r["id"], "title": r["title"], "cost": r.get("cost", 0), "enabled": r.get("is_enabled", True)}
+            for r in rewards]}
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
 
@@ -593,6 +640,11 @@ async def _th_call(fn):
 @app.get("/api/trophyhour")
 async def trophy_overview(fresh: bool = False):
     return await _th_call(lambda: state.bot.trophy.overview(fresh=fresh))
+
+
+@app.post("/api/trophyhour/create-sheet")
+async def trophy_create_sheet():
+    return await _th_call(lambda: state.bot.trophy.create_sheet())
 
 
 @app.post("/api/trophyhour/book")
@@ -1115,6 +1167,213 @@ async def vote_alerts_test(payload: dict):
 @app.get("/api/overlay/votes")
 async def overlay_votes_data():
     return state.bot.alerts.overlay()
+
+
+# --- Death Counter --------------------------------------------------------------
+def _err(text: str, code: int = 400) -> JSONResponse:
+    return JSONResponse({"error": text}, status_code=code)
+
+
+def _deaths_state() -> dict:
+    d = state.deaths.snapshot()
+    d["hotkeys"] = {"supported": hotkeys_mod.SUPPORTED, "status": state.hotkeys.status}
+    return d
+
+
+@app.get("/api/deaths")
+async def deaths_state(live: bool = False):
+    if live:   # Dashboard zeigt die Live-Übereinstimmung: Erkennung kurz mitlaufen lassen
+        state.deaths.detector.watch()
+    return _deaths_state()
+
+
+@app.post("/api/deaths/add")
+async def deaths_add(payload: dict | None = None):
+    payload = payload or {}
+    try:
+        delta = int(payload.get("delta", 1))
+    except (TypeError, ValueError):
+        return _err("delta muss 1 oder -1 sein.")
+    # "remote": lokale Adresse, z. B. per Tastenkürzel des Betriebssystems (zählt zusammengefasst)
+    source = "remote" if payload.get("source") == "remote" else "dashboard"
+    if source == "remote" and not state.deaths.conf.get("enabled"):
+        return _err("Der Death Counter ist ausgeschaltet.", 409)
+    result = state.deaths.add(delta, source)
+    if source == "remote":
+        state.deaths.notify(result, delta)
+    return {"ok": True, **result}
+
+
+@app.post("/api/deaths/set")
+async def deaths_set(payload: dict):
+    try:
+        count = int(payload.get("count"))
+    except (TypeError, ValueError):
+        return _err("Bitte eine Zahl eingeben.")
+    name = payload.get("game")
+    state.deaths.set_count(state.deaths.game if name is None else str(name), count)
+    return {"ok": True}
+
+
+@app.post("/api/deaths/game")
+async def deaths_game(payload: dict):
+    name = payload.get("game")
+    follow = payload.get("follow")
+    state.deaths.select_game(None if name is None else str(name),
+                             None if follow is None else bool(follow))
+    state.deaths.detector.wake()
+    return {"ok": True, "game": state.deaths.game}
+
+
+@app.post("/api/deaths/games/delete")
+async def deaths_game_delete(payload: dict):
+    try:
+        state.deaths.delete_game(str(payload.get("game", "")))
+    except ValueError as e:
+        return _err(str(e), 404)
+    return {"ok": True}
+
+
+@app.post("/api/deaths/session/new")
+async def deaths_new_session():
+    state.deaths.new_session()
+    return {"ok": True}
+
+
+@app.post("/api/deaths/test-overlay")
+async def deaths_test_overlay():
+    state.deaths.test_overlay()
+    return {"ok": True}
+
+
+@app.get("/api/overlay/deaths")
+async def overlay_deaths_data():
+    return state.deaths.overlay()
+
+
+def _num(v, lo: int, hi: int) -> int:
+    n = int(float(v))
+    if not lo <= n <= hi:
+        raise ValueError(f"Bitte eine Zahl von {lo} bis {hi}.")
+    return n
+
+
+@app.post("/api/deaths/settings")
+async def deaths_settings(payload: dict):
+    c = state.deaths.conf
+    restart_hotkeys = False
+    try:
+        if "enabled" in payload:
+            c["enabled"] = bool(payload["enabled"])
+            restart_hotkeys = True
+        if "chat_permission" in payload:
+            if payload["chat_permission"] not in DEATH_PERMISSIONS:
+                raise ValueError("Unbekannte Einstellung für den Chat-Befehl.")
+            c["chat_permission"] = payload["chat_permission"]
+        if "merge_seconds" in payload:
+            c["merge_seconds"] = _num(payload["merge_seconds"], 0, 60)
+        if "announce_other" in payload:
+            c["announce_other"] = bool(payload["announce_other"])
+        if isinstance(payload.get("hotkeys"), dict):
+            hk = {}
+            for name in ("add", "sub"):
+                if name in payload["hotkeys"]:
+                    hk[name] = hotkeys_mod.normalize(str(payload["hotkeys"][name] or ""))
+            merged = {**c["hotkeys"], **hk}
+            if merged.get("add") and merged.get("add") == merged.get("sub"):
+                raise ValueError("+1 und −1 brauchen verschiedene Kürzel.")
+            c["hotkeys"].update(hk)
+            restart_hotkeys = True
+        if isinstance(payload.get("overlay"), dict):
+            o, p = c["overlay"], payload["overlay"]
+            if "layout" in p:
+                if p["layout"] not in ("card", "minimal"):
+                    raise ValueError("Unbekannte Darstellung.")
+                o["layout"] = p["layout"]
+            if "label" in p:
+                o["label"] = str(p["label"] or "").strip()[:24] or "Tode"
+            for key in ("show_game", "show_session", "animate"):
+                if key in p:
+                    o[key] = bool(p[key])
+            if "scale" in p:
+                o["scale"] = _num(p["scale"], 50, 300)
+        if isinstance(payload.get("auto"), dict):
+            a, p = c["auto"], payload["auto"]
+            if "enabled" in p:
+                a["enabled"] = bool(p["enabled"])
+            if "source" in p:
+                a["source"] = str(p["source"] or "").strip()[:200]
+            for key, lo, hi in (("threshold", 50, 98), ("cooldown", 3, 300), ("frames", 1, 10), ("fps", 1, 10)):
+                if key in p:
+                    a[key] = _num(p[key], lo, hi)
+        if isinstance(payload.get("obs"), dict):
+            o, p = c["obs"], payload["obs"]
+            if "host" in p:
+                host = str(p["host"] or "").strip() or "localhost"
+                if not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]{1,253}", host):
+                    raise ValueError("Ungültige Adresse.")
+                o["host"] = host
+            if "port" in p:
+                o["port"] = _num(p["port"], 1, 65535)
+            if "password" in p:
+                o["password"] = str(p["password"] or "")[:200]
+    except (TypeError, ValueError) as e:
+        return _err(str(e) if str(e) else "Ungültiger Wert.")
+    state.deaths.save_conf()
+    status = state.apply_hotkeys() if restart_hotkeys else state.hotkeys.status
+    state.deaths.detector.wake()
+    return {"ok": True, "hotkeys": status}
+
+
+@app.post("/api/deaths/obs/test")
+async def deaths_obs_test():
+    obs = state.deaths.detector.obs
+    try:
+        sources = await obs.sources()
+    except OBSError as e:
+        return _err(str(e), 502)
+    return {"ok": True, "version": obs.version, "sources": sources}
+
+
+@app.post("/api/deaths/obs/snapshot")
+async def deaths_obs_snapshot(payload: dict | None = None):
+    from .. import vision
+    source = str((payload or {}).get("source") or state.deaths.conf["auto"].get("source") or "").strip()
+    if not source:
+        return _err("Bitte zuerst die OBS-Quelle mit dem Spielbild wählen.")
+    try:
+        data = await state.deaths.detector.obs.screenshot(source, SNAPSHOT_WIDTH)
+        img = vision.decode(data)
+    except OBSError as e:
+        return _err(str(e), 502)
+    except Exception as e:  # noqa: BLE001
+        return _err(f"Das Bild von OBS ließ sich nicht lesen: {e}", 502)
+    snap_id = secrets.token_hex(6)
+    state.death_snap = (snap_id, img)
+    return {"ok": True, "id": snap_id, "image": data, "width": img.width, "height": img.height}
+
+
+@app.post("/api/deaths/templates")
+async def deaths_template_add(payload: dict):
+    from .. import vision
+    snap = state.death_snap
+    if not snap or snap[0] != payload.get("snap_id"):
+        return _err("Das Standbild ist nicht mehr da. Bitte neu aufnehmen.", 409)
+    try:
+        template = vision.make_template(snap[1], payload.get("region") or {})
+        entry = state.deaths.add_template(template)
+    except ValueError as e:
+        return _err(str(e))
+    return {"ok": True, "id": entry["id"]}
+
+
+@app.delete("/api/deaths/templates/{tid}")
+async def deaths_template_delete(tid: str):
+    try:
+        state.deaths.delete_template(tid)
+    except ValueError as e:
+        return _err(str(e), 404)
+    return {"ok": True}
 
 
 # --- Live-Chat ----------------------------------------------------------------

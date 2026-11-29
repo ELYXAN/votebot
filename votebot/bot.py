@@ -760,7 +760,7 @@ class VoteBot:
                 + (", deine Kanalpunkte wurden erstattet." if refunded else "."))
             return
         try:
-            model = self.cfg.get("openai", {}).get("model", "gpt-4o")
+            model = self.cfg.get("openai", {}).get("model", "gpt-6-luna")
             reply = await ai.generate_ai_reply(api_key, model, user_input)
         except Exception as e:  # noqa: BLE001
             log.error("Fehler bei OpenAI-Anfrage: %s - Punkte werden erstattet.", e)

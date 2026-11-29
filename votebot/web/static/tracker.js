@@ -25,13 +25,32 @@ function trImg(u) {
   return /^https?:\/\/[a-z0-9.-]+\.(playstation\.(net|com)|sonyentertainmentnetwork\.com)\//i.test(u || "") ? u : "";
 }
 // Seltenheit: Anteil aller Spieler des Spiels, die die Trophäe haben (Stufen wie bei PSN).
-const TR_PEOPLE = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2a5 5 0 0 1 6 5.3"/></svg>';
+// Symbol: Pyramide aus vier Ebenen. Je seltener die Trophäe, desto weniger
+// Ebenen sind ausgefüllt (von der Spitze aus): Häufig 4, Selten 3, Sehr selten 2,
+// Ultra selten nur die Spitze. Die übrigen Ebenen bleiben blass sichtbar.
+const TR_PYR_LEVELS = (() => {
+  const top = 2, base = 22, cx = 12, halfBase = 10.5, gap = 1.5;
+  const h = (base - top - 3 * gap) / 4;
+  const half = (y) => halfBase * (y - top) / (base - top);
+  const f = (n) => n.toFixed(2);
+  return [0, 1, 2, 3].map((i) => {
+    const y0 = top + i * (h + gap), y1 = y0 + h, w0 = half(y0), w1 = half(y1);
+    return i === 0
+      ? `${f(cx)},${f(y0)} ${f(cx + w1)},${f(y1)} ${f(cx - w1)},${f(y1)}`
+      : `${f(cx - w0)},${f(y0)} ${f(cx + w0)},${f(y0)} ${f(cx + w1)},${f(y1)} ${f(cx - w1)},${f(y1)}`;
+  });
+})();
+function trPyramid(filled) {
+  return `<svg class="tr-pyr" viewBox="0 0 24 24" aria-hidden="true">${TR_PYR_LEVELS.map((pts, i) =>
+    `<polygon points="${pts}"${i < filled ? "" : ' class="off"'}/>`).join("")}</svg>`;
+}
 function trRate(rate) {
   if (rate == null) return "";
   const v = Number(rate);
-  const [cls, tier] = v <= 5 ? ["ultra", "Ultra selten"] : v <= 15 ? ["very", "Sehr selten"] : v <= 50 ? ["rare", "Selten"] : ["common", "Häufig"];
+  const [cls, tier, filled] = v <= 5 ? ["ultra", "Ultra selten", 1] : v <= 15 ? ["very", "Sehr selten", 2]
+    : v <= 50 ? ["rare", "Selten", 3] : ["common", "Häufig", 4];
   const pct = v.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return `<span class="li-pill tr-rate r-${cls}" title="${tier}: ${pct} % aller Spieler dieses Spiels haben diese Trophäe">${TR_PEOPLE}<span>${pct} % der Spieler</span></span>`;
+  return `<span class="li-pill tr-rate r-${cls}" title="${tier}: ${pct} % aller Spieler dieses Spiels haben diese Trophäe">${trPyramid(filled)}<span>${pct} %</span></span>`;
 }
 
 function trWhen(iso) {
@@ -118,8 +137,7 @@ function renderTracker() {
   if (document.activeElement !== active) active.checked = !!d.active;
   setText("tr-interval", d.active ? (d.syncing ? "fragt gerade nach …" : `alle ${d.interval} s`) : "pausiert");
   $("tr-legacy").classList.toggle("hidden", !t.legacy);
-  setText("tr-list-sub", t.legacy ? "Erhaltene Trophäen abhaken, solange die PS3 nicht synchronisiert hat."
-    : "Seltenheit = Anteil aller Spieler, die die Trophäe haben.");
+  setText("tr-list-sub", t.legacy ? "Erhaltene Trophäen abhaken, solange die PS3 nicht synchronisiert hat." : "");
   renderTrackerList();
 }
 
@@ -166,7 +184,6 @@ function renderTrackerList() {
   const q = ($("tr-search").value || "").trim().toLowerCase();
   let rows = trRows();
   if (q) rows = rows.filter(r => (r.name + " " + r.detail).toLowerCase().includes(q) && (!r.hidden || r.earned || _trReveal.has(r.id)));
-  setText("tr-list-count", String(rows.length));
   // Nur neu zeichnen, wenn sich etwas geändert hat (sonst flackern die Bilder alle 5 s).
   const key = JSON.stringify([rows, legacy, groups, [..._trReveal], _trFilter, _trSort, q]);
   if (key === _trListKey) return;
@@ -277,16 +294,21 @@ function renderTrackerTitles() {
   const q = ($("tr-title-search").value || "").trim().toLowerCase();
   const current = _tr && _tr.title && _tr.title.np_id;
   const list = all.filter(t => (!_trPlat || t.platform.split(",").includes(_trPlat)) && (!q || t.name.toLowerCase().includes(q)));
-  setText("tr-titles-count", _trTitles ? String(list.length) : "");
+  // Anzahl mit Bedeutung: „128 Spiele“, beim Filtern „12 von 128 Spielen“
+  const nAll = all.length, nList = list.length;
+  setText("tr-titles-count", !_trTitles ? "" : nList === nAll
+    ? `${nAll} ${nAll === 1 ? "Spiel" : "Spiele"}` : `${nList} von ${nAll} ${nAll === 1 ? "Spiel" : "Spielen"}`);
   $("tr-titles").innerHTML = list.length ? list.slice(0, 300).map(t => {
     const got = TR_TYPES.reduce((n, k) => n + (t.earned[k] || 0), 0);
     const total = TR_TYPES.reduce((n, k) => n + (t.defined[k] || 0), 0);
     const last = t.last_updated ? new Date(t.last_updated).toLocaleDateString("de-DE") : "";
     const icon = trImg(t.icon);
     const on = t.np_id === current;
+    const pct = Math.max(0, Math.min(100, Math.round(Number(t.progress) || 0)));
     return `<div class="li tr-title${on ? " next" : ""}" data-np="${esc(t.np_id)}">
       <span class="li-lead tr-gicon"${icon ? ` style="--bg:url('${esc(encodeURI(icon).replace(/'/g, "%27"))}')"` : ""}>${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
-      <span class="li-main"><b>${esc(t.name)}</b><small>${esc(trPlatLabel(t.platform))} · ${got}/${total} Trophäen · ${t.progress} %${last ? ` · zuletzt ${esc(last)}` : ""}</small></span>
+      <span class="li-main"><b>${esc(t.name)}</b><small>${esc(trPlatLabel(t.platform))} · ${got}/${total} Trophäen${last ? ` · zuletzt ${esc(last)}` : ""}</small>
+        <span class="tr-title-prog" title="${pct} % abgeschlossen"><span class="tr-group-bar"><span style="width:${pct}%"></span></span><span class="tr-title-pct">${pct} %</span></span></span>
       <span class="li-act">${on ? '<span class="li-tag">läuft</span>' : '<button class="small secondary" data-act="pick">Auswählen</button>'}</span>
     </div>`;
   }).join("") : `<div class="li-empty">${_trTitles ? (q || _trPlat ? "Kein Spiel passt zum Filter." : "In deiner Liste sind noch keine Spiele.") : ""}</div>`;

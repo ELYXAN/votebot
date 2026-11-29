@@ -104,3 +104,30 @@ def test_redemption_status_requests():
     run(twitch.cancel_redemption(S(), c, "r", "v"))
     run(twitch.fulfill_redemption(S(), c, "r", "v"))
     assert sent == [{"status": "CANCELED"}, {"status": "FULFILLED"}]
+
+
+def test_foreign_rewards_are_those_tally_cannot_manage(monkeypatch):
+    """Von Hand oder mit einer anderen App angelegte Belohnungen: alle minus verwaltbare."""
+    async def fake_get(session, c, only_manageable=True):
+        mine = [{"id": "a", "title": "Normaler Vote"}]
+        return mine if only_manageable else mine + [{"id": "b", "title": "Super Vote"}, {"id": "c", "title": "Hydrate"}]
+    monkeypatch.setattr(twitch, "get_custom_rewards", fake_get)
+    assert [r["id"] for r in run(twitch.get_foreign_rewards(None, {}))] == ["b", "c"]
+
+
+def test_duplicate_title_explains_foreign_reward(monkeypatch):
+    async def ok(*a, **k):
+        return True
+
+    async def none(*a, **k):
+        return []
+    monkeypatch.setattr(twitch, "ensure_valid_token", ok)
+    monkeypatch.setattr(twitch, "get_custom_rewards", none)
+
+    class S:
+        def post(self, url, **k):
+            return Resp(400, '{"message":"CREATE_CUSTOM_REWARD_DUPLICATE_REWARD"}')
+
+    c = {"twitch": {"client_id": "x"}, "broadcaster": {"access_token": "t", "user_id": "1"}}
+    with pytest.raises(twitch.TwitchError, match="nicht mit Tally angelegt"):
+        run(twitch.create_custom_reward(S(), c, "Super Vote", 500))

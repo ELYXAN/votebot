@@ -6,6 +6,8 @@
 - ``!info <Spiel>``      Plattform, Besonderheiten usw. aus dem Sheet + Platz
 - ``!th``                Eigener Platz in der Trophy-Hour-Warteschlange (auch ``!trophyhour``)
 - ``!trophies``          Trophäen-Stand im aktuellen Spiel (Trophy-Tracker, auch ``!trophäen``)
+- ``!death``             Tod zählen (Mods/VIPs/Streamer, auch ``!tod``); ``!death -1`` zieht einen ab
+- ``!deaths``            Tode im aktuellen Spiel (Death Counter, auch ``!tode``)
 - ``!tally``             Übersicht der Befehle (auch ``!befehle``)
 
 Die Nachrichten kommen per EventSub (``channel.chat.message``) an. Antworten
@@ -14,6 +16,7 @@ Abklingzeit je Zuschauer und Befehl verhindert Spam.
 """
 from __future__ import annotations
 
+import re
 import time
 
 from . import matching
@@ -28,6 +31,10 @@ CHANNEL_COOLDOWN = 4.0
 TOP_DEFAULT, TOP_MAX = 3, 5
 MEDALS = ["🥇", "🥈", "🥉"]
 PERSONAL = {"cmd_votes", "cmd_trophy"}
+# Unsichtbare Zeichen, die Chat-Programme (7TV, Chatterino, …) an eine wiederholte
+# Nachricht hängen, damit Twitch sie nicht als Duplikat verwirft. Sonst würde aus
+# dem zweiten „!death“ ein „!death <unsichtbar>“ mit unbekanntem Argument.
+_INVISIBLE = re.compile("[\u00ad\u034f\u180e\u200b-\u200f\u2060-\u2064\u2800\ufeff\U000e0000-\U000e007f]")
 
 
 def fmt(n) -> str:
@@ -47,12 +54,14 @@ class ChatCommands:
             "!info": self.cmd_info,
             "!th": self.cmd_trophy, "!trophyhour": self.cmd_trophy,
             "!trophies": self.cmd_tracker, "!trophäen": self.cmd_tracker, "!trophaeen": self.cmd_tracker,
+            "!death": self.cmd_death, "!tod": self.cmd_death, "!died": self.cmd_death,
+            "!deaths": self.cmd_deaths, "!tode": self.cmd_deaths, "!deathcount": self.cmd_deaths,
             "!tally": self.cmd_help, "!befehle": self.cmd_help,
         }
 
     def parse(self, text: str) -> tuple[str, str] | None:
         """``(befehl, argument)`` für einen bekannten Befehl, sonst ``None``."""
-        text = (text or "").strip()
+        text = _INVISIBLE.sub("", text or "").strip()
         if not text.startswith("!"):
             return None
         cmd, _, arg = text.partition(" ")
@@ -82,7 +91,9 @@ class ChatCommands:
             return None
         cmd, arg = parsed
         user_id = str(event.get("chatter_user_id") or "")
-        if self._cooldown(user_id, cmd, arg):
+        # Zählende Mods nicht ausbremsen: doppelte Meldungen fasst der Death Counter selbst zusammen.
+        counting = self.handlers[cmd] == self.cmd_death and self._may_count(event)
+        if not counting and self._cooldown(user_id, cmd, arg):
             return None
         log.info("Chat-Befehl %s%s von %s.", cmd, f" {arg}" if arg else "",
                  event.get("chatter_user_name"))
@@ -184,12 +195,45 @@ class ChatCommands:
         tracker = self._tracker()
         return tracker.chat_summary() if tracker else None
 
+    def _deaths(self):
+        d = getattr(self.bot, "deaths", None)
+        return d if d is not None and d.conf.get("enabled") else None
+
+    def _may_count(self, event: dict) -> bool:
+        d = self._deaths()
+        return bool(d and d.may_count(event))
+
+    async def cmd_death(self, arg: str, event: dict) -> str | None:
+        d = self._deaths()
+        if not d:
+            return None
+        if not d.may_count(event):
+            return d.summary_text()   # Zuschauer ohne Recht: nur den Stand zeigen
+        a = arg.strip().lower()
+        if a in ("-1", "-", "undo", "zurück", "zurueck"):
+            delta = -1
+        elif not a or a in ("+1", "+"):
+            delta = 1
+        else:
+            return "So geht's: !death zählt einen Tod, !death -1 zieht einen ab."
+        result = d.add(delta, "chat", user=event.get("chatter_user_name") or "")
+        if result["merged"]:
+            return None            # gerade schon gezählt (z. B. von einem anderen Mod)
+        if not result["counted"]:
+            return d.summary_text()
+        return d.message(result, delta)
+
+    async def cmd_deaths(self, arg: str, event: dict) -> str | None:
+        d = self._deaths()
+        return d.summary_text() if d else None
+
     async def cmd_help(self, arg: str, event: dict) -> str:
         th = " · !th (dein Platz in der Trophy Hour)" if self._trophy_enabled() else ""
         tracker = self._tracker()
         tr = " · !trophies (Trophäen im aktuellen Spiel)" if tracker and tracker.title else ""
+        dc = " · !deaths (Tode im aktuellen Spiel)" if self._deaths() else ""
         return ("Tally-Befehle: !top (Rangliste) · !rang <Spiel> (Platz eines Spiels) · "
-                "!info <Spiel> (Details) · !votes (deine Votes in dieser Session)" + th + tr)
+                "!info <Spiel> (Details) · !votes (deine Votes in dieser Session)" + th + tr + dc)
 
 
 def _de_date(iso: str) -> str:

@@ -27,6 +27,7 @@ VOTE_IDS_FILE = os.path.join(DATA_DIR, "Vote_IDs.csv")
 INACCURATE_GAMES_FILE = os.path.join(DATA_DIR, "inaccurate_games.csv")  # alt, nur noch gelesen
 UNMATCHED_FILE = os.path.join(DATA_DIR, "unmatched.json")
 TROPHY_MANUAL_FILE = os.path.join(DATA_DIR, "trophy_manual.json")  # von Hand abgehakte PS3-Trophäen
+DEATHS_FILE = os.path.join(DATA_DIR, "deaths.json")  # Death Counter: Zähler, Todesbilder, Session
 
 # Bundle-Datei für die Weitergabe: enthält die Twitch-App-Zugangsdaten des
 # Erstellers. Ist sie vorhanden, läuft Votebot im "End-User-Modus" und blendet
@@ -98,7 +99,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "update_check": True,
     # Sparsame Chat-Meldungen bei neuem Spitzenreiter und Votes-Marken.
     "milestones": True,
-    "openai": {"api_key": "", "model": "gpt-4o"},
+    "openai": {"api_key": "", "model": "gpt-6-luna"},
     # Anzeigename für manuell über das Dashboard abgegebene Votes.
     "manual_vote_user": "Dashboard",
     # Bot automatisch starten, sobald der Server läuft und das Setup komplett ist.
@@ -124,6 +125,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "poll_seconds": 30,
         "overlay": {"layout": "card", "recent": 3, "popup": True, "popup_seconds": 7, "scale": 100},
     },
+    # Death Counter: Chat-Befehl, Tastenkürzel, OBS-Overlay und automatische
+    # Erkennung per OBS-WebSocket (Zähler und Todesbilder stehen in deaths.json).
+    "deaths": {
+        "enabled": False,
+        "game": "",
+        "follow_tracker": True,
+        "chat_permission": "mods_vips",
+        "merge_seconds": 5,
+        "announce_other": False,
+        "hotkeys": {"add": "ctrl+shift+f9", "sub": "ctrl+shift+f10"},
+        "overlay": {"layout": "card", "label": "Tode", "show_game": True, "show_session": False,
+                    "animate": True, "scale": 100},
+        "auto": {"enabled": False, "source": "", "threshold": 75, "cooldown": 20, "frames": 2, "fps": 3},
+        "obs": {"host": "localhost", "port": 4455, "password": ""},
+    },
 }
 
 SECRET_PATHS = (
@@ -132,6 +148,7 @@ SECRET_PATHS = (
     ("psn", "npsso"),
     ("psn", "refresh_token"),
     ("live_chat", "youtube", "api_key"),
+    ("deaths", "obs", "password"),
 )
 
 _lock = threading.Lock()
@@ -421,7 +438,7 @@ def public_state(cfg: dict) -> dict:
         },
         "matching": cfg.get("matching", {}),
         "openai": {
-            "model": cfg.get("openai", {}).get("model", "gpt-4o"),
+            "model": cfg.get("openai", {}).get("model", "gpt-6-luna"),
             "api_key_set": bool(cfg.get("openai", {}).get("api_key")),
         },
         "manual_vote_user": cfg.get("manual_vote_user", "Dashboard"),

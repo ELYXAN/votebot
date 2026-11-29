@@ -70,6 +70,93 @@ const SUGGEST_REWARD_PROMPT = {
 const TROPHY_REWARD_PROMPT = "Gib deine PSN-ID ein. Du kommst in die Warteschlange für die Trophy Hour.";
 const RANDOM_REWARD_PROMPT = "Spielname eingeben. Dein Vote zählt eine zufällige Anzahl Punkte!";
 
+// --- Eigene Belohnung anlegen: ein Formular für Einrichtung, Votes-Tab und Einstellungen ---
+const REWARD_KIND_OPTIONS = [
+  ["vote", "Vote (zählt ins Sheet)"],
+  ["random", "Random Vote (zufällige Punkte)"],
+  ["ai", "AI-Chat"],
+  ["trophy_hour", "Trophy Hour (Folge buchen, Eingabe: PSN-ID)"],
+  ["suggest_short", "Vorschlag Platin Playlist (kurzes Spiel)"],
+  ["suggest_long", "Vorschlag Platin Playlist (längeres Spiel)"],
+];
+const REWARD_KIND_HINT = {
+  random: "Bei jeder Einlösung wird neu gewürfelt, der Chat zeigt die gewürfelten Punkte an. Den Bereich legst du unter <b>Einstellungen → Allgemein → Random Vote</b> fest.",
+  ai: "Zuschauer stellen beim Einlösen eine Frage, der AI-Bot antwortet im Chat. Braucht einen OpenAI-Key (Einstellungen → AI-Chat).",
+  trophy_hour: "Zuschauer geben beim Einlösen ihre PSN-ID ein. Tally trägt die Buchung in das Blatt „Trophy Hour Liste“ ein und nennt im Chat den Platz in der Warteschlange.",
+  suggest_short: "Zuschauer geben einen Spielnamen ein. Der Vorschlag landet unter <b>Spiele → Vorschläge</b>: <b>Aufnehmen</b> trägt das Spiel mit 0 Votes ein, <b>Ablehnen</b> erstattet die Kanalpunkte.",
+  suggest_long: "Zuschauer geben einen Spielnamen ein. Der Vorschlag landet unter <b>Spiele → Vorschläge</b>: <b>Aufnehmen</b> trägt das Spiel mit 0 Votes ein, <b>Ablehnen</b> erstattet die Kanalpunkte.",
+};
+const REWARD_KIND_TITLE = { random: "Random Vote", ai: "AI Chat", trophy_hour: "Trophy Hour buchen",
+                            suggest_short: "Vorschlag Platin Playlist (kurz)", suggest_long: "Vorschlag Platin Playlist" };
+
+// Baut das Formular in das Element ``hostId``. ``onCreated(entry)`` läuft nach dem Anlegen.
+function mountRewardForm(hostId, onCreated) {
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  const p = hostId;
+  host.innerHTML = `<div class="form-grid rf-grid">
+      <div><label class="first" for="${p}-kind">Typ</label>
+        <select id="${p}-kind">${REWARD_KIND_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></div>
+      <div><label class="first" for="${p}-title">Name auf Twitch</label><input type="text" id="${p}-title" maxlength="45" placeholder="z. B. Mega Vote"></div>
+      <div><label class="first" for="${p}-cost">Kosten (Kanalpunkte)</label><input type="number" id="${p}-cost" value="500" min="1" step="50"></div>
+      <div id="${p}-weight-wrap"><label class="first" for="${p}-weight">Gewicht (zählt als … Votes)</label><input type="number" id="${p}-weight" value="5" min="1"></div>
+      <div><label class="first" for="${p}-limit">Einlösbar</label><select id="${p}-limit">${limitOptions("none")}</select></div>
+      <p class="pane-desc span-2 hidden" id="${p}-hint"></p>
+      <div class="form-actions span-2"><button type="button" id="${p}-btn">Auf Twitch anlegen</button></div>
+    </div>
+    <div class="msg" id="${p}-msg"></div>`;
+  const $f = (k) => document.getElementById(`${p}-${k}`);
+  const onKind = () => {
+    const kind = $f("kind").value;
+    $f("weight-wrap").classList.toggle("hidden", kind !== "vote");
+    $f("hint").innerHTML = REWARD_KIND_HINT[kind] || "";
+    $f("hint").classList.toggle("hidden", !REWARD_KIND_HINT[kind]);
+    // Passenden Namen vorschlagen, solange keiner eingetragen ist.
+    const t = $f("title");
+    if (!t.value.trim() || Object.values(REWARD_KIND_TITLE).includes(t.value.trim())) t.value = REWARD_KIND_TITLE[kind] || "";
+  };
+  $f("kind").addEventListener("change", onKind);
+  $f("btn").addEventListener("click", async () => {
+    const kind = $f("kind").value;
+    const body = { title: $f("title").value.trim(), kind, cost: Number($f("cost").value) || 500, limit: $f("limit").value };
+    if (kind === "vote") body.weight = Number($f("weight").value) || 1;
+    if (kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
+    if (kind === "trophy_hour") body.prompt = TROPHY_REWARD_PROMPT;
+    if (SUGGEST_REWARD_PROMPT[kind]) body.prompt = SUGGEST_REWARD_PROMPT[kind];
+    if (!body.title) return showMsg(`${p}-msg`, "Name fehlt.", "err");
+    $f("btn").disabled = true;
+    try {
+      const r = await api("/api/rewards/create", "POST", body);
+      showMsg(`${p}-msg`, `Belohnung „${body.title}“ auf Twitch angelegt und mit Tally verknüpft.`, "ok");
+      $f("title").value = "";
+      onKind();
+      if (onCreated) onCreated(r.reward);
+    } catch (e) { showMsg(`${p}-msg`, e.message, "err"); }
+    $f("btn").disabled = false;
+  });
+  onKind();
+}
+
+// Hinweis auf Belohnungen, die nicht mit Tally angelegt wurden (von Hand oder mit
+// einer anderen App). Twitch lässt nur die anlegende App Einlösungen abhaken oder
+// erstatten, Tally kann sie deshalb nicht nutzen. Gibt die Liste zurück.
+async function renderForeignRewards(hostId) {
+  const host = document.getElementById(hostId);
+  if (!host) return [];
+  let d;
+  try { d = await api("/api/rewards/foreign"); } catch (e) { host.innerHTML = ""; return []; }
+  const list = d.rewards || [];
+  if (!list.length) { host.innerHTML = ""; return []; }
+  const url = d.login ? `https://dashboard.twitch.tv/u/${encodeURIComponent(d.login)}/viewer-rewards/channel-points/rewards` : "https://dashboard.twitch.tv/";
+  host.innerHTML = `<div class="foreign-box">
+      <div class="fb-head"><b>${list.length === 1 ? "1 Belohnung" : `${list.length} Belohnungen`} auf deinem Kanal stammen nicht von Tally</b>
+        <a class="pill" href="${url}" target="_blank" rel="noopener">Auf Twitch öffnen →</a></div>
+      <p>Sie wurden von Hand oder mit einer anderen Anwendung angelegt. Für normale Kanal-Belohnungen (z. B. „Hydrate“) ist das egal, sie funktionieren wie bisher. <b>Soll eine davon für Tally zählen</b>, lege sie hier neu mit Tally an: Twitch erlaubt nur der Anwendung, die eine Belohnung angelegt hat, Einlösungen zu bestätigen oder Punkte zu erstatten. Hat die alte denselben Namen, benenne sie auf Twitch vorher um oder lösche sie.</p>
+      <div class="fb-list">${list.map(r => `<span class="fb-item${r.enabled ? "" : " off"}">${esc(r.title)}<small>${Number(r.cost || 0).toLocaleString("de-DE")} Punkte${r.enabled ? "" : " · pausiert"}</small></span>`).join("")}</div>
+    </div>`;
+  return list;
+}
+
 function esc(s) {
   return (s == null ? "" : String(s)).replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -416,6 +503,7 @@ const SIDENAV_HTML = `
       <a href="/#games" data-view="games" title="Spiele"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4v1.5a3.5 3.5 0 0 1-6.3 2.1L14 14.5h-4l-.7 1.1A3.5 3.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4z"/><path d="M8 10.5v3M6.5 12h3"/><circle cx="16" cy="11.2" r=".6"/><circle cx="17.6" cy="12.8" r=".6"/></svg><span>Spiele</span><b class="nav-badge hidden" id="nav-games" title="Offene Spielvorschläge"></b></a>
       <a href="/#trophy" data-view="trophy" title="Trophy Hour"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg><span>Trophy Hour</span><b class="nav-badge hidden" id="nav-trophy" title="Buchungen in der Warteschlange"></b></a>
       <a href="/#tracker" data-view="tracker" title="Trophy-Tracker"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4h9v4.5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6H5a3 3 0 0 0 3 4.2M16.5 6H19a3 3 0 0 1-3 4.2M12 13v3.5M8.5 20.5h7M9.5 16.5h5v4h-5z"/></svg><span>Trophy-Tracker</span><b class="nav-badge dot hidden" id="nav-tracker" title="Tracking läuft"></b></a>
+      <a href="/#deaths" data-view="deaths" title="Death Counter"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c-4.4 0-7.6 3.1-7.6 7.3 0 2.4 1.1 4.3 2.9 5.5V18a1.5 1.5 0 0 0 1.5 1.5h6.4a1.5 1.5 0 0 0 1.5-1.5v-2.2c1.8-1.2 2.9-3.1 2.9-5.5C19.6 6.1 16.4 3 12 3z"/><circle cx="9.2" cy="11" r="1.7"/><circle cx="14.8" cy="11" r="1.7"/><path d="M10.5 19.5v-2M13.5 19.5v-2"/></svg><span>Death Counter</span><b class="nav-badge dot hidden" id="nav-deaths" title="Automatische Erkennung läuft"></b></a>
       <a href="/#chat" data-view="chat" title="Live-Chat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z"/><path d="M8 8.5h8M8 12h5"/></svg><span>Live-Chat</span><b class="nav-badge dot hidden" id="nav-chat" title="Chat verbunden"></b></a>
       <a href="/#history" data-view="history" title="Verlauf"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Verlauf</span></a>
       <a href="/#log" data-view="log" title="Live-Log"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12.5 15H17"/></svg><span>Live-Log</span><b class="nav-badge warn hidden" id="nav-log" title="Neue Warnungen oder Fehler"></b></a>
@@ -476,3 +564,19 @@ function watchOverlayFrame(frame, on, rootSelector) {
   _fitTimers.set(frame, setInterval(() => fitOverlayFrame(frame, rootSelector), 500));
   frame.addEventListener("load", () => fitOverlayFrame(frame, rootSelector), { once: true });
 }
+
+// --- Hell/Dunkel: Schalter oben rechts (Sonne | Mond), Wahl bleibt im Browser gespeichert ---
+function syncThemeSwitch() {
+  const b = document.getElementById("theme-toggle");
+  if (!b) return;
+  const dark = document.documentElement.dataset.theme !== "light";
+  b.setAttribute("aria-checked", String(dark));
+  b.title = b.ariaLabel = dark ? "Dunkler Modus – zum hellen wechseln" : "Heller Modus – zum dunklen wechseln";
+}
+function toggleTheme() {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("tally-theme", next); } catch (e) { /* privates Fenster: nur für diese Seite */ }
+  syncThemeSwitch();
+}
+syncThemeSwitch();

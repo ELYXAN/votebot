@@ -50,6 +50,20 @@ def _ddg_search(query: str) -> str:
         return f"Search failed: {e}"
 
 
+DEFAULT_MODEL = "gpt-6-luna"   # Ersatz für gpt-4o laut OpenAI (gpt-4o wird am 14.01.2027 abgeschaltet)
+
+
+def _limits(model: str) -> dict:
+    """Parameter für Antwortlänge und Stil je Modellgeneration.
+    Ältere Modelle (gpt-4o, gpt-4.1, gpt-3.5) kennen ``max_tokens`` und ``temperature``.
+    Neuere Reasoning-Modelle (gpt-5, gpt-6, o-Serie) brauchen ``max_completion_tokens``
+    und erlauben Tool-Aufrufe über Chat Completions nur mit ``reasoning_effort="none"``."""
+    m = (model or "").lower()
+    if m.startswith(("gpt-4", "gpt-3")):
+        return {"max_tokens": 150, "temperature": 0.7}
+    return {"max_completion_tokens": 150, "reasoning_effort": "none"}
+
+
 async def generate_ai_reply(api_key: str, model: str, user_input: str) -> str:
     """Erzeugt eine kurze Chatbot-Antwort (<400 Zeichen), ggf. mit Websuche."""
     from openai import AsyncOpenAI
@@ -69,8 +83,7 @@ async def generate_ai_reply(api_key: str, model: str, user_input: str) -> str:
     ]
 
     first = await client.chat.completions.create(
-        model=model, messages=messages, tools=_TOOLS, tool_choice="auto",
-        max_tokens=150, temperature=0.7,
+        model=model, messages=messages, tools=_TOOLS, tool_choice="auto", **_limits(model),
     )
     msg = first.choices[0].message
 
@@ -92,7 +105,5 @@ async def generate_ai_reply(api_key: str, model: str, user_input: str) -> str:
                 "content": result,
             })
 
-    final = await client.chat.completions.create(
-        model=model, messages=messages, max_tokens=150, temperature=0.7,
-    )
+    final = await client.chat.completions.create(model=model, messages=messages, **_limits(model))
     return (final.choices[0].message.content or "").strip()

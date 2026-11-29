@@ -215,3 +215,23 @@ def test_th_command(th_bot):
     ev.update(chatter_user_id="2", chatter_user_name="Fremd", chatter_user_login="fremd")
     assert "3 Buchungen in der Warteschlange" in run(th_bot.commands.handle(ev))
     assert "!th" in run(th_bot.commands.handle({**ev, "message": {"text": "!tally"}, "chatter_user_id": "3"}))
+
+
+def test_create_sheet_only_when_missing(trophy, ws):
+    """Vorhandenes Blatt bleibt unangetastet; fehlt es, legt Tally es mit Kopfzeile an."""
+    before = [list(r) for r in ws.values]
+    assert run(trophy.create_sheet()) == {"created": False, "sheet": "Trophy Hour Liste"}
+    assert ws.values == before
+
+    class NewSS(FakeSS):
+        def add_worksheet(self, title, rows, cols):
+            new = FakeTHSheet([], title)
+            new.update = lambda values, range_name, raw=True: new.values.extend(values)
+            new.freeze = lambda rows: None
+            self.sheets.append(new)
+            return new
+
+    empty = th.TrophyHour(Holder(NewSS(FakeTHSheet([["Votes", "Game"]], "Daten"))))
+    assert run(empty.create_sheet()) == {"created": True, "sheet": "Trophy Hour Liste"}
+    ov = run(empty.overview(fresh=True))
+    assert ov["available"] and ov["queue"] == [], "frisches Blatt wird sofort erkannt"

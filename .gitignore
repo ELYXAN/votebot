@@ -40,6 +40,10 @@ played_rows.json.tmp
 suggestions.json
 suggestions.json.tmp
 
+# Death Counter: Zähler, Verlauf und Todesbilder
+deaths.json
+deaths.json.tmp
+
 # Trophy-Tracker: von Hand abgehakte PS3-Trophäen
 trophy_manual.json
 trophy_manual.json.tmp

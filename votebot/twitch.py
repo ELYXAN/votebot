@@ -347,6 +347,16 @@ async def get_custom_rewards(session: aiohttp.ClientSession, cfg: dict, only_man
         return (await resp.json()).get("data", [])
 
 
+async def get_foreign_rewards(session: aiohttp.ClientSession, cfg: dict) -> list[dict]:
+    """Belohnungen auf dem Kanal, die Tally nicht verwalten kann: von Hand im
+    Twitch-Dashboard oder mit einer anderen Anwendung (andere Client-ID) angelegt.
+    Twitch lässt nur die Anwendung, die eine Belohnung angelegt hat, deren
+    Einlösungen abhaken oder erstatten."""
+    every = await get_custom_rewards(session, cfg, only_manageable=False)
+    mine = {r["id"] for r in await get_custom_rewards(session, cfg, only_manageable=True)}
+    return [r for r in every if r["id"] not in mine]
+
+
 # Einlöse-Grenzen für Belohnungen: Wie oft darf sie pro Stream eingelöst werden?
 REDEEM_LIMITS = {
     "none": "beliebig oft",
@@ -438,7 +448,10 @@ async def create_custom_reward(
             log.info("Reward '%s' angelegt (Kosten: %s, %s).", title, cost, REDEEM_LIMITS[limit])
             return reward
         if resp.status == 400 and "CREATE_CUSTOM_REWARD_DUPLICATE_REWARD" in text:
-            raise TwitchError(f"Ein Reward mit dem Titel '{title}' existiert bereits auf Twitch.")
+            raise TwitchError(
+                f"Auf deinem Kanal gibt es schon eine Belohnung „{title}“, die nicht mit Tally angelegt "
+                "wurde. Tally kann sie nicht nutzen. Benenne sie auf Twitch um oder lösche sie, "
+                "oder wähle hier einen anderen Namen.")
         if resp.status == 403:
             raise TwitchError(
                 "Reward anlegen verweigert (403). Channel Points erfordern Affiliate/Partner-Status."

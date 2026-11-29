@@ -12,11 +12,14 @@ aiohttp>=3.9
 gspread>=6.0
 google-auth>=2.28
 
+# Death Counter: Standbilder aus OBS vergleichen
+pillow>=10.0
+
 # Spielnamen-Fuzzy-Matching
 rapidfuzz>=3.6
 
 # Optional: AI-Chat
-openai>=1.30
+openai>=1.55
 ddgs>=9.0
 
 # Live-Chat: TikTok (inoffiziell, Signier-Dienst Euler Stream)
