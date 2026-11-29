@@ -1243,7 +1243,7 @@ $("sug-list").addEventListener("click", async (ev) => {
 });
 
 // --- Navigation: Bereiche als Tabs (Adresse #dashboard, #votes, …) ---
-const VIEWS = ["dashboard", "votes", "games", "trophy", "history", "log", "settings"];
+const VIEWS = ["dashboard", "votes", "games", "trophy", "tracker", "history", "log", "settings"];
 let _prefilling = false;   // Einstellungen werden gerade vorbefüllt -> nicht speichern
 
 // Adresse: #bereich oder #bereich/unterbereich (z. B. #settings/rewards).
@@ -1276,6 +1276,7 @@ function showView(hash) {
   document.querySelector(`#sidenav a[data-view="${name}"]`).scrollIntoView({ block: "nearest", inline: "nearest" });
   // Daten, die nur in diesem Bereich zu sehen sind, frisch holen
   if (name === "trophy") loadTrophy();
+  trackerViewChanged(name, pane);
   if (name === "games") { loadSuggestions(); loadPlayed(); }
   if (name === "history") loadSessions();
   if (name === "settings") loadBackups();
@@ -1316,7 +1317,8 @@ document.querySelector('section[data-view="settings"]').addEventListener("change
 });
 
 // --- Aktualisieren-Knöpfe: drehen sich, solange geladen wird ---
-const REFRESHERS = { standings: () => loadStandings(true), trophy: () => loadTrophy(true) };
+const REFRESHERS = { standings: () => loadStandings(true), trophy: () => loadTrophy(true),
+                     tracker: () => trackerSyncNow(), titles: () => loadTrackerTitles(true) };
 document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button.refresh-btn[data-refresh]");
   if (!btn || btn.classList.contains("busy")) return;

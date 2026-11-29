@@ -290,6 +290,220 @@
         </div>
       </section>
 
+      <!-- ========== Trophy-Tracker ========== -->
+      <section class="view" data-view="tracker" data-title="Trophy-Tracker" hidden>
+        <header class="view-head">
+          <div><h2>Trophy-Tracker</h2><p>Verfolgt deine Trophäen im Spiel, das du gerade streamst, direkt über PSN, und blendet sie per Browserquelle in OBS ein.</p></div>
+          <div class="head-actions">
+            <span class="muted" id="tr-sync-txt"></span>
+            <button class="refresh-btn" data-refresh="tracker" title="Jetzt bei PSN nachfragen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg><span>Jetzt abfragen</span></button>
+          </div>
+        </header>
+
+        <div class="seg" data-view="tracker" role="tablist">
+          <button data-pane="live" role="tab">Aktuelles Spiel</button>
+          <button data-pane="pick" role="tab">Spiel wählen</button>
+          <button data-pane="overlay" role="tab">OBS-Overlay</button>
+          <button data-pane="account" role="tab">PSN-Konto</button>
+        </div>
+
+        <!-- Aktuelles Spiel -->
+        <div class="pane" data-pane="live">
+          <div class="empty surface hidden" id="tr-empty"></div>
+          <div id="tr-live" class="hidden">
+            <div class="banner warn hidden" id="tr-error"></div>
+            <div class="tr-hero surface">
+              <img class="tr-hero-icon" id="tr-icon" alt="">
+              <div class="tr-hero-main">
+                <div class="tr-hero-title"><h3 id="tr-name"></h3><span class="tr-plat" id="tr-platform"></span></div>
+                <div class="tr-progress">
+                  <div class="tr-count"><b id="tr-earned"></b><span id="tr-total"></span></div>
+                  <div class="tr-bar"><div class="tr-fill" id="tr-fill"></div></div>
+                  <div class="tr-pct" id="tr-pct"></div>
+                </div>
+                <div class="tr-types" id="tr-types"></div>
+              </div>
+              <div class="tr-hero-side">
+                <label class="inline-switch"><input type="checkbox" role="switch" id="tr-active"> Live verfolgen</label>
+                <small class="muted" id="tr-interval"></small>
+              </div>
+            </div>
+            <div class="tr-legacy hidden" id="tr-legacy">
+              <b>PS3-Spiel:</b> Die PS3 schickt Trophäen erst zu PSN, wenn sie synchronisiert (Trophäensammlung öffnen → Dreieck → „Mit dem Server synchronisieren“). Damit das Overlay trotzdem live mitzählt, kannst du erhaltene Trophäen hier <b>abhaken</b>. Nach dem nächsten Sync übernimmt Tally den echten PSN-Stand.
+            </div>
+
+            <section class="panel">
+              <header class="panel-head">
+                <div><h3>Trophäen</h3><p id="tr-list-sub">Neueste zuerst, offene darunter.</p></div>
+                <span class="panel-count" id="tr-list-count"></span>
+              </header>
+              <div class="panel-tool">
+                <div class="chip-toggle" id="tr-filter" role="group" aria-label="Filter">
+                  <button data-f="all" class="active">Alle</button>
+                  <button data-f="open">Offen</button>
+                  <button data-f="earned">Erhalten</button>
+                </div>
+                <input type="search" id="tr-search" placeholder="Trophäe suchen …" aria-label="Trophäe suchen" oninput="renderTrackerList()">
+              </div>
+              <div class="panel-body" id="tr-list"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- Spiel wählen -->
+        <div class="pane" data-pane="pick" hidden>
+          <div class="empty surface hidden" id="tr-pick-empty"></div>
+          <div id="tr-pick" class="tr-pick-layout">
+            <section class="panel">
+              <header class="panel-head">
+                <div><h3>Deine Spiele auf PSN</h3><p id="tr-titles-sub">Alle Spiele mit Trophäenliste, zuletzt gespielte zuerst. Ein Spiel erscheint hier, sobald du es einmal gestartet hast (PS3: nach dem ersten Sync).</p></div>
+                <span class="panel-count" id="tr-titles-count"></span>
+              </header>
+              <div class="panel-tool">
+                <div class="chip-toggle" id="tr-plat-filter" role="group" aria-label="Plattform">
+                  <button data-p="" class="active">Alle</button>
+                  <button data-p="PS5">PS5</button>
+                  <button data-p="PS4">PS4</button>
+                  <button data-p="PS3">PS3</button>
+                  <button data-p="PSVITA">Vita</button>
+                </div>
+                <button class="refresh-btn icon-only" data-refresh="titles" title="Liste neu von PSN laden" aria-label="Liste neu laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg></button>
+                <input type="search" id="tr-title-search" placeholder="Spiel suchen …" aria-label="Spiel suchen" oninput="renderTrackerTitles()">
+              </div>
+              <div class="msg panel-msg" id="msg-tr-titles"></div>
+              <div class="panel-body scroll tall" id="tr-titles"></div>
+            </section>
+
+            <div class="th-side">
+              <section class="panel panel-accent">
+                <header class="panel-head">
+                  <span class="panel-icon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10 9l5 3-5 3z"/></svg></span>
+                  <div class="grow"><h3>Gerade gespielt</h3><p>Fragt PSN, was gerade läuft, und schlägt die passende Liste vor. Geht nur mit PS4 und PS5 – PS3-Spiele bitte links auswählen.</p></div>
+                </header>
+                <div class="panel-form one">
+                  <div class="panel-form-act"><button onclick="trackerNowPlaying()" id="btn-tr-now">Gespieltes Spiel erkennen</button></div>
+                </div>
+                <div class="msg panel-msg" id="msg-tr-now"></div>
+                <div class="panel-body" id="tr-now"></div>
+              </section>
+
+              <section class="panel">
+                <header class="panel-head">
+                  <div><h3>Liste per ID</h3><p>Für Spiele, die noch nicht in deiner Liste stehen (z. B. ein PS3-Spiel vor dem ersten Sync). Die ID beginnt mit NPWR und steht u. a. bei PSNProfiles in der Adresse der Trophäenliste.</p></div>
+                </header>
+                <div class="panel-form">
+                  <div><label class="first" for="tr-id">Trophäenlisten-ID</label><input type="text" id="tr-id" maxlength="20" placeholder="NPWR12345_00"></div>
+                  <div><label class="first" for="tr-id-plat">Plattform</label>
+                    <select id="tr-id-plat"><option value="PS5">PS5</option><option value="PS4" selected>PS4</option><option value="PS3">PS3</option><option value="PSVITA">PS Vita</option></select></div>
+                  <div class="panel-form-act"><button class="secondary" onclick="trackerSelectById()">Übernehmen</button></div>
+                </div>
+                <div class="msg panel-msg" id="msg-tr-id"></div>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <!-- OBS-Overlay -->
+        <div class="pane" data-pane="overlay" hidden>
+          <div class="tr-ov-layout">
+            <div class="tr-ov-main">
+              <h3 class="sec-title first">Browserquelle in OBS</h3>
+              <ol class="tr-steps">
+                <li>In OBS bei <b>Quellen</b> auf <b>+</b> → <b>Browser</b>.</li>
+                <li>Diese Adresse eintragen, Breite <b>480</b>, Höhe <b>620</b>:</li>
+              </ol>
+              <div class="code"><span id="tr-ov-url"></span><button class="small secondary" onclick="copyOverlayUrl()">Kopieren</button></div>
+              <p class="pane-desc tr-ov-hint">Der Hintergrund ist durchsichtig. Tally muss auf demselben PC laufen wie OBS. Änderungen unten übernimmt das Overlay sofort, ohne die Quelle neu zu laden.</p>
+
+              <h3 class="sec-title">Aussehen</h3>
+              <div class="set-list" id="tr-ov-set">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Darstellung</div><div class="sr-desc">Karte mit allen Zahlen, schmale Leiste, oder nur die Einblendung bei neuen Trophäen (z. B. als eigene Quelle an anderer Stelle).</div></div>
+                  <div class="sr-ctrl"><select id="tr-ov-layout" aria-label="Darstellung"><option value="card">Karte</option><option value="bar">Leiste</option><option value="popup">Nur Einblendung</option></select></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Zuletzt erhalten</div><div class="sr-desc">So viele der neuesten Trophäen zeigt die Karte (0 = keine).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="tr-ov-recent" min="0" max="5" aria-label="Zuletzt erhalten"></div>
+                </div>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Einblendung bei neuer Trophäe</span><span class="sr-desc">Die Karte dreht sich um und zeigt die neue Trophäe, beim Zurückdrehen zählt sie hoch – nichts wird überdeckt. Bei „Nur Einblendung“ fährt die Trophäe von links ins Bild.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-ov-popup"></span>
+                </label>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Dauer der Einblendung</div><div class="sr-desc">Sekunden (3–20).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="tr-ov-secs" min="3" max="20" aria-label="Dauer der Einblendung"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Größe</div><div class="sr-desc">In Prozent (50–200). Alternativ die Quelle in OBS skalieren.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="tr-ov-scale" min="50" max="200" step="10" aria-label="Größe"></div>
+                </div>
+              </div>
+              <div class="form-actions tr-ov-actions"><button class="secondary" onclick="trackerTestPopup()">Test-Einblendung zeigen</button></div>
+            </div>
+            <div class="tr-ov-preview-wrap">
+              <h3 class="sec-title first">Vorschau</h3>
+              <div class="tr-ov-preview"><iframe id="tr-ov-frame" title="Overlay-Vorschau"></iframe></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PSN-Konto -->
+        <div class="pane" data-pane="account" hidden>
+          <div class="tr-account">
+            <h3 class="sec-title first">Verbindung</h3>
+            <div class="set-list">
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">PSN-Konto</div><div class="sr-desc" id="tr-acc-status">Nicht verbunden.</div></div>
+                <div class="sr-ctrl"><button class="small danger hidden" id="btn-psn-unlink" onclick="psnUnlink()">Trennen</button></div>
+              </div>
+            </div>
+
+            <h3 class="sec-title" id="tr-link-title">PSN-Konto verknüpfen</h3>
+            <div class="tr-tip">
+              <span class="tr-tip-icon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+              <div>
+                <b>Tipp: Ein Zweitkonto reicht.</b> Die Anmeldung braucht Tally nur, weil Sony Trophäen ausschließlich an angemeldete Programme herausgibt. Du musst also nicht dein Hauptkonto verbinden: Melde dich in den Schritten unten mit einem <b>zweiten PSN-Konto</b> an und trage dann weiter unten bei <a href="#tracker/account" onclick="document.getElementById('tr-track-id').focus();return false;">„PSN-ID des Streamers“</a> deine eigentliche PSN-ID ein.
+                <small>Dafür muss bei deinem Hauptkonto unter <i>Einstellungen → Benutzer und Konten → Datenschutz → Trophäen</i> „Jeder“ eingestellt sein. „Gespieltes Spiel erkennen“ klappt mit einem Zweitkonto nur, wenn die beiden Konten befreundet sind.</small>
+              </div>
+            </div>
+            <div class="tr-link-steps">
+              <div class="tr-step">
+                <span class="tr-step-n">1</span>
+                <div class="tr-step-main"><b>Bei PlayStation anmelden</b><small>Öffnet playstation.com in deinem Browser. Oben rechts auf „Anmelden“ – bist du schon angemeldet, einfach weiter mit Schritt 2.</small></div>
+                <a class="tr-step-btn secondary" href="https://www.playstation.com/de-de/" target="_blank" rel="noopener">playstation.com öffnen</a>
+              </div>
+              <div class="tr-step">
+                <span class="tr-step-n">2</span>
+                <div class="tr-step-main"><b>Token-Seite öffnen und alles kopieren</b><small>Auf der Seite steht nur eine Zeile wie <code>{"npsso":"…"}</code>. Drücke <kbd>Strg</kbd>+<kbd>A</kbd> und dann <kbd>Strg</kbd>+<kbd>C</kbd>.</small></div>
+                <a class="tr-step-btn secondary" href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noopener">Token-Seite öffnen</a>
+              </div>
+              <div class="tr-step">
+                <span class="tr-step-n">3</span>
+                <div class="tr-step-main"><b>Hier einfügen</b><small>Mit <kbd>Strg</kbd>+<kbd>V</kbd> – Tally verbindet sich sofort. Der Token ist so geheim wie dein Passwort, bleibt nur auf diesem PC und hält etwa zwei Monate.</small></div>
+                <div class="tr-step-input">
+                  <input type="password" id="tr-npsso" autocomplete="off" spellcheck="false" placeholder="Hier einfügen (Strg+V)" aria-label="Kopierter Inhalt der Token-Seite" onkeydown="if(event.key==='Enter')psnLink()">
+                  <button class="small" id="btn-psn-link" onclick="psnLink()">Verbinden</button>
+                </div>
+              </div>
+            </div>
+            <div class="msg" id="msg-psn"></div>
+
+            <h3 class="sec-title">Verfolgen</h3>
+            <div class="set-list">
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">PSN-ID des Streamers</div><div class="sr-desc">Wessen Trophäen verfolgt werden. Leer lassen = das verbundene Konto. Ein anderes Konto geht nur, wenn dessen Trophäen öffentlich sind (Datenschutz → „Jeder“).</div></div>
+                <div class="sr-ctrl"><input type="text" id="tr-track-id" maxlength="16" placeholder="verbundenes Konto" aria-label="PSN-ID des Streamers" onchange="trackerSaveSettings({track_online_id: this.value})"></div>
+              </div>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Abfrage-Takt</div><div class="sr-desc">Sekunden zwischen zwei Nachfragen bei PSN (15–600). PS4/PS5 melden neue Trophäen nach wenigen Sekunden; bei PS3-Spielen fragt Tally höchstens alle 2 Minuten.</div></div>
+                <div class="sr-ctrl"><input type="number" id="tr-poll" min="15" max="600" step="5" aria-label="Abfrage-Takt" onchange="trackerSaveSettings({poll_seconds: this.value})"></div>
+              </div>
+            </div>
+            <div class="msg" id="msg-tr-set"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- ========== Verlauf ========== -->
       <section class="view" data-view="history" data-title="Verlauf" hidden>
         <header class="view-head">
@@ -480,6 +694,7 @@
 
   <script src="/static/common.js"></script>
   <script src="/static/charts.js"></script>
+  <script src="/static/tracker.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

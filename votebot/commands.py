@@ -5,6 +5,7 @@
 - ``!votes``             Die eigenen Votes in dieser Session (auch ``!meinevotes``)
 - ``!info <Spiel>``      Plattform, Besonderheiten usw. aus dem Sheet + Platz
 - ``!th``                Eigener Platz in der Trophy-Hour-Warteschlange (auch ``!trophyhour``)
+- ``!trophies``          Trophäen-Stand im aktuellen Spiel (Trophy-Tracker, auch ``!trophäen``)
 - ``!tally``             Übersicht der Befehle (auch ``!befehle``)
 
 Die Nachrichten kommen per EventSub (``channel.chat.message``) an. Antworten
@@ -45,6 +46,7 @@ class ChatCommands:
             "!votes": self.cmd_votes, "!meinevotes": self.cmd_votes,
             "!info": self.cmd_info,
             "!th": self.cmd_trophy, "!trophyhour": self.cmd_trophy,
+            "!trophies": self.cmd_tracker, "!trophäen": self.cmd_tracker, "!trophaeen": self.cmd_tracker,
             "!tally": self.cmd_help, "!befehle": self.cmd_help,
         }
 
@@ -175,10 +177,19 @@ class ChatCommands:
         queue_txt = "Die Warteschlange ist leer" if not n else f"{n} Buchung{'en' if n != 1 else ''} in der Warteschlange"
         return f"🎙️ Trophy Hour: {queue_txt}. Buchen kannst du über die Kanalpunkte.{last_txt}"
 
+    def _tracker(self):
+        return getattr(self.bot, "tracker", None)
+
+    async def cmd_tracker(self, arg: str, event: dict) -> str | None:
+        tracker = self._tracker()
+        return tracker.chat_summary() if tracker else None
+
     async def cmd_help(self, arg: str, event: dict) -> str:
         th = " · !th (dein Platz in der Trophy Hour)" if self._trophy_enabled() else ""
+        tracker = self._tracker()
+        tr = " · !trophies (Trophäen im aktuellen Spiel)" if tracker and tracker.title else ""
         return ("Tally-Befehle: !top (Rangliste) · !rang <Spiel> (Platz eines Spiels) · "
-                "!info <Spiel> (Details) · !votes (deine Votes in dieser Session)" + th)
+                "!info <Spiel> (Details) · !votes (deine Votes in dieser Session)" + th + tr)
 
 
 def _de_date(iso: str) -> str:

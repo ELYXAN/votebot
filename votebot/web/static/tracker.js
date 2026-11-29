@@ -1,0 +1,390 @@
+// Trophy-Tracker: Trophäen im aktuellen Spiel (PSN), Spielauswahl, OBS-Overlay, PSN-Konto.
+// Wird vor app.js geladen; app.js ruft trackerViewChanged() beim Bereichswechsel.
+
+let _tr = null;               // letzter Stand vom Server (/api/tracker)
+let _trTitles = null;         // Spieleliste von PSN
+let _trFilter = "all";
+let _trPlat = "";
+let _trTimer = null;
+let _trInView = false;
+let _trOvPrefill = false;
+let _trTitlesBusy = false;
+let _trListKey = "";
+const _trReveal = new Set();  // aufgedeckte versteckte Trophäen
+
+const TR_TYPE = { platinum: ["plat", "Platin"], gold: ["gold", "Gold"], silver: ["silv", "Silber"], bronze: ["brnz", "Bronze"] };
+const TR_TYPES = ["platinum", "gold", "silver", "bronze"];
+
+function trCup(type, title = true) {
+  ensureTrophySprite();
+  const [k, name] = TR_TYPE[type] || TR_TYPE.bronze;
+  return `<span class="trophy t-${k}"${title ? ` title="${name}"` : ""}><svg viewBox="0 0 24 24"><use href="#trophy-${k}"/></svg></span>`;
+}
+// Bilder nur von Sony-Servern einbinden (die Adressen kommen von PSN).
+function trImg(u) {
+  return /^https?:\/\/[a-z0-9.-]+\.(playstation\.(net|com)|sonyentertainmentnetwork\.com)\//i.test(u || "") ? u : "";
+}
+// Seltenheit: Anteil aller Spieler des Spiels, die die Trophäe haben (Stufen wie bei PSN).
+const TR_PEOPLE = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2a5 5 0 0 1 6 5.3"/></svg>';
+function trRate(rate) {
+  if (rate == null) return "";
+  const v = Number(rate);
+  const [cls, tier] = v <= 5 ? ["ultra", "Ultra selten"] : v <= 15 ? ["very", "Sehr selten"] : v <= 50 ? ["rare", "Selten"] : ["common", "Häufig"];
+  const pct = v.toLocaleString("de-DE", { maximumFractionDigits: 1 });
+  return `<span class="li-pill tr-rate r-${cls}" title="${tier}: ${pct} % aller Spieler dieses Spiels haben diese Trophäe">${TR_PEOPLE}<span>${pct} % der Spieler</span></span>`;
+}
+
+function trWhen(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" }) + " " +
+         d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+}
+function trAgo(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
+  if (s < 10) return "gerade eben";
+  if (s < 60) return `vor ${s} s`;
+  if (s < 3600) return `vor ${Math.round(s / 60)} min`;
+  return `vor ${Math.round(s / 3600)} h`;
+}
+const trPlatLabel = (p) => String(p || "").split(",").map(x => x.trim() === "PSVITA" ? "Vita" : x.trim()).filter(Boolean).join(" / ");
+
+// --- Laden ------------------------------------------------------------------
+async function loadTracker() {
+  try { _tr = await api("/api/tracker"); }
+  catch (e) { return; }
+  renderTracker();
+}
+
+function trackerViewChanged(name, pane) {
+  const inView = name === "tracker";
+  if (inView && !_trInView) {
+    loadTracker();
+    clearInterval(_trTimer);
+    _trTimer = setInterval(loadTracker, 5000);
+  }
+  if (!inView && _trInView) clearInterval(_trTimer);
+  _trInView = inView;
+  if (!inView) pane = null;
+  if (pane === "pick" && !_trTitles) loadTrackerTitles();
+  // Vorschau nur laden, solange sie zu sehen ist (sie fragt alle 2 s nach).
+  const frame = $("tr-ov-frame");
+  if (frame) {
+    if (pane === "overlay") { if (!frame.getAttribute("src")) frame.src = "/overlay/trophies"; }
+    else frame.removeAttribute("src");
+  }
+}
+
+// --- Darstellung ------------------------------------------------------------
+function renderTracker() {
+  const d = _tr || {};
+  $("nav-tracker")?.classList.toggle("hidden", !d.running);
+  renderTrackerAccount(d);
+  renderTrackerOverlaySettings(d);
+  const t = d.title;
+
+  // Aktuelles Spiel
+  const emptyLive = !d.linked
+    ? 'Noch kein PSN-Konto verbunden. Unter <a href="#tracker/account">PSN-Konto</a> in drei kurzen Schritten dein Konto verknüpfen, dann kannst du ein Spiel wählen.'
+    : !t ? 'Noch kein Spiel gewählt. Unter <a href="#tracker/pick">Spiel wählen</a> das Spiel aussuchen, das du gerade streamst.' : "";
+  $("tr-empty").innerHTML = emptyLive;
+  $("tr-empty").classList.toggle("hidden", !emptyLive);
+  $("tr-live").classList.toggle("hidden", !!emptyLive);
+  $("tr-pick-empty").innerHTML = d.linked ? "" : 'Zuerst unter <a href="#tracker/account">PSN-Konto</a> verbinden.';
+  $("tr-pick-empty").classList.toggle("hidden", !!d.linked);
+  $("tr-pick").classList.toggle("hidden", !d.linked);
+  setText("tr-sync-txt", t && d.last_sync ? `Stand: ${trAgo(d.last_sync)}` : "");
+  if (emptyLive) return;
+
+  $("tr-error").textContent = d.error ? `⚠️ ${d.error}` : "";
+  $("tr-error").classList.toggle("hidden", !d.error);
+  const icon = trImg(t.icon);
+  const hero = $("tr-icon");
+  hero.onerror = () => { hero.onerror = null; hero.src = "/static/favicon.svg"; };
+  if (hero.getAttribute("src") !== (icon || "/static/favicon.svg")) hero.src = icon || "/static/favicon.svg";
+  setText("tr-name", t.name);
+  setText("tr-platform", t.platform_label);
+  const s = d.summary;
+  setText("tr-earned", String(s.earned_count));
+  setText("tr-total", ` / ${s.count} Trophäen`);
+  setText("tr-pct", `${s.percent} %`);
+  $("tr-fill").style.width = s.percent + "%";
+  $("tr-types").innerHTML = TR_TYPES.filter(k => s.total[k]).map(k =>
+    `<span class="tr-type">${trCup(k)}<b>${s.earned[k]}</b><small>/ ${s.total[k]}</small></span>`).join("");
+  const active = $("tr-active");
+  if (document.activeElement !== active) active.checked = !!d.active;
+  setText("tr-interval", d.active ? (d.syncing ? "fragt gerade nach …" : `alle ${d.interval} s`) : "pausiert");
+  $("tr-legacy").classList.toggle("hidden", !t.legacy);
+  setText("tr-list-sub", t.legacy ? "Erhaltene Trophäen abhaken, solange die PS3 nicht synchronisiert hat." : "Neueste zuerst, offene darunter.");
+  renderTrackerList();
+}
+
+function trRows() {
+  const rows = (_tr && _tr.trophies) || [];
+  const earned = rows.filter(r => r.earned).sort((a, b) => (b.earned_at || "").localeCompare(a.earned_at || ""));
+  const open = rows.filter(r => !r.earned);
+  return _trFilter === "earned" ? earned : _trFilter === "open" ? open : earned.concat(open);
+}
+
+function renderTrackerList() {
+  if (!_tr || !_tr.title) return;
+  const legacy = _tr.title.legacy;
+  const groups = _tr.groups || {};
+  const multi = Object.keys(groups).length > 1;
+  const q = ($("tr-search").value || "").trim().toLowerCase();
+  let rows = trRows();
+  if (q) rows = rows.filter(r => (r.name + " " + r.detail).toLowerCase().includes(q) && (!r.hidden || r.earned || _trReveal.has(r.id)));
+  setText("tr-list-count", String(rows.length));
+  // Nur neu zeichnen, wenn sich etwas geändert hat (sonst flackern die Bilder alle 5 s).
+  const key = JSON.stringify([rows, legacy, groups, [..._trReveal], _trFilter, q]);
+  if (key === _trListKey) return;
+  _trListKey = key;
+  $("tr-list").innerHTML = rows.length ? rows.map(r => {
+    const secret = r.hidden && !r.earned && !_trReveal.has(r.id);
+    const name = secret ? "Versteckte Trophäe" : r.name;
+    const sub = secret ? "Zum Aufdecken anklicken" : r.detail;
+    const group = multi && r.group !== "default" ? `<span class="tr-group">${esc(groups[r.group] || "DLC")}</span>` : "";
+    const icon = trImg(r.icon);
+    const lead = `<span class="li-lead tr-ticon${r.earned ? "" : " locked"}">${icon && !secret ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.replaceWith(document.createRange().createContextualFragment(trCup('${TR_TYPE[r.type] ? r.type : "bronze"}', false)))">` : trCup(r.type, false)}</span>`;
+    let act = "";
+    const rate = trRate(r.rate);
+    if (r.earned) {
+      const when = `<span class="tr-when">${r.source === "manual" ? "abgehakt " : ""}${esc(trWhen(r.earned_at))}</span>`;
+      const undo = r.source === "manual" ? `<button class="icon-btn" data-act="unmark" title="Haken entfernen" aria-label="Haken entfernen">${TH_ICON.undo}</button>` : "";
+      act = `${when}${rate}${undo}`;
+    } else {
+      if (r.target && r.progress != null) act += `<span class="li-pill" title="Fortschritt (PS5)">${r.progress} / ${r.target}</span>`;
+      act += rate;
+      if (legacy) act += `<button class="small secondary" data-act="mark">${TH_ICON.check}<span>Abhaken</span></button>`;
+    }
+    return `<div class="li tr-row${r.earned ? " got" : ""}${secret ? " secret" : ""}" data-id="${r.id}">
+      ${lead}
+      <span class="li-main"><b>${trCup(r.type)}${esc(name)}${group}</b><small>${esc(sub)}</small></span>
+      <span class="li-act">${act}</span>
+    </div>`;
+  }).join("") : `<div class="li-empty">${q ? "Keine Trophäe passt zur Suche." : _trFilter === "earned" ? "Noch keine Trophäe erhalten." : "Alle Trophäen erhalten – Glückwunsch!"}</div>`;
+}
+
+$("tr-filter").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-f]");
+  if (!b) return;
+  _trFilter = b.dataset.f;
+  $("tr-filter").querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+  renderTrackerList();
+});
+
+$("tr-list").addEventListener("click", async (ev) => {
+  const row = ev.target.closest(".tr-row");
+  if (!row) return;
+  const id = Number(row.dataset.id);
+  const btn = ev.target.closest("button[data-act]");
+  if (!btn) {
+    if (row.classList.contains("secret")) { _trReveal.add(id); renderTrackerList(); }
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await api("/api/tracker/mark", "POST", { id, on: btn.dataset.act === "mark" });
+    if (btn.dataset.act === "mark") toast("Trophäe abgehakt – das Overlay zeigt sie jetzt an.");
+  } catch (e) { showAlert(e.message); }
+  loadTracker();
+});
+
+$("tr-active").addEventListener("change", async (ev) => {
+  try { await api("/api/tracker/active", "POST", { active: ev.target.checked }); }
+  catch (e) { showAlert(e.message); }
+  loadTracker();
+});
+
+async function trackerSyncNow() {
+  if (!_tr || !_tr.title) return loadTracker();
+  try {
+    const r = await api("/api/tracker/sync", "POST");
+    toast(r.new ? `${r.new} neue Trophäe${r.new === 1 ? "" : "n"}!` : "Aktuell – nichts Neues.");
+  } catch (e) { showAlert(e.message); }
+  await loadTracker();
+}
+
+// --- Spiel wählen -------------------------------------------------------------
+async function loadTrackerTitles(fresh = false) {
+  if (_trTitlesBusy) return;
+  _trTitlesBusy = true;
+  showMsg("msg-tr-titles", fresh ? "" : "Lade deine Spiele von PSN …", "info");
+  try { _trTitles = (await api("/api/tracker/titles" + (fresh ? "?fresh=1" : ""))).titles || []; }
+  catch (e) { _trTitles = null; return showMsg("msg-tr-titles", e.message, "err"); }
+  finally { _trTitlesBusy = false; }
+  showMsg("msg-tr-titles", "", "info");
+  renderTrackerTitles();
+}
+
+function renderTrackerTitles() {
+  const all = _trTitles || [];
+  const q = ($("tr-title-search").value || "").trim().toLowerCase();
+  const current = _tr && _tr.title && _tr.title.np_id;
+  const list = all.filter(t => (!_trPlat || t.platform.split(",").includes(_trPlat)) && (!q || t.name.toLowerCase().includes(q)));
+  setText("tr-titles-count", _trTitles ? String(list.length) : "");
+  $("tr-titles").innerHTML = list.length ? list.slice(0, 300).map(t => {
+    const got = TR_TYPES.reduce((n, k) => n + (t.earned[k] || 0), 0);
+    const total = TR_TYPES.reduce((n, k) => n + (t.defined[k] || 0), 0);
+    const last = t.last_updated ? new Date(t.last_updated).toLocaleDateString("de-DE") : "";
+    const icon = trImg(t.icon);
+    const on = t.np_id === current;
+    return `<div class="li tr-title${on ? " next" : ""}" data-np="${esc(t.np_id)}">
+      <span class="li-lead tr-gicon">${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+      <span class="li-main"><b>${esc(t.name)}</b><small>${esc(trPlatLabel(t.platform))} · ${got}/${total} Trophäen · ${t.progress} %${last ? ` · zuletzt ${esc(last)}` : ""}</small></span>
+      <span class="li-act">${on ? '<span class="li-tag">läuft</span>' : '<button class="small secondary" data-act="pick">Auswählen</button>'}</span>
+    </div>`;
+  }).join("") : `<div class="li-empty">${_trTitles ? (q || _trPlat ? "Kein Spiel passt zum Filter." : "In deiner Liste sind noch keine Spiele.") : ""}</div>`;
+}
+
+$("tr-plat-filter").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-p]");
+  if (!b) return;
+  _trPlat = b.dataset.p;
+  $("tr-plat-filter").querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+  renderTrackerTitles();
+});
+
+async function trackerSelect(title, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    await api("/api/tracker/select", "POST", title);
+    toast(`${title.name || "Spiel"} wird jetzt verfolgt.`);
+    location.hash = "tracker/live";
+  } catch (e) { showAlert(e.message); if (btn) btn.disabled = false; }
+  await loadTracker();
+  renderTrackerTitles();
+}
+
+$("tr-titles").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-act=pick]");
+  if (!btn) return;
+  const t = (_trTitles || []).find(x => x.np_id === btn.closest(".tr-title").dataset.np);
+  if (t) trackerSelect(t, btn);
+});
+
+let _trNow = [];
+async function trackerNowPlaying() {
+  const btn = $("btn-tr-now");
+  btn.disabled = true;
+  showMsg("msg-tr-now", "Frage PSN …", "info");
+  $("tr-now").innerHTML = "";
+  try {
+    _trNow = (await api("/api/tracker/now-playing")).playing || [];
+    showMsg("msg-tr-now", _trNow.length ? "" : "Gerade läuft kein Spiel auf PS4/PS5 (oder die Konsole ist offline).", "info");
+    $("tr-now").innerHTML = _trNow.map((g, i) => `
+      <div class="li no-lead">
+        <span class="li-main"><b>${esc(g.name || g.title_id)}</b><small>${esc(g.platform)}${g.title ? ` · Liste: ${esc(g.title.name)}` : " · keine Trophäenliste gefunden"}</small></span>
+        <span class="li-act">${g.title ? `<button class="small" data-now="${i}">Übernehmen</button>` : ""}</span>
+      </div>`).join("");
+  } catch (e) { showMsg("msg-tr-now", e.message, "err"); }
+  btn.disabled = false;
+}
+$("tr-now").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-now]");
+  const g = btn && _trNow[Number(btn.dataset.now)];
+  if (g && g.title) trackerSelect(g.title, btn);
+});
+
+async function trackerSelectById() {
+  const np_id = ($("tr-id").value || "").trim().toUpperCase();
+  const platform = $("tr-id-plat").value;
+  if (!/^NPWR\d{5}_\d{2}$/.test(np_id)) return showMsg("msg-tr-id", "Die ID hat die Form NPWR12345_00.", "err");
+  showMsg("msg-tr-id", "", "info");
+  await trackerSelect({ np_id, platform, service: platform === "PS5" ? "trophy2" : "trophy" });
+}
+
+// --- OBS-Overlay ----------------------------------------------------------------
+function overlayUrl() { return `${location.origin}/overlay/trophies`; }
+function copyOverlayUrl() {
+  navigator.clipboard.writeText(overlayUrl()).then(() => toast("Adresse kopiert.")).catch(() => {});
+}
+
+function renderTrackerOverlaySettings(d) {
+  setText("tr-ov-url", overlayUrl());
+  const o = d.overlay || {};
+  const fields = [["tr-ov-layout", o.layout], ["tr-ov-recent", o.recent], ["tr-ov-secs", o.popup_seconds], ["tr-ov-scale", o.scale]];
+  _trOvPrefill = true;
+  for (const [id, v] of fields) {
+    const el = $(id);
+    if (el && el !== document.activeElement && !el.closest(".dd.open") && String(el.value) !== String(v ?? "")) {
+      el.value = v ?? "";
+      el.dispatchEvent(new Event("change"));
+    }
+  }
+  if ($("tr-ov-popup") !== document.activeElement) $("tr-ov-popup").checked = o.popup !== false;
+  _trOvPrefill = false;
+}
+
+let _trOvTimer = null;
+$("tr-ov-set").addEventListener("change", () => {
+  if (_trOvPrefill) return;
+  clearTimeout(_trOvTimer);
+  _trOvTimer = setTimeout(() => trackerSaveSettings({ overlay: {
+    layout: $("tr-ov-layout").value, recent: $("tr-ov-recent").value, popup: $("tr-ov-popup").checked,
+    popup_seconds: $("tr-ov-secs").value, scale: $("tr-ov-scale").value,
+  } }, true), 350);
+});
+
+async function trackerTestPopup() {
+  try { await api("/api/tracker/test-popup", "POST"); toast("Test-Einblendung geschickt."); }
+  catch (e) { showAlert(e.message); }
+}
+
+// --- PSN-Konto ----------------------------------------------------------------
+function renderTrackerAccount(d) {
+  $("tr-acc-status").textContent = d.linked
+    ? `Verbunden${d.login_online_id ? ` als ${d.login_online_id}` : ""}.`
+    : "Nicht verbunden. Einfach die drei Schritte unten durchgehen.";
+  $("btn-psn-unlink").classList.toggle("hidden", !d.linked);
+  setText("tr-link-title", d.linked ? "Neu verknüpfen (z. B. wenn der Token abgelaufen ist)" : "PSN-Konto verknüpfen");
+  const track = $("tr-track-id"), poll = $("tr-poll");
+  if (track !== document.activeElement) track.value = d.track_online_id || "";
+  if (poll !== document.activeElement && String(poll.value) !== String(d.poll_seconds || 30)) {
+    poll.value = d.poll_seconds || 30;
+    poll.dispatchEvent(new Event("input"));
+  }
+}
+
+async function psnLink() {
+  const npsso = ($("tr-npsso").value || "").trim();
+  if (!npsso) return showMsg("msg-psn", "Bitte den kopierten Inhalt der Token-Seite einfügen.", "err");
+  const btn = $("btn-psn-link");
+  btn.disabled = true;
+  showMsg("msg-psn", "Verbinde mit PSN …", "info");
+  try {
+    const r = await api("/api/psn/link", "POST", { npsso });
+    $("tr-npsso").value = "";
+    showMsg("msg-psn", `Verbunden${r.online_id ? ` als ${r.online_id}` : ""}. Jetzt unter „Spiel wählen“ das Spiel aussuchen.`, "ok");
+    toast("PSN-Konto verknüpft.");
+    _trTitles = null;
+  } catch (e) { showMsg("msg-psn", e.message, "err"); }
+  btn.disabled = false;
+  loadTracker();
+}
+
+async function psnUnlink() {
+  const ok = await askConfirm({ title: "PSN-Verbindung trennen?", text: "Tally löscht den gespeicherten Token und hört auf, Trophäen abzufragen. Das gewählte Spiel bleibt gespeichert.", ok: "Trennen", danger: true });
+  if (!ok) return;
+  try { await api("/api/psn/link", "DELETE"); toast("PSN-Verbindung getrennt."); }
+  catch (e) { showAlert(e.message); }
+  _trTitles = null;
+  loadTracker();
+}
+
+// Einfügen genügt: sofort verbinden
+$("tr-npsso").addEventListener("paste", () => setTimeout(psnLink, 50));
+
+async function trackerSaveSettings(patch, quiet = false) {
+  const msg = patch.overlay ? null : "msg-tr-set";
+  try {
+    await api("/api/tracker/settings", "POST", patch);
+    if (msg) showMsg(msg, "Gespeichert.", "ok");
+    if ("track_online_id" in patch) _trTitles = null;
+  } catch (e) {
+    if (msg) showMsg(msg, e.message, "err"); else showAlert(e.message);
+  }
+  loadTracker();
+}

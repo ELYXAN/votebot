@@ -17,7 +17,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from .. import config as cfg_mod
-from .. import lifecycle, logging_setup, trophyhour, twitch
+from .. import lifecycle, logging_setup, psn, trophyhour, twitch
+from ..tracker import TrophyTracker
 from .. import suggestions as suggest_mod
 from ..bot import VoteBot
 from ..matching import best_match, normalize, suggestions
@@ -39,6 +40,9 @@ class AppState:
         # pending OAuth: state -> {"account": ..., "ts": ...}
         self.oauth_pending: dict[str, dict] = {}
         self.updates = UpdateChecker()
+        self.psn = psn.PSNClient(self.cfg, cfg_mod.save_config)
+        self.tracker = TrophyTracker(self.cfg, self.psn, cfg_mod.save_config, cfg_mod.TROPHY_MANUAL_FILE)
+        self.bot.tracker = self.tracker  # für den Chat-Befehl !trophies
 
 
 state = AppState()
@@ -56,7 +60,9 @@ async def lifespan(app: FastAPI):
         except Exception as e:  # noqa: BLE001
             log.error("Auto-Start des Bots fehlgeschlagen: %s", e)
     state.updates.start(lambda: state.cfg.get("update_check", True))
+    state.tracker.start()  # Trophy-Tracker weiterlaufen lassen, falls ein Spiel gewählt ist
     yield
+    state.tracker.stop()
     await state.updates.stop()
     await state.bot.stop()
     state.bot.history.end()  # laufende Session im Verlauf abschließen
@@ -94,6 +100,12 @@ async def index():
 @app.get("/setup", response_class=HTMLResponse)
 async def setup_page():
     return FileResponse(os.path.join(TEMPLATE_DIR, "setup.html"))
+
+
+@app.get("/overlay/trophies", response_class=HTMLResponse)
+async def overlay_page():
+    """OBS-Browserquelle mit den Trophäen des aktuellen Spiels (transparent)."""
+    return FileResponse(os.path.join(TEMPLATE_DIR, "overlay.html"))
 
 
 # --- Zustand -------------------------------------------------------------
@@ -864,6 +876,163 @@ async def set_settings(payload: dict):
         state.cfg["milestones"] = bool(payload["milestones"])
     cfg_mod.save_config(state.cfg)
     return {"ok": True}
+
+
+# --- Trophy-Tracker (PSN) -------------------------------------------------
+def _psn_error(e: Exception) -> JSONResponse:
+    if isinstance(e, psn.PSNError):
+        return JSONResponse({"error": str(e), "auth": isinstance(e, psn.PSNAuthError)}, status_code=400)
+    if isinstance(e, ValueError):
+        return JSONResponse({"error": str(e)}, status_code=400)
+    log.exception("Trophy-Tracker: unerwarteter Fehler")
+    return JSONResponse({"error": f"Unerwarteter Fehler: {e}"}, status_code=500)
+
+
+@app.get("/api/tracker")
+async def tracker_state():
+    return state.tracker.snapshot()
+
+
+@app.post("/api/psn/link")
+async def psn_link(payload: dict):
+    try:
+        me = await state.psn.link(payload.get("npsso") or "")
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+    state.tracker.start()
+    return {"ok": True, "online_id": me.get("online_id", "")}
+
+
+@app.delete("/api/psn/link")
+async def psn_unlink():
+    state.tracker.stop()
+    state.psn.unlink()
+    log.info("PSN-Verbindung getrennt.")
+    return {"ok": True}
+
+
+@app.post("/api/tracker/settings")
+async def tracker_settings(payload: dict):
+    conf = state.tracker.conf
+    if "track_online_id" in payload:
+        online_id = (payload.get("track_online_id") or "").strip()
+        if online_id and not trophyhour.PSN_ID.match(online_id):
+            return JSONResponse({"error": "Ungültige PSN-ID (3–16 Zeichen: Buchstaben, Ziffern, - und _)."},
+                                status_code=400)
+        if online_id:
+            try:
+                await state.psn.account_id(online_id)
+            except Exception as e:  # noqa: BLE001
+                return _psn_error(e)
+        if online_id != conf.get("track_online_id"):
+            conf["track_online_id"] = online_id
+            state.tracker.loaded_for = ""      # Stand des neuen Nutzers frisch laden
+            state.tracker._titles = (0.0, "", [])
+    if "poll_seconds" in payload:
+        try:
+            secs = int(payload["poll_seconds"])
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "Abfrage-Takt muss eine Zahl sein."}, status_code=400)
+        conf["poll_seconds"] = max(15, min(600, secs))
+    if isinstance(payload.get("overlay"), dict):
+        ov, new = conf["overlay"], payload["overlay"]
+        if new.get("layout") in ("card", "bar", "popup"):
+            ov["layout"] = new["layout"]
+        for key, lo, hi in (("recent", 0, 5), ("popup_seconds", 3, 20), ("scale", 50, 200)):
+            if key in new:
+                try:
+                    ov[key] = max(lo, min(hi, int(new[key])))
+                except (TypeError, ValueError):
+                    pass
+        if "popup" in new:
+            ov["popup"] = bool(new["popup"])
+    cfg_mod.save_config(state.cfg)
+    state.tracker.start()
+    return {"ok": True}
+
+
+@app.get("/api/tracker/titles")
+async def tracker_titles(fresh: bool = False):
+    try:
+        titles = await state.tracker.titles(fresh)
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+    return {"titles": titles}
+
+
+@app.get("/api/tracker/now-playing")
+async def tracker_now_playing():
+    """Gerade gespieltes Spiel per PSN-Präsenz (nur PS4/PS5)."""
+    try:
+        acc = await state.tracker.account()
+        playing = await state.psn.now_playing(acc)
+        out = []
+        for g in playing:
+            title = await state.psn.title_for_game(acc, g["title_id"]) if g["title_id"] else None
+            out.append({**g, "title": title})
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+    return {"playing": out}
+
+
+@app.post("/api/tracker/select")
+async def tracker_select(payload: dict):
+    try:
+        await state.tracker.select(payload)
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+    return {"ok": True}
+
+
+@app.post("/api/tracker/clear")
+async def tracker_clear():
+    state.tracker.clear()
+    return {"ok": True}
+
+
+@app.post("/api/tracker/active")
+async def tracker_active(payload: dict):
+    if not state.tracker.title:
+        return JSONResponse({"error": "Bitte zuerst ein Spiel auswählen."}, status_code=400)
+    state.tracker.set_active(bool(payload.get("active")))
+    return {"ok": True, "active": state.tracker.conf["active"]}
+
+
+@app.post("/api/tracker/sync")
+async def tracker_sync():
+    try:
+        new = await state.tracker.sync()
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+    return {"ok": True, "new": len(new)}
+
+
+@app.post("/api/tracker/mark")
+async def tracker_mark(payload: dict):
+    try:
+        trophy_id = int(payload.get("id"))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "Ungültige Trophäe."}, status_code=400)
+    try:
+        state.tracker.mark(trophy_id, bool(payload.get("on", True)))
+    except ValueError as e:
+        return _psn_error(e)
+    return {"ok": True}
+
+
+@app.post("/api/tracker/test-popup")
+async def tracker_test_popup():
+    """Beispiel-Einblendung im Overlay (zum Einrichten in OBS)."""
+    try:
+        state.tracker.test_event()
+    except ValueError as e:
+        return _psn_error(e)
+    return {"ok": True}
+
+
+@app.get("/api/overlay/trophies")
+async def overlay_data():
+    return state.tracker.overlay()
 
 
 # --- Bot-Steuerung -------------------------------------------------------

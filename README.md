@@ -133,6 +133,8 @@ Jeder Bereich hat eine eigene Adresse, z. B. `localhost:17563/#trophy`.
   Kanalpunkte (Eingabe: PSN-ID), im Dashboard wird die Folge abgehakt, mit Datum
   und besprochenen Spielen; Tally warnt, wenn ein Spiel schon besprochen wurde.
   Im Chat zeigt `!th` den eigenen Platz.
+- **Trophy-Tracker** – verfolgt die Trophäen des Streamers im gerade gespielten Spiel
+  über PSN und blendet sie per OBS-Browserquelle ein (siehe unten)
 - **Verlauf** – alle Stream-Sessions
 - **Live-Log** – alle Ereignisse in Echtzeit, Filter für Warnungen und Fehler
 - **Einrichtung** – der Assistent für Twitch, Chat, Belohnungen und Google Sheet
@@ -147,6 +149,27 @@ stehen zusätzlich im Blatt „Vorschläge“.
 
 Oben rechts startet und stoppt man den Bot; der Ein/Aus-Knopf daneben beendet Tally.
 
+### 🏆 Trophy-Tracker
+
+1. **PSN-Konto verknüpfen** (*Trophy-Tracker → PSN-Konto*), drei Schritte: auf
+   playstation.com anmelden, die Token-Seite (`https://ca.account.sony.com/api/v1/ssocookie`)
+   öffnen, alles kopieren (Strg+A, Strg+C) und in Tally einfügen – Tally zieht den
+   `npsso`-Token selbst heraus und verbindet sofort. Der Token ist so geheim wie ein
+   Passwort, bleibt nur lokal in `config.json` und hält etwa zwei Monate. Optional eine
+   andere PSN-ID verfolgen (deren Trophäen müssen öffentlich sein).
+2. **Spiel wählen**: aus der eigenen Trophäenliste (Filter PS5/PS4/PS3/Vita), per
+   „Gespieltes Spiel erkennen“ (nur PS4/PS5) oder per Listen-ID (`NPWR…`).
+3. **OBS**: Quelle *Browser* mit `http://localhost:17563/overlay/trophies`
+   (480 × 620). Darstellung Karte, Leiste oder nur Einblendung. Bei einer neuen Trophäe
+   dreht sich die Karte (bzw. Leiste) um und zeigt sie, beim Zurückdrehen zählt sie hoch
+   und die Trophäe gleitet in „Zuletzt erhalten“ – nichts wird überdeckt. Per Adresse überschreibbar: `?layout=bar&recent=0&scale=120`.
+
+Tally fragt PSN alle 30 s (einstellbar). **PS3/Vita:** Die Konsole lädt Trophäen erst
+beim Synchronisieren hoch, deshalb lassen sich erhaltene Trophäen im Dashboard
+abhaken; nach dem nächsten Sync übernimmt Tally den echten PSN-Stand. PS5-Spiele
+laufen über den Dienst `trophy2`, PS3/PS4 über `trophy`; Fortschritts-Trophäen
+(z. B. 73/300) gibt es nur auf der PS5. Im Chat zeigt `!trophies` den Stand.
+
 ---
 
 ## 💬 Chat-Befehle
@@ -160,6 +183,7 @@ Abschaltbar unter Einstellungen → Chat. Tally antwortet direkt auf die Nachric
 | `!votes` | Die eigenen Votes in dieser Session (auch `!meinevotes`) |
 | `!info <Spiel>` | Plattform, Besonderheiten usw. aus dem Sheet und der Platz |
 | `!th` | Eigener Platz in der Trophy-Hour-Warteschlange (auch `!trophyhour`) |
+| `!trophies` | Trophäen-Stand im aktuellen Spiel (Trophy-Tracker, auch `!trophäen`) |
 | `!tally` | Übersicht der Befehle (auch `!befehle`) |
 
 Dazu meldet Tally auf Wunsch **Meilensteine** (neuer Spitzenreiter, 100/250/500 Votes …),
@@ -213,9 +237,11 @@ votebot/
   sheets.py         Google-Sheets-Anbindung, Sicherungen, Hall of Fame
   matching.py       Spielnamen erkennen (auch mit Tippfehlern)
   bot.py            Kern-Bot (Listener + Verarbeitung, Events, Meilensteine)
-  commands.py       Chat-Befehle (!top, !rang, !votes, !info, !th, !tally)
+  commands.py       Chat-Befehle (!top, !rang, !votes, !info, !th, !trophies, !tally)
   trophyhour.py     Trophy-Hour-Warteschlange (Blatt „Trophy Hour Liste“)
   suggestions.py    Spielvorschläge per Kanalpunkte (Prüfliste, Blatt „Vorschläge“)
+  psn.py            PlayStation Network: NPSSO-Anmeldung, Trophäen-Abfragen
+  tracker.py        Trophy-Tracker (Abfrage-Schleife, PS3-Haken, Overlay-Daten)
   unmatched.py      Nicht erkannte Eingaben und gelernte Schreibweisen
   history.py        Session-Verlauf
   updates.py        Update-Prüfung und Ein-Klick-Update (Windows)

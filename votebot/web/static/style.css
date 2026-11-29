@@ -43,7 +43,9 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+/* Nur html bekommt die volle Höhe. Eine feste body-Höhe würde die klebende
+   Kopfzeile beenden, sobald man weiter scrollt, als das Fenster hoch ist. */
+html { height: 100%; }
 
 body {
   margin: 0;
@@ -1424,3 +1426,106 @@ button.secondary:hover:not(:disabled), button.ghost:hover:not(:disabled), button
 .seg > button:hover, .chip-toggle button:hover, .quick-grid .qp:hover, .dd .dd-btn:hover,
 .stepper .step:hover, .li-more:hover, .ax:hover { transform: none !important; filter: none; }
 .refresh-btn:hover:not(:disabled), .icon-btn:hover:not(:disabled), .bot-ctl .power:hover:not(:disabled) { transform: none; filter: none; }
+
+/* ===================== Trophy-Tracker ===================== */
+.tr-hero { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.3rem; align-items: center; padding: 1.2rem 1.3rem; margin-bottom: 1.2rem; }
+.tr-hero-icon { width: 104px; height: 104px; border-radius: 18px; object-fit: cover; background: rgba(255,255,255,0.06); box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.tr-hero-title { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+.tr-hero-title h3 { margin: 0; font-size: 1.3rem; font-weight: 750; }
+.tr-plat { font-size: .72rem; font-weight: 750; letter-spacing: .5px; padding: .15rem .6rem; border-radius: 999px; background: rgba(255,255,255,0.1); color: var(--text-dim); }
+.tr-progress { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1rem; margin: .8rem 0 .7rem; }
+.tr-count b { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.tr-count span { color: var(--muted); font-weight: 600; margin-left: .3rem; }
+.tr-bar { height: 10px; border-radius: 999px; background: rgba(255,255,255,0.09); overflow: hidden; }
+.tr-fill { height: 100%; border-radius: inherit; background: var(--grad); transition: width .8s cubic-bezier(.2,.8,.2,1); }
+.tr-pct { font-weight: 750; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.tr-types { display: flex; gap: .6rem; flex-wrap: wrap; }
+.tr-type { display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .75rem .3rem .5rem; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid var(--edge-soft); font-variant-numeric: tabular-nums; }
+.tr-type .trophy { margin: 0; top: 0; }
+.tr-type small { color: var(--muted); }
+.tr-hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: .45rem; }
+.tr-legacy { margin: 0 0 1.2rem; padding: .85rem 1.05rem; border-radius: 15px; font-size: .86rem; line-height: 1.5; color: var(--text-dim);
+  background: rgba(127,139,255,0.10); border: 1px solid rgba(127,139,255,0.35); }
+.tr-legacy b { color: var(--text); }
+@media (max-width: 760px) {
+  .tr-hero { grid-template-columns: auto minmax(0, 1fr); }
+  .tr-hero-icon { width: 72px; height: 72px; }
+  .tr-hero-side { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
+}
+
+/* Trophäen-Zeilen */
+.tr-ticon, .tr-gicon { padding: 0; overflow: hidden; background: rgba(255,255,255,0.06); }
+.tr-ticon img, .tr-gicon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tr-ticon .trophy { margin: 0; top: 0; }
+.tr-ticon.locked img { filter: grayscale(1) brightness(.55); }
+.tr-ticon.locked .trophy { opacity: .45; }
+.tr-row .li-main b { display: flex; align-items: center; gap: .1rem; }
+.tr-row .li-main b .trophy { width: 1.1rem; height: 1.1rem; margin-right: .45rem; top: 0; flex: none; }
+.tr-row .li-main b .trophy svg { width: 1.1rem; height: 1.1rem; }
+.tr-row:not(.got) .li-main b { color: var(--text-dim); }
+.tr-row.got .li-lead { box-shadow: 0 0 0 1px rgba(255,255,255,0.18); }
+.tr-row.secret { cursor: pointer; }
+.tr-row.secret .li-main b, .tr-row.secret .li-main small { font-style: italic; }
+.tr-row .li-main small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tr-when { font-size: .76rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tr-group { margin-left: .5rem; font-size: .66rem; font-weight: 700; padding: .08rem .45rem; border-radius: 999px; background: rgba(127,139,255,0.18); color: var(--accent-soft); white-space: nowrap; }
+#tr-list .li-act { flex-wrap: wrap; justify-content: flex-end; }
+
+/* Spiel wählen */
+.tr-pick-layout { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1100px) { .tr-pick-layout { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); } }
+.panel-body.scroll.tall { max-height: 640px; }
+.panel-form.one { grid-template-columns: minmax(0, 1fr); }
+.tr-pick-layout .panel-tool > input[type=search] { flex: 1 1 12rem; flex-basis: auto; }
+.tr-gicon { border-radius: 10px; }
+
+/* OBS-Overlay */
+.tr-ov-layout { display: grid; gap: 1.6rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1100px) { .tr-ov-layout { grid-template-columns: minmax(0, 1fr) 500px; } }
+.tr-steps { margin: 0 0 .6rem; padding-left: 1.3rem; color: var(--text-dim); font-size: .9rem; line-height: 1.7; }
+.tr-steps.small { font-size: .8rem; line-height: 1.6; margin: .35rem 0 .5rem; color: var(--muted); }
+.tr-steps a, .tr-account .sr-desc a { color: var(--accent-soft); }
+.tr-ov-hint { margin-top: .8rem; }
+.tr-ov-actions { margin-top: 1rem; }
+.tr-ov-preview {
+  border-radius: 16px; border: 1px solid var(--edge-soft); overflow: hidden; height: 640px;
+  background: repeating-conic-gradient(rgba(255,255,255,0.05) 0% 25%, transparent 0% 50%) 0 0 / 22px 22px, #0c0e14;
+}
+.tr-ov-preview iframe { width: 100%; height: 100%; border: 0; background: transparent; }
+
+/* PSN-Konto */
+.tr-account { max-width: 980px; }
+.sr-ctrl.col { flex-direction: column; align-items: stretch; }
+.sr-ctrl.col > input { width: 17rem; }
+.tr-npsso-row { align-items: start; }
+.tr-account code { font-size: .78rem; background: rgba(0,0,0,0.25); padding: .05rem .35rem; border-radius: 6px; }
+.tr-link-steps { display: flex; flex-direction: column; background: rgba(255,255,255,0.035); border: 1px solid var(--edge-soft); border-radius: 14px; box-shadow: var(--hi); }
+.tr-step { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .6rem 1rem; align-items: center; padding: 1rem 1.15rem; border-bottom: 1px solid var(--edge-soft); }
+.tr-step:last-child { border-bottom: 0; }
+.tr-step-n { width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--btn-grad); color: #fff; }
+.tr-step-main { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.tr-step-main b { font-weight: 650; }
+.tr-step-main small { color: var(--muted); font-size: .8rem; line-height: 1.5; }
+a.tr-step-btn { display: inline-flex; align-items: center; white-space: nowrap; text-decoration: none; padding: .45rem .95rem; border-radius: 999px;
+  font-size: .84rem; font-weight: 650; color: var(--text); border: 1px solid var(--edge); background: rgba(255,255,255,0.08); }
+a.tr-step-btn:hover { background: rgba(255,255,255,0.13); }
+.tr-step-input { display: flex; gap: .5rem; align-items: center; }
+.tr-step-input input { width: 17rem; }
+.tr-account kbd { font: 600 .72rem ui-monospace, monospace; padding: .05rem .35rem; border-radius: 5px; border: 1px solid var(--edge); background: rgba(255,255,255,0.08); color: var(--text); }
+@media (max-width: 900px) { .tr-step { grid-template-columns: 2.2rem minmax(0, 1fr); } .tr-step > :last-child { grid-column: 2; } }
+.tr-tip { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .9rem; align-items: start; margin-bottom: 1rem;
+  padding: .9rem 1.1rem; border-radius: 14px; font-size: .86rem; line-height: 1.55; color: var(--text-dim);
+  background: rgba(52,214,198,0.08); border: 1px solid rgba(52,214,198,0.32); }
+.tr-tip b { color: var(--text); }
+.tr-tip a { color: #7ff0e2; }
+.tr-tip small { display: block; margin-top: .4rem; color: var(--muted); font-size: .8rem; }
+.tr-tip-icon { width: 2rem; height: 2rem; border-radius: 10px; display: grid; place-items: center; background: rgba(52,214,198,0.16); color: #7ff0e2; }
+.tr-tip-icon .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tr-rate { gap: .35rem; }
+.tr-rate .ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+/* Seltenheit im Loot-Schema: Häufig grau, Selten blau, Sehr selten lila, Ultra selten orange (legendär) */
+.tr-rate.r-common { background: rgba(200,206,216,0.10); border-color: rgba(200,206,216,0.30); color: #d3d8e1; }
+.tr-rate.r-rare { background: rgba(48,143,255,0.15); border-color: rgba(48,143,255,0.50); color: #7db8ff; }
+.tr-rate.r-very { background: rgba(163,73,255,0.17); border-color: rgba(163,73,255,0.55); color: #c99bff; }
+.tr-rate.r-ultra { background: rgba(255,136,0,0.17); border-color: rgba(255,136,0,0.60); color: #ffb35c;
+  box-shadow: 0 0 10px rgba(255,136,0,0.25); }

@@ -26,6 +26,7 @@ SERVICE_ACCOUNT_FILE = os.path.join(DATA_DIR, "service_account.json")
 VOTE_IDS_FILE = os.path.join(DATA_DIR, "Vote_IDs.csv")
 INACCURATE_GAMES_FILE = os.path.join(DATA_DIR, "inaccurate_games.csv")  # alt, nur noch gelesen
 UNMATCHED_FILE = os.path.join(DATA_DIR, "unmatched.json")
+TROPHY_MANUAL_FILE = os.path.join(DATA_DIR, "trophy_manual.json")  # von Hand abgehakte PS3-Trophäen
 
 # Bundle-Datei für die Weitergabe: enthält die Twitch-App-Zugangsdaten des
 # Erstellers. Ist sie vorhanden, läuft Votebot im "End-User-Modus" und blendet
@@ -101,11 +102,24 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "manual_vote_user": "Dashboard",
     # Bot automatisch starten, sobald der Server läuft und das Setup komplett ist.
     "autostart_bot": False,
+    # PSN-Zugang für den Trophy-Tracker (NPSSO + Tokens, alles geheim).
+    "psn": {"npsso": "", "refresh_token": "", "refresh_expires_at": 0,
+            "login_online_id": "", "login_account_id": ""},
+    # Trophy-Tracker: gewähltes Spiel, verfolgte PSN-ID, Abfrage-Takt, Overlay.
+    "trophy_tracker": {
+        "title": None,
+        "active": False,
+        "track_online_id": "",
+        "poll_seconds": 30,
+        "overlay": {"layout": "card", "recent": 3, "popup": True, "popup_seconds": 7, "scale": 100},
+    },
 }
 
 SECRET_PATHS = (
     ("twitch", "client_secret"),
     ("openai", "api_key"),
+    ("psn", "npsso"),
+    ("psn", "refresh_token"),
 )
 
 _lock = threading.Lock()
@@ -405,6 +419,10 @@ def public_state(cfg: dict) -> dict:
         "chat_commands": cfg.get("chat_commands", True),
         "update_check": cfg.get("update_check", True),
         "milestones": cfg.get("milestones", True),
+        "psn": {
+            "linked": bool(cfg.get("psn", {}).get("refresh_token") or cfg.get("psn", {}).get("npsso")),
+            "login_online_id": cfg.get("psn", {}).get("login_online_id", ""),
+        },
         "status": setup_status(cfg),
     }
 
