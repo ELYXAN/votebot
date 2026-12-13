@@ -475,4 +475,23 @@ function renderCommands() {
   else if (!s.rewards) dom = 3;
   else if (!s.sheets) dom = 4;
   gotoStep(dom);
+  // Neue Einrichtung (noch kein Streamer-Login): Wiederherstellen aus einer Sicherung anbieten.
+  $("wz-restore").classList.toggle("hidden", !!s.broadcaster);
 })();
+
+$("wz-restore-btn").addEventListener("click", () => $("wz-restore-file").click());
+$("wz-restore-file").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file) return;
+  if (!await askConfirm({ title: `„${file.name}“ wiederherstellen?`,
+    text: "Tally startet dafür neu und übernimmt Einstellungen und Daten aus der Sicherung. Enthält sie keine Zugangsdaten, meldest du dich danach noch bei Twitch (und ggf. PSN) an.",
+    ok: "Wiederherstellen" })) return;
+  try {
+    const r = await fetch("/api/databackup/upload", { method: "POST", body: file, headers: { "Content-Type": "application/zip" } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "Die Sicherung konnte nicht hochgeladen werden.");
+    tallyRestartWait("Tally startet neu", "Die Sicherung wird beim Start eingespielt. Gleich geht es weiter …",
+                     data.secrets ? "/" : "/setup");
+  } catch (e) { showAlert(e.message); }
+});

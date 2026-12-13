@@ -286,6 +286,9 @@ class TrophyTracker:
         self.earned = fresh
         self.last_sync = time.time()
         self.error = ""
+        got = sum(1 for e in fresh.values() if e.get("earned"))
+        log.debug("Trophy-Tracker: %s abgefragt - %d/%d Trophäen, %s.", title["name"], got, len(self.trophies),
+                  f"{len(new)} neu" if new else "nichts Neues")
         for t in new:
             log.info("🏆 Neue Trophäe: %s (%s) – %s", t["name"], TYPE_LABEL.get(t["type"], t["type"]),
                      title["name"])
@@ -523,6 +526,9 @@ class TrophyTracker:
             log.debug("Trophy-Tracker: Präsenz nicht lesbar: %s", e)
             return None
         current = (self.title or {}).get("np_id", "")
+        log.debug("Trophy-Tracker: Präsenz - %s.", f"spielt {found['name']}" if found else
+                  ("spielt " + ", ".join(g["name"] for g in playing if g.get("name")) + " (ohne Trophäenliste)"
+                   if playing else "gerade kein Spiel"))
         if not found or found["np_id"] == current:
             self.detected = None
             if found:

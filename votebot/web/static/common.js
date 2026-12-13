@@ -501,6 +501,37 @@ function showAlert(text, title = "Das hat nicht geklappt") {
   return askConfirm({ title, text, ok: "OK", alertOnly: true });
 }
 
+// Tally startet neu (z. B. nach einer Wiederherstellung): Überblendung zeigen,
+// warten, bis der Server weg und wieder da ist, dann die Seite neu laden.
+function tallyRestartWait(title, text, target = location.pathname) {
+  let el = document.getElementById("restart-overlay");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "restart-overlay";
+    el.className = "update-overlay";
+    el.setAttribute("role", "status");
+    el.innerHTML = '<div class="uo-card"><img src="/static/favicon.svg" alt="" width="64" height="64"><h3></h3><p></p><div class="uo-bar"><span></span></div></div>';
+    document.body.appendChild(el);
+  }
+  el.querySelector("h3").textContent = title;
+  el.querySelector("p").textContent = text;
+  let wentDown = false;
+  const started = Date.now();
+  const tick = async () => {
+    try {
+      const r = await fetch("/api/state", { cache: "no-store" });
+      if (r.ok && (wentDown || Date.now() - started > 20000)) { location.href = target; return; }
+    } catch (e) { wentDown = true; }
+    if (Date.now() - started > 120000) {
+      el.querySelector("p").textContent = "Tally meldet sich nicht zurück. Bitte Tally von Hand starten und die Seite neu laden.";
+      el.querySelector(".uo-bar").classList.add("hidden");
+      return;
+    }
+    setTimeout(tick, 1000);
+  };
+  setTimeout(tick, 1500);
+}
+
 // --- Seitenleiste (Dashboard und Einrichtung teilen sie) ---
 // Alle Links zeigen auf "/#bereich": Auf dem Dashboard wechselt das nur den
 // Tab, von der Einrichtung aus öffnet es das Dashboard im richtigen Bereich.

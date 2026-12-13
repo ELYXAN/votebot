@@ -37,6 +37,18 @@ function appendLogs(entries) {
 
 function clearLog() { $("log").innerHTML = ""; }
 
+// Ausführliches Log (DEBUG-Zeilen) ein-/ausschalten; der Server merkt es sich.
+(async () => {
+  try { $("log-verbose").checked = !!(await api("/api/log/settings")).verbose; } catch (e) { /* egal */ }
+})();
+$("log-verbose").addEventListener("change", async (ev) => {
+  try {
+    const r = await api("/api/log/settings", "POST", { verbose: ev.target.checked });
+    ev.target.checked = !!r.verbose;
+    toast(r.verbose ? "Ausführliches Log eingeschaltet." : "Ausführliches Log ausgeschaltet.");
+  } catch (e) { ev.target.checked = !ev.target.checked; showAlert(e.message); }
+});
+
 // Neue Warnungen/Fehler, während der Log-Bereich nicht offen ist -> Zahl am Menüpunkt.
 let _logAlerts = 0;
 function noteLogLevel(entry) {

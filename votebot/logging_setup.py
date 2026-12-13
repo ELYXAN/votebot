@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 MAX_BUFFER = 500
+APP_LOGGER = "votebot"
 
 # Ringpuffer der letzten Log-Zeilen (für neu verbundene Clients).
 _buffer: deque[dict] = deque(maxlen=MAX_BUFFER)
@@ -87,6 +88,17 @@ def configure(level: int = logging.INFO) -> logging.Logger:
     logging.getLogger("websockets").setLevel(logging.WARNING)
     logging.getLogger("gspread").setLevel(logging.WARNING)
     return logging.getLogger("votebot")
+
+
+def set_verbose(on: bool) -> None:
+    """Ausführliches Log: Tally schreibt zusätzlich DEBUG-Zeilen (Fortschritt des
+    PSN-Archivs, jede PSN-Anfrage, Tracker-Abfragen, Match-Kandidaten …).
+    Fremde Bibliotheken bleiben bei INFO."""
+    logging.getLogger(APP_LOGGER).setLevel(logging.DEBUG if on else logging.NOTSET)
+
+
+def is_verbose() -> bool:
+    return logging.getLogger(APP_LOGGER).level == logging.DEBUG
 
 
 def get_logger(name: str = "votebot") -> logging.Logger:

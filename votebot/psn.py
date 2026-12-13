@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import re
 import time
 import uuid
@@ -406,6 +407,8 @@ class PSNClient:
                     await asyncio.sleep(wait)
                 self._last = time.monotonic()
                 self._sent.append(self._last)
+                if log.isEnabledFor(logging.DEBUG):
+                    log.debug("PSN-Anfrage %s (%d/%d in 15 Min.)", _short(url), len(self._sent), BUDGET_MAX)
                 try:
                     async with self.session_factory() as s:
                         async with s.get(url, params=params,
@@ -565,7 +568,23 @@ class PSNClient:
                 "earned_at": t.get("earnedDateTime") or "",
                 "rate": _float_or_none(t.get("trophyEarnedRate")),
                 "progress": _int_or_none(t.get("progress")),
+                "type": (t.get("trophyType") or "").lower(),
             }
+        return out
+
+    async def earned_groups(self, account_id: str, np_id: str, service: str) -> dict[str, dict]:
+        """Stand des Nutzers je Trophäengruppe (``default`` = Hauptspiel, sonst DLCs):
+        ``{gruppe: {"defined": {...}, "earned": {...}, "progress": int}}``."""
+        try:
+            body = await self.get(f"{TROPHY_BASE}/users/{account_id}/npCommunicationIds/{np_id}/trophyGroups",
+                                  {"npServiceName": service})
+        except PSNNotFound:
+            return {}
+        out: dict[str, dict] = {}
+        for g in body.get("trophyGroups") or []:
+            out[g.get("trophyGroupId") or "default"] = {
+                "defined": counts(g.get("definedTrophies")), "earned": counts(g.get("earnedTrophies")),
+                "progress": int(g.get("progress") or 0)}
         return out
 
     async def now_playing(self, account_id: str) -> list[dict]:
@@ -602,6 +621,7 @@ def title_from_api(t: dict) -> dict:
         "defined": counts(t.get("definedTrophies")),
         "earned": counts(t.get("earnedTrophies")),
         "last_updated": t.get("lastUpdatedDateTime") or "",
+        "has_groups": bool(t.get("hasTrophyGroups")),
     }
 
 
@@ -611,6 +631,15 @@ async def _json(r: aiohttp.ClientResponse) -> dict:
     except Exception:  # noqa: BLE001
         return {}
     return data if isinstance(data, dict) else {"items": data}
+
+
+def _short(url: str) -> str:
+    """URL fürs Log kürzen: nur der Pfad ab der API-Version."""
+    path = url.split("://", 1)[-1].split("/", 1)[-1]
+    for marker in ("/v1/", "/v2/", "/v3/"):
+        if marker in "/" + path:
+            return ("/" + path).split(marker, 1)[1]
+    return path
 
 
 def _err_text(body: dict) -> str:

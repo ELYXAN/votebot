@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 
 import aiohttp
 from fastapi import FastAPI, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import config as cfg_mod
@@ -22,7 +22,7 @@ from .. import alerts as alerts_mod
 from .. import hotkeys as hotkeys_mod
 from .. import advent as advent_mod, birthdays as bday_mod
 from ..community import PSNCommunity
-from .. import lifecycle, logging_setup, psn, trophyhour, twitch
+from .. import databackup, lifecycle, logging_setup, psn, trophyhour, twitch
 from ..deaths import DeathCounter, PERMISSIONS as DEATH_PERMISSIONS, SNAPSHOT_WIDTH
 from ..obs import OBSError
 from ..livechat import ChatHub
@@ -68,10 +68,14 @@ class AppState:
             time.time() - self.streamwatch.since if self.streamwatch.live is False else None)
         # PSN-Community: Zuschauer fragen ihre eigenen Trophäen per Chat ab.
         self.community = PSNCommunity(self.cfg, self.psn)
+        # Datensicherung: alle Tally-Daten regelmäßig als ZIP in einen Ordner (z. B. OneDrive).
+        self.databackup = databackup.DataBackup(self.cfg, cfg_mod.save_config)
         self.community.say = self._announce
         self.community.stream_live = lambda: self.streamwatch.live
         self.community.bot_running = lambda: self.bot.running
         self.community.current_game = lambda: self.tracker.title
+        self.community.streamer_titles = lambda: self.tracker._titles[2] or []
+        self.community.streamer_account = self.tracker.account
         self.bot.community = self.community
 
     def _on_trophy(self, event: dict, title: dict) -> None:
@@ -106,6 +110,7 @@ state = AppState()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging_setup.set_loop(asyncio.get_running_loop())
+    logging_setup.set_verbose(bool(state.cfg.get("verbose_log")))
     log.info("Tally-Dashboard bereit auf http://%s:%d", cfg_mod.WEB_HOST, cfg_mod.WEB_PORT)
     # Bot automatisch starten, wenn gewünscht und alles eingerichtet ist.
     if state.cfg.get("autostart_bot") and cfg_mod.is_setup_complete(state.cfg):
@@ -124,6 +129,7 @@ async def lifespan(app: FastAPI):
     state.psn.start_keepalive()   # PSN-Anmeldung rechtzeitig selbst erneuern
     state.tracker.start_idle()    # Spiel erkennen, auch wenn noch keins gewählt ist
     state.community.start()       # Live-Ansagen der PSN-Community
+    state.databackup.start()      # automatische Datensicherung
     yield
     await state.community.stop()
     await state.tracker.stop_idle()
@@ -137,6 +143,7 @@ async def lifespan(app: FastAPI):
     await state.updates.stop()
     await state.bot.stop()
     state.bot.history.end()  # laufende Session im Verlauf abschließen
+    await state.databackup.stop()   # zuletzt: sichert beim Beenden, wenn gewünscht
 
 
 app = FastAPI(title="Tally", lifespan=lifespan)
@@ -239,7 +246,7 @@ async def api_state():
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
     # Unter systemd gestartet (Linux-Dienst)? Dann braucht der Neustart systemctl.
-    pub["service"] = bool(os.environ.get("INVOCATION_ID"))
+    pub["service"] = lifecycle.under_systemd()
     return pub
 
 
@@ -1229,7 +1236,7 @@ async def community_refresh(uid: str):
 
 @app.delete("/api/community/links/{uid}")
 async def community_unlink(uid: str):
-    link = state.community.store.unlink(uid)
+    link = state.community.unlink(uid)
     if link:
         log.info("PSN-Community: Verknüpfung von %s (%s) gelöst.", link.get("twitch"), link.get("online_id"))
     return state.community.snapshot()
@@ -1805,6 +1812,100 @@ STATUS_IDLE = 2.0        # Sekunden zwischen zwei Status-Meldungen im Leerlauf
 STATUS_AFTER_LOG = 0.25  # so kurz nach einer Log-Zeile folgt ein frischer Status
 
 
+# --- Datensicherung ------------------------------------------------------------
+@app.get("/api/databackup")
+async def databackup_state():
+    snap = state.databackup.snapshot()
+    snap["restored"] = state.databackup.restored
+    return snap
+
+
+@app.post("/api/databackup/settings")
+async def databackup_settings(payload: dict):
+    try:
+        state.databackup.update_settings(payload)
+    except (OSError, ValueError) as e:
+        cfg_mod.save_config(state.cfg)
+        msg = str(e) if isinstance(e, ValueError) else f"Ordner nicht nutzbar: {e.strerror or e}"
+        return JSONResponse({"error": msg}, status_code=400)
+    cfg_mod.save_config(state.cfg)
+    return state.databackup.snapshot()
+
+
+@app.post("/api/databackup/run")
+async def databackup_run():
+    try:
+        await state.databackup.run("manuell")
+    except (OSError, ValueError) as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return state.databackup.snapshot()
+
+
+@app.get("/api/databackup/download")
+async def databackup_download(secrets: int = 0):
+    """Sicherung direkt herunterladen (ohne Ordner, z. B. für einen USB-Stick)."""
+    import io
+    buf = io.BytesIO()
+    await asyncio.to_thread(databackup.write_zip, buf, state.cfg, bool(secrets), None, "download")
+    name = f"{databackup.PREFIX}{databackup._stamp()}.zip"
+    log.info("Datensicherung heruntergeladen (%s Zugangsdaten).", "mit" if secrets else "ohne")
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+async def _restore_and_restart(blob: bytes) -> JSONResponse | dict:
+    try:
+        manifest = databackup.stage(blob)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    how = lifecycle.restart()
+    log.info("Sicherung vom %s wird beim Neustart eingespielt. Tally startet neu …",
+             databackup._when(manifest.get("created")))
+    await state.bot.stop()
+    state.bot.history.end()
+    asyncio.get_running_loop().call_later(1.0, lifecycle.exit_now, how)
+    return {"ok": True, "how": how, "created": manifest.get("created"), "secrets": bool(manifest.get("secrets"))}
+
+
+@app.post("/api/databackup/restore")
+async def databackup_restore(payload: dict):
+    """Eine Sicherung aus dem Sicherungsordner wiederherstellen."""
+    folder = state.databackup.conf["folder"]
+    name = os.path.basename(str(payload.get("name") or ""))
+    path = os.path.join(folder, name) if folder and name.startswith(databackup.PREFIX) else ""
+    if not path or not os.path.isfile(path):
+        return JSONResponse({"error": "Diese Sicherung gibt es nicht (mehr)."}, status_code=404)
+    with open(path, "rb") as f:
+        blob = f.read()
+    return await _restore_and_restart(blob)
+
+
+@app.post("/api/databackup/upload")
+async def databackup_upload(request: Request):
+    """Eine hochgeladene Sicherung (ZIP als Request-Body) wiederherstellen."""
+    blob = await request.body()
+    if not blob:
+        return JSONResponse({"error": "Keine Datei erhalten."}, status_code=400)
+    if len(blob) > databackup.MAX_UPLOAD:
+        return JSONResponse({"error": "Die Datei ist zu groß für eine Tally-Sicherung."}, status_code=400)
+    return await _restore_and_restart(blob)
+
+
+@app.get("/api/log/settings")
+async def log_settings():
+    return {"verbose": logging_setup.is_verbose()}
+
+
+@app.post("/api/log/settings")
+async def log_settings_save(payload: dict):
+    on = bool(payload.get("verbose"))
+    state.cfg["verbose_log"] = on
+    cfg_mod.save_config(state.cfg)
+    logging_setup.set_verbose(on)
+    log.info("Ausführliches Log %s.", "eingeschaltet" if on else "ausgeschaltet")
+    return {"verbose": on}
+
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
     await ws.accept()
@@ -1847,7 +1948,7 @@ def _full_status() -> dict:
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
     # Unter systemd gestartet (Linux-Dienst)? Dann braucht der Neustart systemctl.
-    pub["service"] = bool(os.environ.get("INVOCATION_ID"))
+    pub["service"] = lifecycle.under_systemd()
     return pub
 
 

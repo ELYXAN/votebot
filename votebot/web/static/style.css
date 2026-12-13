@@ -716,6 +716,8 @@ ol + .code, p + .code { margin-top: .4rem; }
 .log .INFO .lvl { color: var(--accent-soft); }
 .log .WARNING .lvl { color: var(--yellow); }
 .log .ERROR .lvl { color: var(--t-red); }
+.log .DEBUG .lvl { color: var(--muted); font-weight: 500; }
+.log .DEBUG .m { opacity: .72; }
 .log .m { color: var(--text-dim); white-space: pre-wrap; word-break: break-word; }
 
 /* --- Tables --- */
@@ -1170,6 +1172,26 @@ label.set-row { cursor: pointer; }
 }
 .settings-body .form-actions { margin-top: 1rem; }
 .bk-list .li-more { margin: .3rem 0 .2rem; }
+
+/* Datensicherung */
+.wz-restore { display: flex; align-items: center; gap: 1rem 1.5rem; justify-content: space-between; flex-wrap: wrap;
+  padding: .95rem 1.15rem; margin-bottom: 1.15rem; }
+.wz-restore > div { flex: 1 1 22rem; display: flex; flex-direction: column; gap: .2rem; font-size: .88rem; }
+.wz-restore > div span { color: var(--text-dim); }
+.wz-restore button { flex: none; white-space: nowrap; }
+.db-folder-row { grid-template-columns: minmax(0, 1fr); }
+.db-folder { display: flex; flex-direction: column; gap: .55rem; min-width: 0; }
+.db-folder-input { display: flex; gap: .6rem; align-items: center; }
+.db-folder-input input { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .84rem; }
+.db-folder-input button { flex: none; white-space: nowrap; }
+.db-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; font-size: .82rem; }
+.db-suggest:empty { display: none; }
+.db-suggest .chip { flex: none; padding: .3rem .8rem; border-radius: 999px; font-size: .8rem; font-weight: 600;
+  background: rgba(127,139,255,0.14); border: 1px solid rgba(127,139,255,0.35); color: var(--text); box-shadow: none; }
+.db-suggest .chip:hover { background: rgba(127,139,255,0.22); transform: none; filter: none; }
+.db-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.db-actions button { flex: none; white-space: nowrap; }
+.sr-desc.err-text { color: var(--t-red); }
 
 /* Belohnungsliste als Zeilen in der Fläche */
 #reward-list .reward-item { background: none; border: 0; border-bottom: 1px solid var(--edge-soft); border-radius: 0; box-shadow: none; margin: 0; padding: .8rem 0; }
@@ -2201,6 +2223,10 @@ iframe { color-scheme: normal; }
 /* ---------- PSN-Community ---------- */
 .li-lead.pc-plat { line-height: 1.05; font-size: .82rem; }
 .li-lead.pc-plat small { font-size: .66rem; font-weight: 700; color: var(--text-dim); }
+.li-pill.pc-cost { margin-left: .5rem; height: 1.3rem; font-size: .68rem; padding: 0 .5rem; vertical-align: middle;
+  background: rgba(150,120,255,0.14); border-color: rgba(150,120,255,0.35); color: var(--t-violet); }
+.li-pill.pc-cost.free { background: rgba(95,224,138,0.12); border-color: rgba(95,224,138,0.35); color: var(--t-green); }
+.li-tag.pc-arc-tag { background: rgba(150,120,255,0.16); color: var(--t-violet); }
 .li-tag.pc-tag { background: rgba(70,214,140,0.18); color: var(--t-green); }
 .pc-event .li-main b { white-space: normal; font-weight: 600; font-size: .86rem; }
 .pc-budget { padding: .9rem 1.15rem 1rem; }

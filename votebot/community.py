@@ -33,16 +33,20 @@ import json
 import os
 import re
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable
 
 from . import config as cfg_mod
-from . import matching, psn
+from . import matching, psn, psnarchive
+from .psnarchive import plat_capable, started, to_ts
 from .logging_setup import get_logger
 
 log = get_logger("votebot.community")
 
-COMMANDS = ("psn", "stats", "plat", "letzteplats", "fortschritt", "letzte", "meilenstein", "vergleich", "psntop")
+COMMANDS = ("psn", "stats", "plat", "letzteplats", "fortschritt", "letzte", "meilenstein", "vergleich", "psntop",
+            "ersteplat", "hatplat", "plats", "trophaeenzeit", "platnummer", "fastfertig", "backlog", "gemeinsam",
+            "laengsteplat", "schnellsteplat", "plattform", "rekordtag", "platrekord", "streak", "platquote",
+            "nostalgie", "community", "erstetrophaee", "platdatum", "psnrang", "seltenheit")
 ALIASES = {
     "!psn": "psn", "!stats": "stats", "!psnstats": "stats", "!profil": "stats",
     "!plat": "plat", "!platin": "plat", "!platins": "plat",
@@ -52,6 +56,27 @@ ALIASES = {
     "!meilenstein": "meilenstein", "!meilensteine": "meilenstein",
     "!vergleich": "vergleich", "!vs": "vergleich",
     "!psntop": "psntop",
+    "!ersteplat": "ersteplat", "!ersteplatin": "ersteplat",
+    "!hatplat": "hatplat", "!werhatplat": "hatplat",
+    "!plats": "plats",
+    "!trophäenzeit": "trophaeenzeit", "!trophaeenzeit": "trophaeenzeit",
+    "!platnummer": "platnummer", "!platnr": "platnummer",
+    "!fastfertig": "fastfertig",
+    "!backlog": "backlog",
+    "!gemeinsam": "gemeinsam",
+    "!längsteplat": "laengsteplat", "!laengsteplat": "laengsteplat",
+    "!schnellsteplat": "schnellsteplat",
+    "!plattform": "plattform", "!platform": "plattform",
+    "!rekordtag": "rekordtag",
+    "!platrekord": "platrekord",
+    "!streak": "streak", "!serie": "streak",
+    "!platquote": "platquote",
+    "!nostalgie": "nostalgie",
+    "!community": "community",
+    "!erstetrophäe": "erstetrophaee", "!erstetrophaee": "erstetrophaee",
+    "!platdatum": "platdatum",
+    "!psnrang": "psnrang", "!psnrank": "psnrang",
+    "!seltenheit": "seltenheit", "!rarity": "seltenheit", "!rarität": "seltenheit", "!raritaet": "seltenheit",
 }
 # Erklärungen für !befehle <befehl>: (So schreibt man ihn, was er macht)
 HELP = {
@@ -65,7 +90,44 @@ HELP = {
     "meilenstein": ("!meilenstein", "was dir bis zum nächsten Platin-, Trophäen- und Level-Meilenstein fehlt."),
     "vergleich": ("!vergleich @Zuschauer", "vergleicht dein Profil mit dem eines anderen Zuschauers."),
     "psntop": ("!psntop", "die Rangliste der verknüpften Zuschauer nach Platins."),
+    "ersteplat": ("!ersteplat", "deine allererste Platin mit Datum."),
+    "hatplat": ("!hatplat <Spiel>", "wer aus der Community das Spiel platiniert hat."),
+    "plats": ("!plats [heute|woche|monat|jahr]", "deine Platins im Zeitraum, ohne Zeitraum alle vier im Überblick."),
+    "trophaeenzeit": ("!trophäenzeit [heute|woche|monat|jahr]", "deine Trophäen im Zeitraum nach Typ."),
+    "platnummer": ("!platnummer <Nr.>", "welches Spiel deine Platin Nr. X war, z. B. !platnummer 100."),
+    "fastfertig": ("!fastfertig", "die fünf Spiele, in denen dir am wenigsten Trophäen zur Platin fehlen."),
+    "backlog": ("!backlog", "wie viele begonnene Platin-Spiele noch ohne Platin sind."),
+    "gemeinsam": ("!gemeinsam @Zuschauer", "Spiele, die ihr beide gespielt und beide platiniert habt."),
+    "laengsteplat": ("!längsteplat", "die Platin mit der längsten Zeit zwischen erster Trophäe und Platin."),
+    "schnellsteplat": ("!schnellsteplat", "die Platin mit der kürzesten Zeit zwischen erster Trophäe und Platin."),
+    "plattform": ("!plattform [PS3|PS4|PS5|Vita]", "deine Statistik je Plattform: Spiele, Platins, Trophäen, Completion."),
+    "rekordtag": ("!rekordtag", "der Tag, an dem du die meisten Trophäen geholt hast."),
+    "platrekord": ("!platrekord", "der Tag, an dem du die meisten Platins geholt hast."),
+    "streak": ("!streak", "deine aktuelle und deine längste Serie von Tagen mit mindestens einer Trophäe."),
+    "platquote": ("!platquote", "wie viele deiner begonnenen Platin-Spiele du platiniert hast."),
+    "nostalgie": ("!nostalgie", "Platins, die du in früheren Jahren am heutigen Kalendertag geholt hast."),
+    "community": ("!community", "die Gesamtstatistik aller verknüpften Zuschauer."),
+    "erstetrophaee": ("!erstetrophäe", "deine allererste Trophäe mit Spiel und Datum."),
+    "platdatum": ("!platdatum <Spiel>", "an welchem Tag du das Spiel platiniert hast."),
+    "psnrang": ("!psnrang", "deine Plätze in den Community-Ranglisten (Platins, Trophäen, Level)."),
+    "seltenheit": ("!seltenheit [Spiel]", "die durchschnittliche Seltenheit der Trophäen eines Spiels, ohne Spiel die des Stream-Spiels."),
 }
+# Reihenfolge und Bereiche im Dashboard; „cost“: was ein Aufruf an PSN-Anfragen kostet.
+GROUPS = (
+    ("Profil", ("psn", "stats", "plattform", "psnrang", "vergleich", "gemeinsam")),
+    ("Platins", ("plat", "letzteplats", "ersteplat", "platnummer", "platdatum", "plats", "platrekord",
+                 "nostalgie", "laengsteplat", "schnellsteplat", "platquote")),
+    ("Trophäen", ("letzte", "trophaeenzeit", "erstetrophaee", "rekordtag", "streak", "meilenstein")),
+    ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat")),
+    ("Community", ("psntop", "community")),
+)
+ARCHIVE_CMDS = {"ersteplat", "plats", "trophaeenzeit", "platnummer", "laengsteplat", "schnellsteplat", "rekordtag",
+                "platrekord", "streak", "nostalgie", "erstetrophaee"}
+FREE_CMDS = {"psntop", "community", "hatplat"}
+PERIODS = {"heute": "day", "today": "day", "tag": "day", "woche": "week", "week": "week",
+           "monat": "month", "month": "month", "jahr": "year", "year": "year"}
+PERIOD_LABEL = {"day": "heute", "week": "diese Woche", "month": "diesen Monat", "year": "dieses Jahr"}
+PLATFORM_ARGS = {"ps3": "PS3", "ps4": "PS4", "ps5": "PS5", "vita": "PSVITA", "psvita": "PSVITA"}
 DEFAULTS = {
     "enabled": False,
     "commands": {c: True for c in COMMANDS},
@@ -80,6 +142,9 @@ RESERVE = 60                   # Anfragen, die immer für den Trophy-Tracker üb
 TTL_SUMMARY = 5 * 60
 TTL_TITLES = 10 * 60
 TTL_RECENT = 5 * 60
+TTL_RARITY = 6 * 3600
+TTL_DEFS = 24 * 3600
+ON_DEMAND = 6                  # so viele Spiele lädt ein Befehl selbst nach, sonst „Archiv lädt noch“
 MAX_MSG = 480
 LOOP_TICK = 30
 PSN_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{2,15}$")
@@ -154,6 +219,72 @@ class NotLinked(Exception):
     """Der Zuschauer hat (noch) kein PSN-Konto verknüpft."""
 
 
+class NotReady(Exception):
+    """Das Trophäen-Archiv ist für diese Auswertung noch nicht weit genug."""
+
+
+def local_day(ts: int) -> date:
+    return datetime.fromtimestamp(ts).date()
+
+
+def de_day(ts: int) -> str:
+    return datetime.fromtimestamp(ts).strftime("%d.%m.%Y")
+
+
+def period_start(period: str, now: datetime | None = None) -> int:
+    """Beginn von heute/dieser Woche (Montag)/diesem Monat/diesem Jahr (lokale Zeit)."""
+    now = now or datetime.now()
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == "week":
+        day -= timedelta(days=day.weekday())
+    elif period == "month":
+        day = day.replace(day=1)
+    elif period == "year":
+        day = day.replace(month=1, day=1)
+    return int(day.timestamp())
+
+
+def duration(sec: float) -> str:
+    sec = max(0, int(sec))
+    if sec < 3600:
+        return f"{max(1, sec // 60)} Min."
+    if sec < 48 * 3600:
+        h, m = sec // 3600, sec % 3600 // 60
+        return f"{h} Std. {m} Min." if m else f"{h} Std."
+    days = sec / 86400
+    if days < 60:
+        return f"{int(days)} Tage"
+    months = int(days / 30.44)
+    if months < 24:
+        return f"{months} Monate"
+    y, m = divmod(months, 12)
+    return f"{y} Jahre" + (f", {m} Monat{'e' if m != 1 else ''}" if m else "")
+
+
+def plural(n: int, one: str, many: str) -> str:
+    return f"{fmt(n)} {one if n == 1 else many}"
+
+
+def rate_tier(rate: float) -> str:
+    return "Ultra selten" if rate <= 5 else "Sehr selten" if rate <= 15 else "Selten" if rate <= 50 else "Häufig"
+
+
+def split_word(arg: str, words: dict) -> tuple[str | None, str]:
+    """Sucht ein Schlüsselwort (z. B. Zeitraum) im Argument: (Wert, Rest)."""
+    found, rest = None, []
+    for w in arg.split():
+        key = w.lower().strip(".,")
+        if found is None and key in words:
+            found = words[key]
+        else:
+            rest.append(w)
+    return found, " ".join(rest)
+
+
+def type_counts(types: list[str]) -> str:
+    return " ".join(f"{TYPE_ICON[t]} {fmt(types.count(t))}" for t in psn.TYPES if types.count(t))
+
+
 # --- Speicher ------------------------------------------------------------------
 class LinkStore:
     """Verknüpfungen Twitch-ID -> PSN-Konto, samt letztem Trophäen-Stand."""
@@ -221,6 +352,16 @@ class PSNCommunity:
         self.stream_live: Callable[[], bool] = lambda: False
         self.bot_running: Callable[[], bool] = lambda: False
         self.current_game: Callable[[], dict | None] = lambda: None  # Spiel des Streamers
+        self.streamer_titles: Callable[[], list[dict]] = lambda: []   # Spieleliste des Streamers (Tracker)
+        self.streamer_account: Callable[[], Awaitable[str]] | None = None
+        self.archive = psnarchive.ArchiveManager(
+            client, os.path.join(os.path.dirname(self.store.path), "psn_archive"), reserve=RESERVE)
+        self.archive.accounts = lambda: [l["account_id"] for l in self.store.links.values()]
+        self.archive.active = lambda: {self.store.get(u)["account_id"] for u in self.active_uids()}
+        self.archive.wanted = lambda: self.enabled
+        self.archive.live = lambda: bool(self.stream_live())
+        self.archive.label = self._label
+        self._titles_seen: dict[str, float] = {}
         self._cache: dict[tuple, tuple[float, object]] = {}
         self._inflight: dict[tuple, asyncio.Future] = {}
         self._absorbed: dict[str, float] = {}     # accountId -> Zeitstempel des übernommenen Stands
@@ -234,6 +375,14 @@ class PSNCommunity:
     @property
     def conf(self) -> dict:
         return settings(self.cfg)
+
+    def _label(self, acc: str) -> str:
+        found = self.store.by_account(acc)
+        if not found:
+            return acc
+        link = found[1]
+        return f"{link.get('twitch') or link['online_id']} ({link['online_id']})" \
+            if link.get("twitch") and link["twitch"].lower() != link["online_id"].lower() else link["online_id"]
 
     @property
     def enabled(self) -> bool:
@@ -284,7 +433,7 @@ class PSNCommunity:
             self._last_cmd[key] = now
         try:
             return (await getattr(self, f"cmd_{name}")(arg.strip(), event))[:MAX_MSG]
-        except NotLinked as e:
+        except (NotLinked, NotReady) as e:
             return str(e)
         except psn.PSNPrivateError:
             return "Die Trophäen dieses Profils sind nicht öffentlich (PlayStation: Datenschutz → Trophäen → „Jeder“)."
@@ -328,10 +477,14 @@ class PSNCommunity:
     async def _cached(self, key: tuple, ttl: float, cost: int, fetch, fresh: bool = False):
         hit = self._cache.get(key)
         if hit and not fresh and time.monotonic() - hit[0] < ttl:
+            log.debug("PSN-Community: %s aus dem Zwischenspeicher (noch %d s gültig).", self._key_text(key),
+                      ttl - (time.monotonic() - hit[0]))
             return hit[1]
         if key in self._inflight:                 # gleiche Abfrage läuft schon
             return await asyncio.shield(self._inflight[key])
         self._need(cost)
+        log.debug("PSN-Community: %s wird neu abgefragt (bis zu %d Anfrage%s).", self._key_text(key), cost,
+                  "n" if cost != 1 else "")
         fut = asyncio.get_running_loop().create_future()
         self._inflight[key] = fut
         try:
@@ -349,6 +502,12 @@ class PSNCommunity:
         self._cache[key] = (time.monotonic(), value)
         return value
 
+    def _key_text(self, key: tuple) -> str:
+        what = {"summary": "Trophäen-Übersicht", "titles": "Spieleliste", "earned": "Trophäen eines Spiels",
+                "recent": "Letzte Trophäen", "defs": "Trophäenliste", "rarity": "Seltenheit"}.get(key[0], key[0])
+        who = self._label(key[1]) if key[0] in ("summary", "titles", "earned", "recent") else key[1]
+        return f"{what} von {who}" if key[0] in ("summary", "titles", "earned", "recent") else f"{what} {who}"
+
     async def summary(self, acc: str, uid: str | None = None, fresh: bool = False) -> dict:
         s = await self._cached(("summary", acc), TTL_SUMMARY, 1,
                                lambda: self.psn.trophy_summary(acc), fresh)
@@ -365,8 +524,46 @@ class PSNCommunity:
         return s
 
     async def titles(self, acc: str, fresh: bool = False) -> list[dict]:
-        return await self._cached(("titles", acc), TTL_TITLES, 2,
-                                  lambda: self.psn.trophy_titles(acc), fresh)
+        value = await self._cached(("titles", acc), TTL_TITLES, 2,
+                                   lambda: self.psn.trophy_titles(acc), fresh)
+        # Frisch geholte Spieleliste verknüpfter Zuschauer gleich ins Archiv übernehmen.
+        stamp = self._cache[("titles", acc)][0]
+        if self._titles_seen.get(acc) != stamp and self.store.by_account(acc):
+            self._titles_seen[acc] = stamp
+            self.archive.get(acc).set_titles(value)
+        return value
+
+    async def _arc(self, acc: str, name: str, only=None, what: str = "Trophäen-Historie") -> psnarchive.Archive:
+        """Archiv eines verknüpften Zuschauers, mit allen Spielen, die ``only`` auswählt
+        (ohne Filter: alle). Wenige fehlende Spiele lädt der Befehl selbst nach."""
+        if not self.store.by_account(acc):
+            raise NotLinked(f"Diese Auswertung gibt es nur für verknüpfte Zuschauer. {name} kann sich mit "
+                            "!psn link verknüpfen.")
+        self.archive.asked(acc)
+        arc = self.archive.get(acc)
+        await self.titles(acc)
+        pend = arc.pending(only)
+        if pend and sum(psnarchive.cost(t) for t in pend) <= ON_DEMAND * 2 and len(pend) <= ON_DEMAND:
+            log.debug("PSN-Archiv %s: Befehl lädt %d fehlende Spiele selbst nach (%s).", self._label(acc),
+                      len(pend), ", ".join(t["name"] for t in pend))
+            for t in pend:
+                self._need(psnarchive.cost(t))
+                arc.put(t, await psnarchive.fetch_game(self.psn, acc, t))
+            pend = []
+        if pend:
+            p = arc.progress()
+            when = self.archive.eta(sum(psnarchive.cost(t) for t in arc.pending()))
+            log.debug("PSN-Archiv %s: Befehl braucht %d Spiele, die noch fehlen - Antwort „lädt noch“.",
+                      self._label(acc), len(pend))
+            raise NotReady(f"⏳ Tally lädt gerade noch die {what} von {name} ({fmt(p['done'])} von "
+                           f"{fmt(p['games'])} Spielen, Platin-Spiele zuerst). Das läuft im Hintergrund und "
+                           f"dauert noch {when}. Versuch es dann nochmal.")
+        return arc
+
+    async def _defs(self, np_id: str, service: str) -> dict[int, dict]:
+        defs, _ = await self._cached(("defs", np_id), TTL_DEFS, 1,
+                                     lambda: self.psn.title_definitions(np_id, service, groups=False))
+        return {t["id"]: t for t in defs}
 
     # --- Befehle -------------------------------------------------------------
     async def cmd_psn(self, arg: str, event: dict) -> str:
@@ -374,7 +571,7 @@ class PSNCommunity:
         if sub.lower() in ("link", "verknüpfen", "verknuepfen"):
             return await self._link(rest.strip(), event)
         if sub.lower() in ("unlink", "trennen", "lösen", "loesen"):
-            link = self.store.unlink(str(event.get("chatter_user_id") or ""))
+            link = self.unlink(str(event.get("chatter_user_id") or ""))
             return (f"Dein PSN-Konto {link['online_id']} ist nicht mehr verknüpft." if link
                     else "Du hast kein PSN-Konto verknüpft.")
         acc, name, uid = await self._resolve(arg, event)
@@ -382,6 +579,13 @@ class PSNCommunity:
         e = s["earned"]
         return (f"🎮 {name} · Level {fmt(s['level'])} · {fmt(total(e))} Trophäen · "
                 f"🏆 {fmt(e['platinum'])} Platins · mehr mit !stats")
+
+    def unlink(self, uid: str) -> dict | None:
+        """Verknüpfung lösen und das Trophäen-Archiv des Kontos löschen."""
+        link = self.store.unlink(uid)
+        if link and not self.store.by_account(link.get("account_id")):
+            self.archive.drop(link.get("account_id"))
+        return link
 
     async def _link(self, raw: str, event: dict) -> str:
         name = valid_psn(raw)
@@ -400,6 +604,9 @@ class PSNCommunity:
         except psn.PSNPrivateError:
             return (f"Die Trophäen von {prof['online_id']} sind nicht öffentlich. Stell sie auf der PlayStation "
                     "unter Datenschutz → Trophäen auf „Jeder“ und versuch es nochmal.")
+        old = self.store.get(uid)
+        if old and old.get("account_id") != prof["account_id"]:
+            self.archive.drop(old["account_id"])
         stamp = time.monotonic()
         self._cache[("summary", prof["account_id"])] = (stamp, s)
         self._absorbed[prof["account_id"]] = stamp
@@ -550,6 +757,412 @@ class PSNCommunity:
         rows = [l for l in self.store.links.values() if l.get("stats")]
         return sorted(rows, key=lambda l: (-l["stats"]["platinum"], -l["stats"]["total"], l.get("twitch", "").lower()))
 
+    # --- Erweiterte Auswertungen ---------------------------------------------------
+    def _find(self, query: str, titles: list[dict]) -> list[dict]:
+        """Alle Einträge (PS4/PS5-Fassungen) zum Spiel, das am besten zu ``query`` passt."""
+        names = list(dict.fromkeys(t["name"] for t in titles if t.get("name")))
+        hit = matching.best_match(query, names, 70) if query.strip() else None
+        return [t for t in titles if t["name"] == hit[0]] if hit else []
+
+    def _split_who(self, arg: str) -> tuple[str, str]:
+        """``@Zuschauer Rest`` -> (Zuschauer, Rest); sonst ("", arg)."""
+        if arg.startswith("@"):
+            who, _, rest = arg.partition(" ")
+            return who, rest.strip()
+        return "", arg.strip()
+
+    async def cmd_ersteplat(self, arg: str, event: dict) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        arc = await self._arc(acc, name, lambda t: bool(t["earned"].get("platinum")), "Platins")
+        plats = arc.plats()
+        if not plats:
+            return f"🏆 {name} hat noch keine Platin."
+        p = plats[0]
+        rate = f" ({pct(p['rate'])} haben sie)" if p["rate"] is not None else ""
+        return f"🏆 Erste Platin von {name}: {p['name']} am {de_day(p['at'])}{rate}."
+
+    async def cmd_hatplat(self, arg: str, event: dict) -> str:
+        if not arg:
+            return "So geht's: !hatplat <Spiel>"
+        pool: list[tuple[dict, dict]] = []          # (Verknüpfung, Spiel)
+        for link in self.store.links.values():
+            pool += [(link, t) for t in self.archive.get(link["account_id"]).titles]
+        if not pool:
+            return "Tally kennt die Spielelisten der Community noch nicht. Versuch es später nochmal."
+        hits = self._find(arg, [t for _, t in pool])
+        if not hits:
+            return f"Niemand aus der Community hat ein Spiel mit „{arg[:60]}“ gespielt."
+        game, ids = hits[0]["name"], {t["np_id"] for t in hits}
+        plat = sorted({l.get("twitch") or l["online_id"] for l, t in pool
+                       if t["np_id"] in ids and t["earned"].get("platinum")}, key=str.lower)
+        played = {l["account_id"] for l, t in pool if t["np_id"] in ids}
+        if not plat:
+            return (f"🏆 {game} hat noch niemand aus der Community platiniert "
+                    f"({plural(len(played), 'Zuschauer hat', 'Zuschauer haben')} es gespielt).")
+        return (f"🏆 {game} platiniert: " + ", ".join(plat)
+                + f" ({fmt(len(plat))} von {plural(len(played), 'Spieler', 'Spielern')} aus der Community)")
+
+    async def cmd_plats(self, arg: str, event: dict) -> str:
+        period, who = split_word(arg, PERIODS)
+        acc, name, _ = await self._resolve(who, event)
+        since = period_start(period or "year")
+        arc = await self._arc(acc, name, lambda t: bool(t["earned"].get("platinum"))
+                              and (to_ts(t.get("last_updated") or "") or 0) >= since, "Platins")
+        plats = arc.plats()
+        if not period:
+            n = {p: sum(1 for x in plats if x["at"] >= period_start(p)) for p in PERIOD_LABEL}
+            return (f"🏆 Platins von {name}: heute {fmt(n['day'])} · diese Woche {fmt(n['week'])} · "
+                    f"diesen Monat {fmt(n['month'])} · dieses Jahr {fmt(n['year'])}")
+        got = [p for p in plats if p["at"] >= since]
+        label = PERIOD_LABEL[period]
+        if not got:
+            return f"🏆 {name} hat {label} noch keine Platin geholt."
+        games = " · ".join(p["name"] for p in reversed(got))
+        return f"🏆 {name} hat {label} {plural(len(got), 'Platin', 'Platins')} geholt: {games}"
+
+    async def cmd_trophaeenzeit(self, arg: str, event: dict) -> str:
+        period, who = split_word(arg, PERIODS)
+        acc, name, _ = await self._resolve(who, event)
+        since = period_start(period or "year")
+        arc = await self._arc(acc, name, lambda t: (to_ts(t.get("last_updated") or "") or 0) >= since)
+        rows = [(ts, typ) for ts, typ, _, _ in arc.trophies() if ts >= since]
+        if not period:
+            n = {p: sum(1 for ts, _ in rows if ts >= period_start(p)) for p in PERIOD_LABEL}
+            return (f"🏅 Trophäen von {name}: heute {fmt(n['day'])} · diese Woche {fmt(n['week'])} · "
+                    f"diesen Monat {fmt(n['month'])} · dieses Jahr {fmt(n['year'])}")
+        label = PERIOD_LABEL[period]
+        if not rows:
+            return f"🏅 {name} hat {label} noch keine Trophäe geholt."
+        return f"🏅 {name} hat {label} {plural(len(rows), 'Trophäe', 'Trophäen')} geholt: " \
+               + type_counts([typ for _, typ in rows])
+
+    async def cmd_platnummer(self, arg: str, event: dict) -> str:
+        nums = [w for w in arg.split() if w.strip(".#").isdigit()]
+        if not nums:
+            return "So geht's: !platnummer 100 (welches Spiel deine 100. Platin war)."
+        nr = int(nums[0].strip(".#"))
+        who = " ".join(w for w in arg.split() if w != nums[0])
+        acc, name, _ = await self._resolve(who, event)
+        arc = await self._arc(acc, name, lambda t: bool(t["earned"].get("platinum")), "Platins")
+        plats = arc.plats()
+        if nr < 1 or nr > len(plats):
+            return f"🏆 {name} hat erst {plural(len(plats), 'Platin', 'Platins')}." if nr > len(plats) \
+                else "Die Zählung beginnt bei 1. 😉"
+        p = plats[nr - 1]
+        return f"🏆 Platin Nr. {fmt(nr)} von {name}: {p['name']} am {de_day(p['at'])}."
+
+    def _missing(self, acc: str, t: dict) -> int | None:
+        """Trophäen, die zur Platin fehlen (nur Hauptspiel, ohne die Platin selbst)."""
+        if not t.get("has_groups"):
+            return sum(t["defined"][k] - t["earned"][k] for k in ("gold", "silver", "bronze"))
+        rec = self.archive.get(acc).games.get(t["np_id"]) if self.store.by_account(acc) else None
+        if rec and "base" in rec and self.archive.get(acc).fresh(t):
+            return rec["base"][0] - rec["base"][1]
+        return None
+
+    async def cmd_fastfertig(self, arg: str, event: dict) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        titles = await self.titles(acc)
+        open_ = [t for t in titles if plat_capable(t) and started(t) and not t["earned"].get("platinum")]
+        rows, unknown = [], 0
+        for t in open_:
+            m = self._missing(acc, t)
+            if m is None:
+                unknown += 1
+            elif m > 0:
+                rows.append((m, -t["progress"], t["name"]))
+        if not rows:
+            return f"🎯 {name} hat gerade kein angefangenes Spiel ohne Platin." if not unknown else \
+                f"⏳ Tally lädt die Spiele mit DLC von {name} noch. Versuch es später nochmal."
+        rows.sort()
+        out = f"🎯 Fast fertig bei {name}: " + " · ".join(f"{g} (noch {m})" for m, _, g in rows[:5])
+        if unknown:
+            out += f" · {plural(unknown, 'Spiel', 'Spiele')} mit DLC lädt Tally noch"
+        return out
+
+    async def cmd_backlog(self, arg: str, event: dict) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        titles = await self.titles(acc)
+        open_ = [t for t in titles if plat_capable(t) and started(t) and not t["earned"].get("platinum")]
+        if not open_:
+            return f"📚 {name} hat keinen Backlog: Jedes begonnene Platin-Spiel ist platiniert! 💪"
+        best = max(open_, key=lambda t: t["progress"])
+        return (f"📚 Backlog von {name}: {plural(len(open_), 'begonnenes Spiel', 'begonnene Spiele')} mit Platin, "
+                f"aber noch ohne Platin. Am weitesten: {best['name']} ({best['progress']} %)")
+
+    async def cmd_gemeinsam(self, arg: str, event: dict) -> str:
+        names = arg.split()
+        if not names:
+            return "So geht's: !gemeinsam @Zuschauer"
+        a_arg, b_arg = ("", names[0]) if len(names) == 1 else (names[0], names[1])
+        a_acc, a_name, _ = await self._resolve(a_arg, event)
+        b_acc, b_name, _ = await self._resolve(b_arg, event)
+        if a_acc == b_acc:
+            return "Mit sich selbst hat man natürlich alles gemeinsam. 😉"
+        a, b = await self.titles(a_acc), await self.titles(b_acc)
+
+        def games(titles: list[dict]) -> dict[str, tuple[str, bool]]:
+            out: dict[str, tuple[str, bool]] = {}
+            for t in titles:
+                if started(t):
+                    key = matching.normalize(t["name"])
+                    out[key] = (t["name"], out.get(key, ("", False))[1] or bool(t["earned"].get("platinum")))
+            return out
+        ga, gb = games(a), games(b)
+        both = [k for k in ga if k in gb]
+        plat = [ga[k][0] for k in both if ga[k][1] and gb[k][1]]
+        out = f"🤝 {a_name} & {b_name}: {plural(len(both), 'Spiel', 'Spiele')} gemeinsam gespielt"
+        if not both:
+            return out + "."
+        out += f", {fmt(len(plat))} davon beide platiniert"
+        return out + (": " + " · ".join(plat[:8]) + (" …" if len(plat) > 8 else "") if plat else ".")
+
+    async def _plat_span(self, arg: str, event: dict, longest: bool) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        arc = await self._arc(acc, name, lambda t: bool(t["earned"].get("platinum")), "Platins")
+        spans = [p for p in arc.plats() if p["at"] - p["first"] >= 60]
+        if not spans:
+            return f"🏆 {name} hat noch keine Platin mit messbarer Spielzeit."
+        p = (max if longest else min)(spans, key=lambda p: p["at"] - p["first"])
+        icon, word = ("⏳", "Längste") if longest else ("⚡", "Schnellste")
+        when = f"{de_day(p['first'])} → {de_day(p['at'])}" if longest else f"am {de_day(p['at'])}"
+        return f"{icon} {word} Platin von {name}: {p['name']} in {duration(p['at'] - p['first'])} ({when}), " \
+               "gemessen ab der ersten Trophäe."
+
+    async def cmd_laengsteplat(self, arg: str, event: dict) -> str:
+        return await self._plat_span(arg, event, True)
+
+    async def cmd_schnellsteplat(self, arg: str, event: dict) -> str:
+        return await self._plat_span(arg, event, False)
+
+    async def cmd_plattform(self, arg: str, event: dict) -> str:
+        plat, who = split_word(arg, PLATFORM_ARGS)
+        acc, name, _ = await self._resolve(who, event)
+        titles = await self.titles(acc)
+        by: dict[str, list[dict]] = {}
+        for t in titles:
+            for p in psn.platforms(t["platform"]) or ["?"]:
+                by.setdefault(p, []).append(t)
+        if not plat:
+            order = [p for p in ("PS5", "PS4", "PS3", "PSVITA") if p in by]
+            if not order:
+                return f"🎮 {name} hat noch keine Spiele mit Trophäen."
+            return f"🎮 {name} nach Plattform: " + " · ".join(
+                f"{psn.platform_label(p)} {plural(len(by[p]), 'Spiel', 'Spiele')}, "
+                f"🏆 {fmt(sum(t['earned']['platinum'] for t in by[p]))}" for p in order) \
+                + " · Details: !plattform PS5"
+        games = by.get(plat, [])
+        label = psn.platform_label(plat)
+        if not games:
+            return f"🎮 {name} hat auf {label} noch keine Spiele mit Trophäen."
+        earned = {k: sum(t["earned"][k] for t in games) for k in psn.TYPES}
+        avg = sum(t["progress"] for t in games) / len(games)
+        done = sum(1 for t in games if t["progress"] >= 100)
+        return (f"🎮 {name} auf {label}: {plural(len(games), 'Spiel', 'Spiele')} · {fmt(total(earned))} Trophäen "
+                f"(🏆 {fmt(earned['platinum'])} 🥇 {fmt(earned['gold'])} 🥈 {fmt(earned['silver'])} "
+                f"🥉 {fmt(earned['bronze'])}) · Ø-Completion {pct(avg)} · {fmt(done)}× 100 %")
+
+    async def cmd_rekordtag(self, arg: str, event: dict) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        arc = await self._arc(acc, name)
+        days: dict[date, list[str]] = {}
+        for ts, typ, _, _ in arc.trophies():
+            days.setdefault(local_day(ts), []).append(typ)
+        if not days:
+            return f"📅 {name} hat noch keine Trophäen mit Datum."
+        day, types = max(days.items(), key=lambda kv: (len(kv[1]), -kv[0].toordinal()))
+        return (f"📅 Rekordtag von {name}: {day.strftime('%d.%m.%Y')} mit "
+                f"{plural(len(types), 'Trophäe', 'Trophäen')} ({type_counts(types)})")
+
+    async def cmd_platrekord(self, arg: str, event: dict) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        arc = await self._arc(acc, name, lambda t: bool(t["earned"].get("platinum")), "Platins")
+        days: dict[date, list[str]] = {}
+        for p in arc.plats():
+            days.setdefault(local_day(p["at"]), []).append(p["name"])
+        if not days:
+            return f"🏆 {name} hat noch keine Platin."
+        day, games = max(days.items(), key=lambda kv: (len(kv[1]), -kv[0].toordinal()))
+        if len(games) == 1:
+            return f"🏆 {name} hat noch nie mehr als eine Platin an einem Tag geholt."
+        return (f"🏆 Platin-Rekord von {name}: {fmt(len(games))} Platins am {day.strftime('%d.%m.%Y')} "
+                f"({' · '.join(games)})")
+
+    async def cmd_streak(self, arg: str, event: dict) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        arc = await self._arc(acc, name)
+        days = sorted({local_day(ts) for ts, _, _, _ in arc.trophies()})
+        if not days:
+            return f"🔥 {name} hat noch keine Trophäen mit Datum."
+        best, best_end, run_ = 1, days[0], 1
+        for prev, cur in zip(days, days[1:]):
+            run_ = run_ + 1 if (cur - prev).days == 1 else 1
+            if run_ > best:
+                best, best_end = run_, cur
+        current, today = 0, date.today()
+        if (today - days[-1]).days <= 1:
+            current = 1
+            for prev, cur in zip(reversed(days[:-1]), reversed(days)):
+                if (cur - prev).days != 1:
+                    break
+                current += 1
+        start = best_end - timedelta(days=best - 1)
+        span = start.strftime("%d.%m.%Y") if best == 1 else \
+            f"{start.strftime('%d.%m.')}–{best_end.strftime('%d.%m.%Y')}"
+        return (f"🔥 {name}: aktuelle Serie {plural(current, 'Tag', 'Tage')} · längste Serie "
+                f"{plural(best, 'Tag', 'Tage')} ({span})")
+
+    async def cmd_platquote(self, arg: str, event: dict) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        titles = [t for t in await self.titles(acc) if plat_capable(t) and started(t)]
+        if not titles:
+            return f"📈 {name} hat noch kein Platin-Spiel begonnen."
+        done = sum(1 for t in titles if t["earned"].get("platinum"))
+        return (f"📈 Platin-Quote von {name}: {fmt(done)} von {plural(len(titles), 'begonnenen Platin-Spiel', 'begonnenen Platin-Spielen')}"
+                f" = {pct(done / len(titles) * 100)}")
+
+    async def cmd_nostalgie(self, arg: str, event: dict) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        arc = await self._arc(acc, name, lambda t: bool(t["earned"].get("platinum")), "Platins")
+        today = date.today()
+        hits = [p for p in arc.plats() if (d := local_day(p["at"])).month == today.month
+                and d.day == today.day and d.year < today.year]
+        if not hits:
+            return f"🕰️ An einem {today.strftime('%d.%m.')} hat {name} noch nie eine Platin geholt."
+        parts = [f"{p['name']} ({local_day(p['at']).year}, vor "
+                 f"{plural(today.year - local_day(p['at']).year, 'Jahr', 'Jahren')})" for p in reversed(hits)]
+        return f"🕰️ An einem {today.strftime('%d.%m.')} holte {name} Platin in: " + " · ".join(parts)
+
+    async def cmd_community(self, arg: str, event: dict) -> str:
+        rows = [l for l in self.store.links.values() if l.get("stats")]
+        if not rows:
+            return "Noch hat niemand sein PSN-Konto verknüpft. Mach den Anfang: !psn link DeinPSNName"
+        plats = sum(l["stats"]["platinum"] for l in rows)
+        trophies = sum(l["stats"]["total"] for l in rows)
+        level = sum(l["stats"]["level"] for l in rows) / len(rows)
+        top = self.leaderboard()[0]
+        return (f"🌐 PSN-Community: {plural(len(self.store.links), 'Zuschauer', 'Zuschauer')} · 🏆 {fmt(plats)} Platins · "
+                f"{fmt(trophies)} Trophäen · Ø-Level {fmt(round(level))} · meiste Platins: "
+                f"{top.get('twitch') or top['online_id']} ({fmt(top['stats']['platinum'])})")
+
+    async def cmd_erstetrophaee(self, arg: str, event: dict) -> str:
+        acc, name, _ = await self._resolve(arg, event)
+        arc = await self._arc(acc, name)
+        first = min(arc.trophies(), default=None)
+        if not first:
+            return f"🏅 {name} hat noch keine Trophäen mit Datum."
+        ts, typ, np_id, tid = first
+        t = arc.title(np_id) or {"name": "?", "service": "trophy"}
+        trophy = ""
+        try:
+            d = (await self._defs(np_id, t["service"])).get(tid)
+            trophy = f"„{d['name']}“ in " if d and d.get("name") else ""
+        except psn.PSNError:
+            pass
+        return f"{TYPE_ICON.get(typ, '🏅')} Erste Trophäe von {name}: {trophy}{t['name']} am {de_day(ts)}."
+
+    async def cmd_platdatum(self, arg: str, event: dict) -> str:
+        who, game = self._split_who(arg)
+        if not game:
+            return "So geht's: !platdatum <Spiel>"
+        acc, name, _ = await self._resolve(who, event)
+        hits = self._find(game, await self.titles(acc))
+        if not hits:
+            return f"{name} hat kein Spiel mit „{game[:60]}“ in der Trophäenliste."
+        t = next((h for h in hits if h["earned"].get("platinum")), None)
+        if not t:
+            return f"🏆 {name} hat {hits[0]['name']} noch nicht platiniert ({max(h['progress'] for h in hits)} %)."
+        if self.store.by_account(acc):
+            arc = await self._arc(acc, name, lambda x: x["np_id"] == t["np_id"], "Platins")
+            p = next((p for p in arc.plats() if p["np_id"] == t["np_id"]), None)
+            at, rate = (p["at"], p["rate"]) if p else (None, None)
+        else:
+            got = await self._cached(("earned", acc, t["np_id"]), TTL_RECENT, 1,
+                                     lambda: self.psn.earned(acc, t["np_id"], t["service"]))
+            at, rate = to_ts(got.get(0, {}).get("earned_at") or ""), got.get(0, {}).get("rate")
+        if not at:
+            return f"🏆 {name} hat {t['name']} platiniert, PSN kennt aber kein Datum dazu."
+        extra = f" ({pct(rate)} haben sie)" if rate is not None else ""
+        return f"🏆 {name} hat {t['name']} am {de_day(at)} platiniert{extra}."
+
+    async def cmd_psnrang(self, arg: str, event: dict) -> str:
+        acc, name, uid = await self._resolve(arg, event)
+        if not self.store.by_account(acc):
+            raise NotLinked(f"{name} ist nicht verknüpft und steht deshalb in keiner Rangliste.")
+        await self.summary(acc, uid)
+        rows = [l for l in self.store.links.values() if l.get("stats")]
+        me = next(l for l in rows if l["account_id"] == acc)
+
+        def place(key) -> int:
+            return 1 + sum(1 for l in rows if key(l) > key(me))
+        return (f"🏅 {name} in der Community ({plural(len(rows), 'Zuschauer', 'Zuschauer')}): "
+                f"Platins Platz {place(lambda l: l['stats']['platinum'])} · "
+                f"Trophäen Platz {place(lambda l: l['stats']['total'])} · "
+                f"Level Platz {place(lambda l: l['stats']['level'])}")
+
+    async def cmd_seltenheit(self, arg: str, event: dict) -> str:
+        game = arg.strip()
+        holder, title = "", None
+        if not game:
+            title = self.current_game()
+            if not title or not title.get("np_id"):
+                return "Gerade läuft kein Spiel im Trophy-Tracker. So geht's: !seltenheit <Spiel>"
+            holder = await self.streamer_account() if self.streamer_account else ""
+        else:
+            pools: list[tuple[str, list[dict]]] = []
+            own = self.store.get(str(event.get("chatter_user_id") or ""))
+            if own:
+                pools.append((own["account_id"], await self.titles(own["account_id"])))
+            if self.streamer_account and self.streamer_titles():
+                pools.append(("streamer", self.streamer_titles()))
+            pools += [(l["account_id"], self.archive.get(l["account_id"]).titles) for l in self.store.links.values()]
+            for acc, titles in pools:
+                hits = self._find(game, titles)
+                if hits:
+                    holder, title = acc, max(hits, key=lambda t: total(t["defined"]))
+                    break
+            if not title:
+                return f"Das Spiel „{game[:60]}“ kennt Tally aus keiner Trophäenliste der Community."
+            if holder == "streamer":
+                holder = await self.streamer_account()
+        if not holder:
+            return "Dafür ist Tally gerade nicht bei PSN angemeldet."
+        np_id, service = title["np_id"], title.get("service") or psn.service_for(title.get("platform"))
+        info = await self._cached(("rarity", np_id), TTL_RARITY, 2,
+                                  lambda: self._rarity(holder, np_id, service))
+        if not info["rates"]:
+            return f"💎 Für {title['name']} liefert PSN keine Seltenheiten."
+        rates = info["rates"]
+        avg = sum(r for _, r, _ in rates) / len(rates)
+        base = [r for _, r, g in rates if g == "default"]
+        out = f"💎 {title['name']}: Ø-Seltenheit {pct(avg)} ({rate_tier(avg)}) über {plural(len(rates), 'Trophäe', 'Trophäen')}"
+        if len(base) < len(rates) and base:
+            out += f" · Hauptspiel {pct(sum(base) / len(base))}"
+        plat = next((r for n, r, _ in rates if n == "__plat__"), None)
+        if plat is not None:
+            out += f" · Platin {pct(plat)}"
+        rarest = min(rates, key=lambda x: x[1])
+        if rarest[0] != "__plat__":
+            out += f" · seltenste: „{rarest[0]}“ {pct(rarest[1])}"
+        return out
+
+    async def _rarity(self, holder: str, np_id: str, service: str) -> dict:
+        """Seltenheit jeder Trophäe (Anteil aller PSN-Spieler des Spiels) mit Name und Gruppe."""
+        got = await self.psn.earned(holder, np_id, service)
+        defs = {}
+        try:
+            defs = await self._defs(np_id, service)
+        except psn.PSNError:
+            pass
+        rates = []
+        for tid, g in sorted(got.items()):
+            if g.get("rate") is None:
+                continue
+            d = defs.get(tid) or {}
+            label = "__plat__" if (d.get("type") or g.get("type")) == "platinum" else (d.get("name") or f"Nr. {tid}")
+            rates.append((label, g["rate"], d.get("group") or "default"))
+        return {"rates": rates}
+
     # --- Live: neue Platins und Meilensteine --------------------------------------
     async def _absorb(self, uid: str, s: dict) -> None:
         """Neuen Trophäen-Stand übernehmen und Fortschritte seit dem letzten melden."""
@@ -611,7 +1224,9 @@ class PSNCommunity:
             if not link:
                 continue
             try:
-                await self.summary(link["account_id"], uid, fresh=True)
+                s = await self.summary(link["account_id"], uid, fresh=True)
+                log.debug("PSN-Community Live: %s geprüft - %d Platins, %d Trophäen, Level %d.",
+                          self._label(link["account_id"]), s["earned"]["platinum"], total(s["earned"]), s["level"])
             except psn.PSNRateLimit:
                 break
             except psn.PSNError as e:
@@ -619,6 +1234,7 @@ class PSNCommunity:
             done += 1
         self.last_round = time.time()
         self.last_round_info = f"{done} von {len(uids)} aktiven Zuschauern geprüft"
+        log.debug("PSN-Community Live-Runde: %s.", self.last_round_info)
         return done
 
     def _live_wanted(self) -> bool:
@@ -640,6 +1256,7 @@ class PSNCommunity:
     def start(self) -> None:
         if self._task is None or self._task.done():
             self._task = asyncio.get_running_loop().create_task(self._loop())
+        self.archive.start()
 
     async def stop(self) -> None:
         if self._task:
@@ -649,13 +1266,15 @@ class PSNCommunity:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
             self._task = None
+        await self.archive.stop()
 
     # --- Dashboard -----------------------------------------------------------
     def snapshot(self) -> dict:
         active = set(self.active_uids())
         links = [{"uid": uid, "twitch": l.get("twitch") or "", "online_id": l.get("online_id") or "",
                   "linked_at": l.get("linked_at") or 0, "checked_at": l.get("checked_at") or 0,
-                  "stats": l.get("stats"), "active": uid in active}
+                  "stats": l.get("stats"), "active": uid in active,
+                  "archive": self.archive.get(l["account_id"]).progress()}
                  for uid, l in self.store.links.items()]
         links.sort(key=lambda l: (not l["active"], -(l["stats"] or {}).get("platinum", 0), l["twitch"].lower()))
         interval = max(5, int(self.conf.get("live_interval") or 10)) * 60
@@ -666,6 +1285,11 @@ class PSNCommunity:
             "active": len(active),
             "events": self.events,
             "budget": {**self.psn.budget(), "reserve": RESERVE},
+            "archive": self.archive.status(),
+            "catalog": [{"group": g, "commands": [
+                {"name": c, "usage": HELP[c][0], "text": HELP[c][1],
+                 "cost": "archive" if c in ARCHIVE_CMDS else "free" if c in FREE_CMDS else "psn"} for c in cmds]}
+                for g, cmds in GROUPS],
             "live": {"wanted": self._live_wanted(), "stream_live": bool(self.stream_live()),
                      "bot_running": bool(self.bot_running()), "last_round": self.last_round,
                      "info": self.last_round_info,

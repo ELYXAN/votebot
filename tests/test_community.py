@@ -229,14 +229,20 @@ def test_help_lists_and_explains(com):
     cc = ChatCommands(FullBot(com))
     out = run(cc.handle(ev(text="!befehle")))
     assert out.startswith("📋 Tally-Befehle") and len(out) <= 480
-    for part in ("!top", "!th", "!trophies", "!deaths", "!psn link", "!stats", "!psntop", "!befehle <Befehl>"):
+    for part in ("!top", "!th", "!trophies", "!deaths", "!psn link", "!stats", "!befehle psn", "!befehle <Befehl>"):
         assert part in out, part
+    psn_list = run(cc.handle(ev(uid="20", text="!befehle psn")))
+    for part in ("!psntop", "!trophäenzeit", "!seltenheit", "!psnrang", "!längsteplat"):
+        assert part in psn_list, part
+    assert len(psn_list) <= 480
+    assert "heute|woche" in run(cc.handle(ev(uid="21", text="!befehle trophäenzeit")))
+    assert "Platz und Votes" in run(cc.handle(ev(uid="22", text="!befehle rang")))     # !rang bleibt der Vote-Befehl
     assert "!fortschritt [Spiel]" in run(cc.handle(ev(uid="9", text="!befehle fortschritt")))
     assert "Mods und VIPs" in run(cc.handle(ev(uid="10", text="!hilfe !death")))
     assert "kenne ich nicht" in run(cc.handle(ev(uid="11", text="!befehle quatsch")))
     com.conf["commands"]["letzte"] = False
     cc._last_channel.clear()      # gleiche Frage im Kanal ist sonst 4 s gesperrt
-    assert "!letzte " not in run(cc.handle(ev(uid="12", text="!befehle"))) + " "
+    assert "!letzte " not in run(cc.handle(ev(uid="12", text="!befehle psn"))) + " "
     com.conf["enabled"] = False
     cc._last_channel.clear()
     assert "PSN" not in run(cc.handle(ev(uid="13", text="!tally")))

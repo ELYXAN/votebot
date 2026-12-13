@@ -27,6 +27,11 @@
     <header class="view-head">
       <div><h2>Einrichtung</h2><p>In wenigen Schritten zum laufenden Vote-Bot. Alles hier kannst du später unter <a href="/#settings">Einstellungen</a> ändern.</p></div>
     </header>
+    <div class="surface wz-restore hidden" id="wz-restore">
+      <div><b>Tally schon einmal benutzt?</b><span>Mit einer Datensicherung (ZIP) holst du Einstellungen, PSN-Verknüpfungen, Archiv und alles andere zurück. Tally startet dafür kurz neu.</span></div>
+      <button class="secondary small" id="wz-restore-btn">Sicherung wiederherstellen</button>
+      <input type="file" id="wz-restore-file" accept=".zip,application/zip" hidden>
+    </div>
     <div class="steps" id="steps"></div>
 
     <!-- Schritt: Twitch-App (nur Entwickler-Modus) -->

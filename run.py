@@ -32,8 +32,19 @@ def _already_running() -> bool:
         return False
 
 
+def wait_for_restart() -> None:
+    """Nach einem Neustart aus Tally heraus: warten, bis der alte Prozess den Port frei gibt."""
+    if os.environ.pop("TALLY_RESTART_WAIT", None) != "1":
+        return
+    for _ in range(60):
+        if not _already_running():
+            return
+        time.sleep(0.5)
+
+
 def main() -> None:
     logging_setup.configure()
+    wait_for_restart()
     url = f"http://{cfg_mod.WEB_HOST}:{cfg_mod.WEB_PORT}"
 
     # Zweiter Start (z. B. Doppelklick auf die Verknüpfung): nur das Dashboard öffnen.
@@ -42,6 +53,13 @@ def main() -> None:
         if not os.environ.get("VOTEBOT_NO_BROWSER"):
             webbrowser.open(url)
         return
+
+    # Bereitgelegte Wiederherstellung einspielen, bevor irgendetwas Daten lädt.
+    from votebot import databackup
+    restored = databackup.apply_pending()
+    if restored:
+        print("  Datensicherung wiederhergestellt." if restored.get("ok")
+              else f"  Wiederherstellung fehlgeschlagen: {restored.get('error')}")
 
     print("=" * 60)
     print("  Tally - Twitch Vote Tracker")

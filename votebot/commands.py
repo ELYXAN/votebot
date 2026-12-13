@@ -263,7 +263,14 @@ class ChatCommands:
     async def cmd_help(self, arg: str, event: dict) -> str:
         groups = self._help_entries()
         want = arg.strip().lower().lstrip("!")
+        psn_cmds = [usage for t, items in groups if t == "PSN" for _, usage, _ in items]
+        if want == "psn" and psn_cmds:
+            names = " ".join(u.split(" ")[0] for u in psn_cmds)
+            return f"🎮 PSN-Befehle: {names} · Erklärung: !befehle <Befehl>"[:480]
         if want:
+            from .community import ALIASES
+            if "!" + want in ALIASES and want not in ("rang", "trophäen", "trophaeen"):
+                want = ALIASES["!" + want]
             want = {"tally": "befehle", "trophäen": "trophies", "trophaeen": "trophies", "tod": "death",
                     "tode": "deaths", "trophyhour": "th", "rank": "rang", "platz": "rang", "platin": "plat",
                     "platins": "plat", "profil": "stats", "vs": "vergleich", "completion": "fortschritt"}.get(want, want)
@@ -274,8 +281,15 @@ class ChatCommands:
             return f"Den Befehl !{want[:30]} kenne ich nicht. Alle Befehle siehst du mit !befehle."
         parts = []
         for title, items in groups:
-            names = " ".join(usage.replace(" [Spiel]", "").replace(" <PSN-Name>", "") if title == "PSN" else
-                             usage.split(" ")[0] for _, usage, _ in items)
+            if title == "PSN":
+                # Über 30 PSN-Befehle passen nicht in eine Nachricht: nur der Einstieg + Verweis.
+                first = [u.split(" ")[0] for _, u, _ in items[:4] if not u.startswith("!psn")]
+                link = "!psn link " if any(u.startswith("!psn link") for _, u, _ in items) else ""
+                more = len(items) - len(first) - (1 if link else 0)
+                parts.append(f"PSN: {link}{' '.join(first)}"
+                             + (f" + {more} weitere (!befehle psn)" if more > 0 else ""))
+                continue
+            names = " ".join(usage.split(" ")[0] for _, usage, _ in items)
             parts.append(f"{title}: {names}")
         msg = "📋 Tally-Befehle · " + " · ".join(parts) + " · Erklärung: !befehle <Befehl>"
         return msg[:480]

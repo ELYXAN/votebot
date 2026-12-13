@@ -94,6 +94,7 @@ class StreamWatcher:
         now = time.time() if now is None else now
         self.last_check = now
         was = self.live
+        log.debug("Stream-Status bei Twitch: %s.", "live" if live else "offline")
         if live != was:
             self.live, self.since = live, now
         if live:

@@ -53,3 +53,12 @@ birthdays.json
 birthdays.json.tmp
 psn_links.json
 psn_links.json.tmp
+psn_archive/
+
+# Datensicherung: Wiederherstellung beim Start, Sicherheitskopien, Neustart-Ausgabe
+restore-pending.zip
+restore-pending.zip.tmp
+restore-result.json
+vor-wiederherstellung/
+restart.log
+tally-sicherung-*.zip

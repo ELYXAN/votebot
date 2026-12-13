@@ -117,6 +117,7 @@ def main() -> None:
 
     url = f"http://{cfg_mod.WEB_HOST}:{cfg_mod.WEB_PORT}"
     icon = None
+    run.wait_for_restart()     # nach „Wiederherstellen“: alten Prozess ausklingen lassen
     # Läuft Tally schon, öffnet run.main() nur das Dashboard; kein zweites Symbol.
     if BACKGROUND and not run._already_running():
         icon = _start_tray(url)

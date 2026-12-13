@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import random
 import time
@@ -729,6 +730,10 @@ class VoteBot:
             log.info("Match: '%s' (gelernte Schreibweise) für Eingabe '%s'.", alias, user_input)
             return alias
         cutoff = self.cfg.get("matching", {}).get("min_match_score", 80)
+        if log.isEnabledFor(logging.DEBUG):
+            top = sorted(((matching.score(user_input, g), g) for g in games), reverse=True)[:3]
+            log.debug("Kandidaten für '%s': %s (Cutoff %d).", user_input,
+                      ", ".join(f"'{g}' {s:.0f}" for s, g in top), cutoff)
         res = matching.best_match(user_input, games, cutoff)
         if not res:
             log.info("Kein ausreichendes Match für '%s' (Cutoff %d).", user_input, cutoff)
