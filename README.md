@@ -12,17 +12,20 @@ keine Konfigurationsdateien von Hand bearbeiten.
 
 ## 🚀 Schnellstart
 
-### Voraussetzung
-- [Python 3.9+](https://www.python.org/downloads/) installiert.
+- **Windows:** das Setup aus den [Releases](https://github.com/ELYXAN/votebot/releases/latest)
+  herunterladen und ausführen (siehe unten). Python ist nicht nötig.
+- **Linux / macOS** (benötigt [Python 3.9+](https://www.python.org/downloads/)):
 
-### Starten
-- **Linux / macOS:** im Terminal `./start.sh` ausführen
-- **Windows:** Doppelklick auf `start.bat`
+  ```bash
+  python3 -m venv .venv
+  .venv/bin/pip install -r requirements.txt
+  .venv/bin/python run.py
+  ```
 
-Beim ersten Start richtet sich Tally selbst ein (virtuelle Umgebung + Pakete) und
-öffnet anschließend automatisch das Dashboard unter
-**http://localhost:17563**. Ab dann führt dich der Einrichtungs-Assistent Schritt für
-Schritt durch alles Weitere.
+  Als dauerhafter Hintergrund-Dienst unter Linux: `./install-service.sh` (systemd).
+
+Tally öffnet danach automatisch das Dashboard unter **http://localhost:17563**. Ab dann
+führt dich der Einrichtungs-Assistent Schritt für Schritt durch alles Weitere.
 
 ---
 
@@ -342,11 +345,8 @@ docs/               Anleitungen (z. B. Sheet-Umstellung)
 packaging/windows/  Windows-Installer (NSIS) und Starter
 tests/              pytest-Suite
 run.py              Einstiegspunkt
-start.sh / .bat     Komfort-Starter (venv + Install + Start)
+install-service.sh  Linux: Tally als systemd-Dienst einrichten
 ```
-
-> Das alte Einzelskript `vote_tracker.py` liegt als Referenz bei und wird nicht mehr
-> benötigt – es kann gelöscht werden.
 
 ---
 

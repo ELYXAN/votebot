@@ -283,8 +283,7 @@ async def dev_bundle_create(payload: dict):
         sheets_bundled,
     )
     log.info("Weitergabe-Bundle erstellt (Service-Account mitliefern: %s).", sheets_bundled)
-    include = ["app_credentials.json", "run.py", "start.sh", "start.bat",
-               "requirements.txt", "README.md", "votebot/"]
+    include = ["app_credentials.json", "run.py", "requirements.txt", "README.md", "votebot/"]
     if sheets_bundled:
         include.append("service_account.json")
     return {

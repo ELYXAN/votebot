@@ -39,7 +39,7 @@ MAX_SETUP_BYTES = 200 * 1024 * 1024
 
 def install_dir() -> str | None:
     """Programmordner der installierten Windows-Version (von tally_win.py
-    gesetzt), sonst ``None``: Linux, Entwicklungsumgebung, start.bat."""
+    gesetzt), sonst ``None``: Linux, Entwicklungsumgebung."""
     path = os.environ.get("TALLY_INSTALL_DIR")
     if os.name != "nt" or not path:
         return None

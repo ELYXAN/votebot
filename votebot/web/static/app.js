@@ -734,7 +734,7 @@ let _runMode = { background: false, service: false };
 function restartHint() {
   if (_runMode.background) return "Wieder starten über das Startmenü oder die Desktop-Verknüpfung.";
   if (_runMode.service) return "Tally läuft als Dienst. Wieder starten mit: systemctl --user start votebot";
-  return "Wieder starten über start.sh bzw. start.bat.";
+  return "Wieder starten mit: python run.py";
 }
 
 async function quitTally() {
