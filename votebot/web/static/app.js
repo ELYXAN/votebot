@@ -884,11 +884,13 @@ $("alias-list").addEventListener("click", async (ev) => {
 });
 
 // --- Rewards ---
+let _lastRewards = [];
 function renderRewards(rewards) {
+  _lastRewards = rewards;
   const linked = $("rw-linked");
   linked.innerHTML = rewards.length ? rewards.map(r => `<div class="li no-lead">
       <span class="li-main"><b>${esc(r.title)} ${rewardTag(r)}</b><small>${esc(rewardDesc(r))}</small></span>
-      <span class="li-act"><span class="li-pill">${esc((REWARD_LIMITS.find(l => l[0] === (r.limit || "none")) || REWARD_LIMITS[0])[2])}</span></span>
+      <span class="li-act"><span class="li-pill" title="${esc(limitText(r.limit))}">${esc(limitText(r.limit, true))}</span></span>
     </div>`).join("") : '<div class="li-empty">Noch keine Belohnung verknüpft.</div>';
   const wrap = $("reward-list");
   if (!rewards.length) { wrap.innerHTML = '<p class="muted">Keine Belohnungen verknüpft.</p>'; return; }
@@ -902,23 +904,37 @@ function renderRewards(rewards) {
         <span class="s">${esc(rewardDesc(r))}</span>
       </div>
       <span class="rw-actions">
-        <select class="rw-limit" data-id="${esc(r.reward_id)}" title="Wie oft die Belohnung pro Stream eingelöst werden kann" aria-label="Einlösbar">${limitOptions(r.limit || "none", true)}</select>
+        <span class="rw-limit" data-id="${esc(r.reward_id)}" title="Wie oft die Belohnung pro Stream eingelöst werden kann (leer = unbegrenzt)">
+          <label><span>Pro Stream</span>${limitInputs(`rwl-${r.reward_id}`, r.limit, { labels: false })[0]}</label>
+          <label><span>Pro Zuschauer</span>${limitInputs(`rwl-${r.reward_id}`, r.limit, { labels: false })[1]}</label>
+        </span>
         <button class="small danger" onclick="removeReward('${esc(r.reward_id)}')">Entfernen</button>
       </span>`;
     wrap.appendChild(div);
   });
 }
 
-$("reward-list").addEventListener("change", async (ev) => {
-  const sel = ev.target.closest("select.rw-limit");
-  if (!sel) return;
-  sel.disabled = true;
-  try {
-    await api(`/api/rewards/${encodeURIComponent(sel.dataset.id)}/limit`, "POST", { limit: sel.value });
-    showMsg("rf-settings-msg", "Einlöse-Grenze auf Twitch geändert.", "ok");
-  } catch (e) { showMsg("rf-settings-msg", e.message, "err"); }
-  sel.disabled = false;
+// Grenze nachträglich ändern: kurz nach der letzten Eingabe an Twitch schicken
+// (Plus/Minus mehrmals drücken = eine Änderung).
+const _rwLimitTimers = {};
+$("reward-list").addEventListener("change", (ev) => {
+  const box = ev.target.closest(".rw-limit");
+  if (!box || _rewardsSyncing) return;
+  const id = box.dataset.id;
+  clearTimeout(_rwLimitTimers[id]);
+  _rwLimitTimers[id] = setTimeout(async () => {
+    const limit = readLimit(`rwl-${id}`);
+    try {
+      const r = await api(`/api/rewards/${encodeURIComponent(id)}/limit`, "POST", { limit });
+      toast(`${r.reward.title}: ${limitText(r.reward.limit)}.`);
+    } catch (e) {
+      showAlert(e.message, "Grenze nicht geändert");
+      const cur = (_lastRewards || []).find(x => x.reward_id === id);
+      _rewardsSyncing = true; setLimit(`rwl-${id}`, cur ? cur.limit : null); _rewardsSyncing = false;
+    }
+  }, 700);
 });
+let _rewardsSyncing = false;
 
 // Neue Belohnung: dasselbe Formular unter Einstellungen und im Votes-Tab (common.js)
 mountRewardForm("rf-settings", () => renderForeignRewards("foreign-settings"));

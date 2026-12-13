@@ -43,14 +43,57 @@ const REWARD_KIND_LABEL = { vote: "vote", random: "random", advent: "advent", ai
 function rewardTag(r) {
   return `<span class="tag ${r.kind === "vote" ? "" : esc(r.kind)}">${esc(REWARD_KIND_LABEL[r.kind] || r.kind)}</span>`;
 }
-// Wie oft eine Belohnung pro Stream eingelöst werden kann (Twitch-Einstellung).
-const REWARD_LIMITS = [
-  ["none", "Beliebig oft", "unbegrenzt"],
-  ["stream", "1× pro Stream (insgesamt)", "1× / Stream"],
-  ["user_stream", "1× pro Zuschauer und Stream", "1× / Zuschauer"],
-];
-function limitOptions(sel = "none", short = false) {
-  return REWARD_LIMITS.map(([v, long, s]) => `<option value="${v}"${v === sel ? " selected" : ""}>${short ? s : long}</option>`).join("");
+// Wie oft eine Belohnung pro Stream eingelöst werden kann (Twitch-Einstellung):
+// {stream: n, user: n}, 0 = unbegrenzt. Ältere Einträge haben feste Stufen als Text.
+const LEGACY_LIMITS = { none: { stream: 0, user: 0 }, stream: { stream: 1, user: 0 }, user_stream: { stream: 0, user: 1 } };
+function normLimit(l) {
+  if (!l) return { stream: 0, user: 0 };
+  if (typeof l === "string") return { ...(LEGACY_LIMITS[l] || LEGACY_LIMITS.none) };
+  return { stream: Number(l.stream) || 0, user: Number(l.user) || 0 };
+}
+function limitText(l, short = false) {
+  const { stream: st, user: us } = normLimit(l);
+  if (short) {
+    if (st && us) return `${st}× / Stream, ${us}× / Zuschauer`;
+    if (st) return `${st}× / Stream`;
+    if (us) return `${us}× / Zuschauer`;
+    return "unbegrenzt";
+  }
+  if (st && us) return `höchstens ${st}× pro Stream, je Zuschauer ${us}×`;
+  if (st) return `höchstens ${st}× pro Stream (insgesamt)`;
+  if (us) return `${us}× pro Zuschauer und Stream`;
+  return "beliebig oft";
+}
+// Zwei Zahlenfelder für die Grenze; leer = unbegrenzt. ``id``: Präfix der Feld-IDs.
+function limitInputs(id, l = null, { disabled = false, labels = true } = {}) {
+  const v = normLimit(l);
+  const field = (key, label, title) => `<input type="number" id="${id}-${key}" data-limit min="0" max="100000" step="1"
+      value="${v[key] || ""}" placeholder="∞" title="${title}" aria-label="${label}"${disabled ? " disabled" : ""}>`;
+  const st = field("stream", "Pro Stream insgesamt", "Wie oft pro Stream insgesamt einlösbar (leer = unbegrenzt)");
+  const us = field("user", "Pro Zuschauer und Stream", "Wie oft jeder Zuschauer pro Stream einlösen kann (leer = unbegrenzt)");
+  if (!labels) return [st, us];
+  return `<div><label class="first" for="${id}-stream">Pro Stream insgesamt</label>${st}</div>
+    <div><label class="first" for="${id}-user">Pro Zuschauer und Stream</label>${us}</div>`;
+}
+// 0 heißt unbegrenzt: Feld leeren, damit „∞“ erscheint (auch nach „−“ bei 1).
+document.addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (el.matches && el.matches("input[data-limit]") && el.value !== "" && Number(el.value) <= 0) el.value = "";
+}, true);
+function readLimit(id) {
+  const get = (key) => {
+    const el = document.getElementById(`${id}-${key}`);
+    const n = el && el.value.trim() !== "" ? Math.floor(Number(el.value)) : 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  return { stream: get("stream"), user: get("user") };
+}
+function setLimit(id, l) {
+  const v = normLimit(l);
+  for (const key of ["stream", "user"]) {
+    const el = document.getElementById(`${id}-${key}`);
+    if (el) { el.value = v[key] || ""; el.dispatchEvent(new Event("change")); }
+  }
 }
 function rewardDesc(r) {
   if (r.kind === "random") return "Zufällige Punkte";
@@ -104,7 +147,8 @@ function mountRewardForm(hostId, onCreated) {
       <div><label class="first" for="${p}-title">Name auf Twitch</label><input type="text" id="${p}-title" maxlength="45" placeholder="z. B. Mega Vote"></div>
       <div><label class="first" for="${p}-cost">Kosten (Kanalpunkte)</label><input type="number" id="${p}-cost" value="500" min="1" step="50"></div>
       <div id="${p}-weight-wrap"><label class="first" for="${p}-weight">Gewicht (zählt als … Votes)</label><input type="number" id="${p}-weight" value="5" min="1"></div>
-      <div><label class="first" for="${p}-limit">Einlösbar</label><select id="${p}-limit">${limitOptions("none")}</select></div>
+      ${limitInputs(`${p}-limit`)}
+      <p class="pane-desc span-2 rf-limit-hint">Wie oft die Belohnung pro Stream eingelöst werden kann. Leer lassen = unbegrenzt. Twitch setzt die Grenze durch; du kannst sie später unter Einstellungen → Belohnungen ändern.</p>
       <p class="pane-desc span-2 hidden" id="${p}-hint"></p>
       <div class="form-actions span-2"><button type="button" id="${p}-btn">Auf Twitch anlegen</button></div>
     </div>
@@ -119,12 +163,12 @@ function mountRewardForm(hostId, onCreated) {
     const t = $f("title");
     if (!t.value.trim() || Object.values(REWARD_KIND_TITLE).includes(t.value.trim())) t.value = REWARD_KIND_TITLE[kind] || "";
     // Weihnachtsvote: standardmäßig einmal pro Zuschauer und Stream
-    if (kind === "advent") { $f("limit").value = "user_stream"; $f("limit").dispatchEvent(new Event("change")); }
+    if (kind === "advent" && !readLimit(`${p}-limit`).user) setLimit(`${p}-limit`, { stream: readLimit(`${p}-limit`).stream, user: 1 });
   };
   $f("kind").addEventListener("change", onKind);
   $f("btn").addEventListener("click", async () => {
     const kind = $f("kind").value;
-    const body = { title: $f("title").value.trim(), kind, cost: Number($f("cost").value) || 500, limit: $f("limit").value };
+    const body = { title: $f("title").value.trim(), kind, cost: Number($f("cost").value) || 500, limit: readLimit(`${p}-limit`) };
     if (kind === "vote") body.weight = Number($f("weight").value) || 1;
     if (kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
     if (kind === "advent") body.prompt = ADVENT_REWARD_PROMPT;

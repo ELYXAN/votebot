@@ -373,33 +373,76 @@ async def get_foreign_rewards(session: aiohttp.ClientSession, cfg: dict) -> list
 
 
 # Einlöse-Grenzen für Belohnungen: Wie oft darf sie pro Stream eingelöst werden?
-REDEEM_LIMITS = {
-    "none": "beliebig oft",
-    "stream": "1× pro Stream (insgesamt)",
-    "user_stream": "1× pro Zuschauer und Stream",
-}
+# Gespeichert als {"stream": n, "user": n}; 0 = unbegrenzt. Beides geht zusammen
+# (z. B. 20× pro Stream, davon je Zuschauer höchstens 2×), genau wie auf Twitch.
+# Ältere Einträge hatten feste Stufen (``LEGACY_LIMITS``) und werden umgerechnet.
+LEGACY_LIMITS = {"none": (0, 0), "stream": (1, 0), "user_stream": (0, 1)}
+LIMIT_MAX = 100_000
+REDEEM_LIMITS = {"none": "beliebig oft", "stream": "1× pro Stream (insgesamt)",
+                 "user_stream": "1× pro Zuschauer und Stream"}     # nur noch für alte Einträge
 
 
-def limit_fields(limit: str) -> dict:
-    """Twitch-Felder für eine Grenze aus ``REDEEM_LIMITS``. Wirft ``ValueError``."""
-    if limit not in REDEEM_LIMITS:
-        raise ValueError(f"Unbekannte Einlöse-Grenze '{limit}'.")
-    fields = {"is_max_per_stream_enabled": limit == "stream",
-              "is_max_per_user_per_stream_enabled": limit == "user_stream"}
-    if limit == "stream":
-        fields["max_per_stream"] = 1
-    if limit == "user_stream":
-        fields["max_per_user_per_stream"] = 1
+def normalize_limit(limit) -> dict:
+    """Grenze in die Form {"stream": n, "user": n} bringen. Wirft ``ValueError``."""
+    if limit is None or limit == "":
+        return {"stream": 0, "user": 0}
+    if isinstance(limit, str):
+        if limit not in LEGACY_LIMITS:
+            raise ValueError(f"Unbekannte Einlöse-Grenze '{limit}'.")
+        st, us = LEGACY_LIMITS[limit]
+        return {"stream": st, "user": us}
+    if not isinstance(limit, dict):
+        raise ValueError("Ungültige Einlöse-Grenze.")
+    out = {}
+    for key in ("stream", "user"):
+        raw = limit.get(key)
+        try:
+            n = int(raw) if raw not in (None, "") else 0
+        except (TypeError, ValueError) as e:
+            raise ValueError("Die Einlöse-Grenze muss eine ganze Zahl sein.") from e
+        if n < 0 or n > LIMIT_MAX:
+            raise ValueError(f"Die Einlöse-Grenze muss zwischen 1 und {LIMIT_MAX:,} liegen "
+                             "(leer = unbegrenzt).".replace(",", "."))
+        out[key] = n
+    if out["stream"] and out["user"] > out["stream"]:
+        raise ValueError("Pro Zuschauer kann nicht mehr gehen als pro Stream insgesamt.")
+    return out
+
+
+def limit_text(limit) -> str:
+    """Grenze als Text, z. B. „höchstens 5× pro Stream, je Zuschauer 1×“."""
+    try:
+        lim = normalize_limit(limit)
+    except ValueError:
+        return "beliebig oft"
+    st, us = lim["stream"], lim["user"]
+    if st and us:
+        return f"höchstens {st}× pro Stream, je Zuschauer {us}×"
+    if st:
+        return f"höchstens {st}× pro Stream (insgesamt)"
+    if us:
+        return f"{us}× pro Zuschauer und Stream"
+    return "beliebig oft"
+
+
+def limit_fields(limit) -> dict:
+    """Twitch-Felder für eine Grenze. Wirft ``ValueError``."""
+    lim = normalize_limit(limit)
+    fields = {"is_max_per_stream_enabled": bool(lim["stream"]),
+              "is_max_per_user_per_stream_enabled": bool(lim["user"])}
+    if lim["stream"]:
+        fields["max_per_stream"] = lim["stream"]
+    if lim["user"]:
+        fields["max_per_user_per_stream"] = lim["user"]
     return fields
 
 
-def limit_of(reward: dict) -> str:
-    """Grenze einer Twitch-Belohnung (Antwort der Helix-API) als Schlüssel."""
-    if (reward.get("max_per_stream_setting") or {}).get("is_enabled"):
-        return "stream"
-    if (reward.get("max_per_user_per_stream_setting") or {}).get("is_enabled"):
-        return "user_stream"
-    return "none"
+def limit_of(reward: dict) -> dict:
+    """Grenze einer Twitch-Belohnung (Antwort der Helix-API)."""
+    st = reward.get("max_per_stream_setting") or {}
+    us = reward.get("max_per_user_per_stream_setting") or {}
+    return {"stream": int(st.get("max_per_stream") or 0) if st.get("is_enabled") else 0,
+            "user": int(us.get("max_per_user_per_stream") or 0) if us.get("is_enabled") else 0}
 
 
 async def update_reward(session: aiohttp.ClientSession, cfg: dict, reward_id: str, fields: dict) -> dict:
@@ -421,10 +464,10 @@ async def update_reward(session: aiohttp.ClientSession, cfg: dict, reward_id: st
         raise TwitchError(f"Belohnung ändern fehlgeschlagen ({resp.status}): {text}")
 
 
-async def update_reward_limit(session: aiohttp.ClientSession, cfg: dict, reward_id: str, limit: str) -> dict:
+async def update_reward_limit(session: aiohttp.ClientSession, cfg: dict, reward_id: str, limit) -> dict:
     """Ändert die Einlöse-Grenze einer (von Tally angelegten) Belohnung."""
     reward = await update_reward(session, cfg, reward_id, limit_fields(limit))
-    log.info("Einlöse-Grenze von Reward %s: %s.", reward_id, REDEEM_LIMITS[limit])
+    log.info("Einlöse-Grenze von Reward %s: %s.", reward_id, limit_text(limit))
     return reward
 
 
@@ -435,7 +478,7 @@ async def create_custom_reward(
     cost: int,
     prompt: str = "",
     require_input: bool = True,
-    limit: str = "none",
+    limit=None,
     enabled: bool = True,
 ) -> dict:
     """Legt einen Reward an. Existiert bereits einer mit gleichem Titel, wird
@@ -450,7 +493,7 @@ async def create_custom_reward(
         for r in existing:
             if r.get("title", "").strip().lower() == title.strip().lower():
                 log.info("Reward '%s' existiert bereits - wird wiederverwendet.", title)
-                if limit_of(r) != limit:
+                if limit_of(r) != normalize_limit(limit):
                     r = await update_reward_limit(session, cfg, r["id"], limit)
                 return r
     except TwitchError:
@@ -472,7 +515,7 @@ async def create_custom_reward(
         text = await resp.text()
         if resp.status in (200, 201):
             reward = (await _json(text)).get("data", [{}])[0]
-            log.info("Reward '%s' angelegt (Kosten: %s, %s).", title, cost, REDEEM_LIMITS[limit])
+            log.info("Reward '%s' angelegt (Kosten: %s, %s).", title, cost, limit_text(limit))
             return reward
         if resp.status == 400 and "CREATE_CUSTOM_REWARD_DUPLICATE_REWARD" in text:
             raise TwitchError(

@@ -254,7 +254,7 @@ function renderAdvent() {
       host.dataset.mode = "linked";
       host.innerHTML = "";
     }
-    const lim = (REWARD_LIMITS.find(l => l[0] === (reward.limit || "none")) || REWARD_LIMITS[0])[1];
+    const lim = limitText(reward.limit);
     setText("adv-create-sub", "Mit Tally verknüpft. Kosten und Name änderst du auf Twitch.");
     host.innerHTML = `<div class="li no-lead">
         <span class="li-main"><b>${esc(reward.title)} ${rewardTag({ kind: "advent" })}</b><small>Einlösbar: ${esc(lim)}</small></span>
@@ -266,7 +266,7 @@ function renderAdvent() {
     host.innerHTML = `<div class="wz-body"><div class="form-grid">
         <div><label class="first" for="adv-title">Name auf Twitch</label><input type="text" id="adv-title" maxlength="45" value="Weihnachtsvote"></div>
         <div><label class="first" for="adv-cost">Kosten (Kanalpunkte)</label><input type="number" id="adv-cost" value="1000" min="1" step="50"></div>
-        <div class="span-2"><label class="first" for="adv-limit">Einlösbar</label><select id="adv-limit">${limitOptions("user_stream")}</select></div>
+        ${limitInputs("adv-limit", { stream: 0, user: 1 })}
         <div class="form-actions span-2"><button type="button" id="adv-create">Auf Twitch anlegen</button></div>
       </div><div class="msg" id="msg-adv-create"></div></div>`;
     $("adv-create").addEventListener("click", adventCreate);
@@ -288,7 +288,7 @@ function renderAdvent() {
 
 async function adventCreate() {
   const body = { title: $("adv-title").value.trim(), kind: "advent", cost: Number($("adv-cost").value) || 1000,
-                 limit: $("adv-limit").value, prompt: ADVENT_REWARD_PROMPT };
+                 limit: readLimit("adv-limit"), prompt: ADVENT_REWARD_PROMPT };
   if (!body.title) return showMsg("msg-adv-create", "Name fehlt.", "err");
   $("adv-create").disabled = true;
   try {

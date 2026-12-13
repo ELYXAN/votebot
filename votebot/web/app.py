@@ -394,10 +394,7 @@ def _reward_entry(reward_id: str, title: str, payload: dict) -> dict:
     if kind not in ("vote", "random", "advent", "ai", "trophy_hour", "suggest_short", "suggest_long"):
         raise ValueError(f"Unbekannter Typ '{kind}'.")
     entry = {"reward_id": reward_id, "title": title, "kind": kind}
-    limit = payload.get("limit") or "none"
-    if limit not in twitch.REDEEM_LIMITS:
-        raise ValueError(f"Unbekannte Einlöse-Grenze '{limit}'.")
-    entry["limit"] = limit
+    entry["limit"] = twitch.normalize_limit(payload.get("limit"))
     if kind == "vote":
         try:
             entry["weight"] = max(1, int(payload.get("weight", 1)))
@@ -437,7 +434,7 @@ async def rewards_create(payload: dict):
                 enabled = advent_mod.is_open(state.cfg, advent_mod.stream_day())
             reward = await twitch.create_custom_reward(
                 session, state.cfg, title, cost, prompt=payload.get("prompt", ""),
-                require_input=True, limit=payload.get("limit") or "none", enabled=enabled,
+                require_input=True, limit=payload.get("limit"), enabled=enabled,
             )
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": str(e)}, status_code=400)
@@ -450,7 +447,10 @@ async def rewards_create(payload: dict):
 @app.post("/api/rewards/{reward_id}/limit")
 async def rewards_limit(reward_id: str, payload: dict):
     """Ändert nachträglich, wie oft eine Belohnung pro Stream eingelöst werden kann."""
-    limit = payload.get("limit") or "none"
+    try:
+        limit = twitch.normalize_limit(payload.get("limit"))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     entry = next((r for r in state.cfg.get("rewards", []) if r.get("reward_id") == reward_id), None)
     if entry is None:
         return JSONResponse({"error": "Belohnung nicht gefunden."}, status_code=404)
@@ -843,7 +843,7 @@ async def advent_get():
                 live = await state.advent.read_state(session, force=True)
         except Exception as e:  # noqa: BLE001
             error = str(e)
-    out["rewards"] = [{"reward_id": r["reward_id"], "title": r.get("title", ""), "limit": r.get("limit", "none"),
+    out["rewards"] = [{"reward_id": r["reward_id"], "title": r.get("title", ""), "limit": r.get("limit") or "none",
                        "enabled": live.get(r["reward_id"])} for r in rewards]
     out["error"] = error or state.advent.error
     return out

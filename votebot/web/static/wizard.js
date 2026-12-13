@@ -219,7 +219,7 @@ async function refreshForeign() {
 function renderPresets() {
   const wrap = $("reward-presets");
   const existing = new Set((stateCache.rewards || []).map(r => r.title.toLowerCase()));
-  wrap.innerHTML = '<div class="pre-head"><span></span><span class="pre-fields"><span>Name auf Twitch</span><span>Kosten</span><span>Gewicht</span><span>Grenze</span></span></div>';
+  wrap.innerHTML = '<div class="pre-head"><span></span><span class="pre-fields"><span>Name auf Twitch</span><span>Kosten</span><span>Gewicht</span><span title="Wie oft pro Stream insgesamt einlösbar (leer = unbegrenzt)">Pro Stream</span><span title="Wie oft jeder Zuschauer pro Stream einlösen kann (leer = unbegrenzt)">Pro Zuschauer</span></span></div>';
   PRESETS.forEach(p => {
     const already = existing.has(p.title.toLowerCase());
     const taken = !already && _foreignTitles.has(p.title.toLowerCase());
@@ -237,7 +237,7 @@ function renderPresets() {
         <input type="text" id="pre-${p.id}-title" value="${esc(p.title)}" title="Name auf Twitch" aria-label="Name" ${already ? "disabled" : ""}>
         <input type="number" id="pre-${p.id}-cost" value="${p.cost}" min="0" step="50" title="Kosten (Punkte)" aria-label="Kosten" ${already ? "disabled" : ""}>
         ${p.kind === "vote" ? `<input type="number" id="pre-${p.id}-weight" value="${p.weight}" min="1" title="Vote-Gewicht" aria-label="Gewicht" ${already ? "disabled" : ""}>` : '<span class="pre-none" aria-hidden="true">–</span>'}
-        <select id="pre-${p.id}-limit" title="Wie oft pro Stream einlösbar" aria-label="Grenze" ${already ? "disabled" : ""}>${limitOptions("none", true)}</select>
+        ${limitInputs(`pre-${p.id}-limit`, null, { labels: false, disabled: already }).join("")}
       </div>`;
     wrap.appendChild(div);
   });
@@ -251,7 +251,7 @@ async function createPresetRewards() {
     const cb = $(`pre-${p.id}`);
     if (!cb || !cb.checked || cb.disabled) continue;
     const body = { title: $(`pre-${p.id}-title`).value.trim(), kind: p.kind, cost: Number($(`pre-${p.id}-cost`).value) || p.cost,
-                   limit: $(`pre-${p.id}-limit`).value };
+                   limit: readLimit(`pre-${p.id}-limit`) };
     if (p.kind === "vote") body.weight = Number($(`pre-${p.id}-weight`).value) || 1;
     if (p.kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
     if (p.kind === "trophy_hour") body.prompt = TROPHY_REWARD_PROMPT;
@@ -276,7 +276,7 @@ function renderRewardList() {
     div.innerHTML = `
       <div class="meta">
         <span class="t">${esc(r.title)} ${rewardTag(r)}</span>
-        <span class="s">${esc(rewardDesc(r))}</span>
+        <span class="s">${esc(rewardDesc(r))} · einlösbar: ${esc(limitText(r.limit))}</span>
       </div>
       <button class="small danger" onclick="removeReward('${esc(r.reward_id)}')">Entfernen</button>`;
     wrap.appendChild(div);

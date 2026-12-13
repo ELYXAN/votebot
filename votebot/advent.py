@@ -241,7 +241,10 @@ class AdventSync:
             return
         a["announced"] = day.isoformat()
         cfg_mod.save_config(self.cfg)
-        limit = next((r.get("limit") for r in rewards(self.cfg)), "none")
-        once = " (einmal pro Zuschauer)" if limit == "user_stream" else ""
+        try:
+            per_user = twitch.normalize_limit(next((r.get("limit") for r in rewards(self.cfg)), None))["user"]
+        except ValueError:
+            per_user = 0
+        once = " (einmal pro Zuschauer)" if per_user == 1 else f" ({per_user}× pro Zuschauer)" if per_user else ""
         await self.say(f"🎄 Heute ist der {n}. Advent! Der Weihnachtsvote ist freigeschaltet: Dein Vote zählt "
                        f"{a['points'][n - 1]}-fach{once}. Frohe Adventszeit! 🎅")
