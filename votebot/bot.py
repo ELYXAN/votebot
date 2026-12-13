@@ -17,9 +17,10 @@ import math
 import random
 import time
 import uuid
+from datetime import date
 
 import aiohttp
-from . import ai, alerts, config as cfg_mod, matching, suggestions, trophyhour, twitch
+from . import advent, ai, alerts, birthdays, config as cfg_mod, matching, suggestions, trophyhour, twitch
 from .commands import ChatCommands
 from .history import SESSION_GAP, SessionHistory
 from .unmatched import UnmatchedStore
@@ -115,6 +116,7 @@ class VoteBot:
         self.sheets = GoogleSheets()
         self.trophy = trophyhour.TrophyHour(self.sheets)
         self.suggestions = suggestions.SuggestionStore()
+        self.birthdays = birthdays.BirthdayStore()
         self.queue: asyncio.Queue = asyncio.Queue()
         self.processed_ids: set[str] = load_processed_ids()
         self.unmatched = UnmatchedStore()
@@ -274,8 +276,9 @@ class VoteBot:
             return False
         self.processed_ids.add(vid)
         kind = reward.get("kind", "vote")
-        base = reward_weight(reward, self.cfg.get("random_vote"))
-        boost = self.event_multiplier() if kind in ("vote", "random") else 1
+        xmas = advent.evaluate(self.cfg, entry.get("redeemed_at")) if kind == advent.KIND else None
+        base = xmas["points"] if xmas else reward_weight(reward, self.cfg.get("random_vote"))
+        boost = self.event_multiplier() if kind in ("vote", "random", advent.KIND) else 1
         weight = base * boost
         self.queue.put_nowait({
             "entry": entry,
@@ -284,11 +287,14 @@ class VoteBot:
             "boost": boost,
             "reward_id": reward["reward_id"],
             "reward_title": reward.get("title", ""),
+            **({"advent": xmas} if xmas else {}),
         })
-        log.info("Neue Einlösung von %s: '%s' (%s%s%s).",
+        log.info("Neue Einlösung von %s: '%s' (%s%s%s%s).",
                  entry.get("user_name"), entry.get("user_input", ""),
                  reward.get("title", kind),
                  f", gewürfelt: +{base}" if kind == "random" else "",
+                 (f", {xmas['advent']}. Advent: +{base}" if xmas["open"] else ", Weihnachtsvote nicht freigeschaltet")
+                 if xmas else "",
                  f", Event ×{boost}" if boost > 1 else "")
         return True
 
@@ -447,6 +453,9 @@ class VoteBot:
         """Chat-Nachricht: nur Befehle beantworten, nie die eigenen Nachrichten."""
         if not self.cfg.get("chat_commands", True):
             return
+        community = getattr(self, "community", None)
+        if community is not None:
+            community.seen(event)    # wer gerade aktiv ist (Live-Platin-Ansagen)
         own = self.cfg.get(self._chat_account(), {}).get("user_id")
         if own and str(event.get("chatter_user_id")) == str(own) and \
                 not (event.get("message") or {}).get("text", "").startswith("!"):
@@ -490,6 +499,7 @@ class VoteBot:
             "user_login": event.get("user_login"),
             "user_id": event.get("user_id"),
             "user_input": event.get("user_input", ""),
+            "redeemed_at": event.get("redeemed_at"),
         })
 
     # --- Processor -------------------------------------------------------
@@ -523,6 +533,10 @@ class VoteBot:
             return
         if kind in suggestions.KINDS:
             await self._handle_suggestion(session, kind, user, user_input, reward_id, vote_id)
+            return
+
+        if kind == advent.KIND and not (data.get("advent") or {}).get("open", True):
+            await self._advent_closed(session, user, reward_id, vote_id)
             return
 
         if not self.sheets.ready:
@@ -559,13 +573,16 @@ class VoteBot:
         self._count_vote(str(user), match, weight, label, +1)
         self._record_vote(user, match, result, weight, label, kind)
         self.history.record(self.stats)
+        xmas = data.get("advent")
         self._alert(self.alerts.push, reward_id=reward_id, user=str(user), game=match, weight=weight,
-                    result=result, boost=int(data.get("boost", 1)))
+                    result=result, boost=int(data.get("boost", 1)),
+                    advent=int(xmas["advent"]) if xmas else 0)
 
         # Chat-Nachricht und Abschluss der Einlösung sind unabhängig -> gleichzeitig.
         outcomes = await asyncio.gather(
             self._notify_vote(session, user, match, result, rolled=kind == "random",
-                              boost=int(data.get("boost", 1))),
+                              boost=int(data.get("boost", 1)),
+                              tag=f"🎄 {xmas['advent']}. Advent" if xmas else ""),
             self._finish_redemption(session, kind, reward_id, vote_id),
             return_exceptions=True,
         )
@@ -720,13 +737,18 @@ class VoteBot:
         log.info("Match: '%s' (Score %.0f) für Eingabe '%s'.", match, score, user_input)
         return match
 
-    async def _notify_vote(self, session, user, game, result, rolled: bool = False, boost: int = 1) -> None:
+    async def _notify_vote(self, session, user, game, result, rolled: bool = False, boost: int = 1,
+                           tag: str = "") -> None:
         rank = result["rank"]
         old_rank = result["old_rank"]
         new_votes = result["new_votes"]
         added = result["added"]
 
-        if rolled and boost > 1:
+        if tag and boost > 1:
+            points = f"(+{added} {tag} 🔥×{boost})"
+        elif tag:
+            points = f"(+{added} {tag})"
+        elif rolled and boost > 1:
             points = f"(🎲 gewürfelt: +{added // boost} 🔥×{boost} = +{added})"
         elif rolled:
             points = f"(🎲 gewürfelt: +{added})"
@@ -746,6 +768,65 @@ class VoteBot:
             rank_info += " ✨ (Neueinsteiger!)"
         parts.append(rank_info)
         await twitch.send_chat_message(session, self.cfg, " | ".join(parts))
+
+    async def _advent_closed(self, session, user, reward_id, vote_id) -> None:
+        """Weihnachtsvote außerhalb eines freigeschalteten Advents: Punkte zurück."""
+        refunded = await self._finish_redemption(session, advent.KIND, reward_id, vote_id, cancel=True)
+        log.info("Weihnachtsvote von %s außerhalb eines Adventssonntags%s.", user,
+                 " - Punkte erstattet" if refunded else "")
+        nxt = advent.overview(self.cfg).get("next")
+        when = (f" Der nächste ist am {nxt['n']}. Advent ({date.fromisoformat(nxt['date']):%d.%m.})."
+                if nxt else "")
+        await self._chat(session, f"🎄 @{user} der Weihnachtsvote ist nur an den Adventssonntagen freigeschaltet."
+                                  + (" Deine Kanalpunkte wurden erstattet." if refunded else "") + when)
+
+    # --- Geburtstags-Vote (nur über das Dashboard) ---------------------------------
+    async def give_birthday(self, bid: str, game: str, today=None) -> dict:
+        """Schreibt dem Geburtstagskind die Geburtstags-Votes für ``game`` gut
+        (einmal pro Geburtstag). Wirft ``ValueError`` mit einer Meldung."""
+        conf = birthdays.settings(self.cfg)
+        person = self.birthdays.get(bid)
+        if person is None:
+            raise ValueError("Diesen Geburtstag gibt es nicht mehr.")
+        today = today or date.today()
+        st = self.birthdays.status(person, today, int(conf["window_days"]))
+        if st["state"] == "claimed":
+            raise ValueError(f"{person['user']} hat die Geburtstags-Votes schon bekommen "
+                             f"({st['claim']['points']} für „{st['claim']['game']}“).")
+        if st["state"] != "due":
+            raise ValueError(f"{person['user']} hat erst am {person['day']:02d}.{person['month']:02d}. Geburtstag.")
+        if not self.sheets.ready:
+            raise ValueError("Das Google Sheet ist nicht verbunden.")
+        if time.time() - self.sheets.last_cache_update > self.sheets.cache_validity:
+            await self.sheets.update_games_cache()
+        game = (game or "").strip()
+        match = game if game in self.sheets.games_list else self._fuzzy_match(game)
+        if not match:
+            raise ValueError(f"„{game}“ habe ich nicht in der Liste gefunden.")
+        points = max(1, int(conf["points"]))
+        result = await self.sheets.register_vote(match, points)
+        if result is None:
+            raise ValueError(f"„{match}“ steht nicht mehr im Sheet.")
+        year = int(st["occurrence"][:4])
+        user = person["user"]
+        if self.history.needs_new_session():
+            self.reset_session_stats()
+        self._count_vote(user, match, points, "Geburtstag", +1)
+        self._record_vote(user, match, result, points, "Geburtstag", "birthday")
+        self.recent_votes[0]["birthday"] = {"id": bid, "year": year}
+        self.history.record(self.stats)
+        self.birthdays.claim(bid, year, match, points, self.recent_votes[0]["id"])
+        log.info("Geburtstags-Votes für %s: +%d auf '%s'.", user, points, match)
+        if conf.get("alert", True):
+            self._alert(self.alerts.push_birthday, user=user, game=match, weight=points, result=result)
+        if conf.get("announce", True):
+            msg = (f"🎂 Alles Gute zum Geburtstag, @{user}! 🎉 {points} Geburtstags-Votes für '{match}' "
+                   f"| ➡️ Total: {result['new_votes']} Votes | 🏆 Rang: #{result['rank']}")
+            if result.get("old_rank", 0) > result["rank"]:
+                msg += f" 📈 (hoch von #{result['old_rank']}!)"
+            await self._say(msg)
+        return {"user": user, "game": match, "points": points, "rank": result["rank"],
+                "total": result["new_votes"]}
 
     async def _handle_ai(self, session, data, user, user_input, reward_id, vote_id) -> None:
         # Ohne Antwort keine Kosten: Fehlt der Key oder scheitert die Anfrage,
@@ -992,6 +1073,10 @@ class VoteBot:
             raise ValueError(f'"{entry["game"]}" steht nicht mehr im Sheet.')
         entry["undone"] = True
         self._count_vote(str(entry["user"]), entry["game"], weight, entry["reward"], -1)
+        bday = entry.get("birthday")
+        if bday and not rebook_to:
+            # Ganz zurückgenommen: Das Geburtstagskind kann die Votes neu bekommen.
+            self.birthdays.release(bday["id"], bday["year"])
         result = {"undone": entry["game"], "points": weight, "moved_to": ""}
         if rebook_to:
             added = await self.sheets.register_vote(rebook_to, weight)
@@ -1021,6 +1106,8 @@ class VoteBot:
             "trophy_version": self.trophy.version,
             "suggestions_open": len(self.suggestions.open()),
             "suggestions_version": self.suggestions.version,
+            "birthdays_due": [b["user"] for b in self.birthdays.due(self.cfg)],
+            "birthdays_version": self.birthdays.version,
             "chat_state": self.chat_state,
             "event": ({"multiplier": self.event["multiplier"], "ends_at": self.event["ends_at"]}
                       if self.event_multiplier() > 1 else None),

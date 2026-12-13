@@ -38,7 +38,7 @@ function copyText(id) {
 }
 
 // --- Belohnungen: Anzeige je Typ (Dashboard und Einrichtung) ---
-const REWARD_KIND_LABEL = { vote: "vote", random: "random", ai: "ai", trophy_hour: "trophy hour",
+const REWARD_KIND_LABEL = { vote: "vote", random: "random", advent: "advent", ai: "ai", trophy_hour: "trophy hour",
                             suggest_short: "vorschlag kurz", suggest_long: "vorschlag" };
 function rewardTag(r) {
   return `<span class="tag ${r.kind === "vote" ? "" : esc(r.kind)}">${esc(REWARD_KIND_LABEL[r.kind] || r.kind)}</span>`;
@@ -54,6 +54,7 @@ function limitOptions(sel = "none", short = false) {
 }
 function rewardDesc(r) {
   if (r.kind === "random") return "Zufällige Punkte";
+  if (r.kind === "advent") return "Weihnachtsvote, zählt an den Adventssonntagen";
   if (r.kind === "ai") return "AI-Antwort";
   if (r.kind === "trophy_hour") return "Bucht eine Trophy-Hour-Folge";
   if (r.kind === "suggest_short") return "Spielvorschlag (kurzes Spiel), wird von dir geprüft";
@@ -69,11 +70,13 @@ const SUGGEST_REWARD_PROMPT = {
 };
 const TROPHY_REWARD_PROMPT = "Gib deine PSN-ID ein. Du kommst in die Warteschlange für die Trophy Hour.";
 const RANDOM_REWARD_PROMPT = "Spielname eingeben. Dein Vote zählt eine zufällige Anzahl Punkte!";
+const ADVENT_REWARD_PROMPT = "Spielname eingeben. Am Adventssonntag zählt dein Vote mehrfach!";
 
 // --- Eigene Belohnung anlegen: ein Formular für Einrichtung, Votes-Tab und Einstellungen ---
 const REWARD_KIND_OPTIONS = [
   ["vote", "Vote (zählt ins Sheet)"],
   ["random", "Random Vote (zufällige Punkte)"],
+  ["advent", "Weihnachtsvote (zählt an den Adventssonntagen)"],
   ["ai", "AI-Chat"],
   ["trophy_hour", "Trophy Hour (Folge buchen, Eingabe: PSN-ID)"],
   ["suggest_short", "Vorschlag Platin Playlist (kurzes Spiel)"],
@@ -81,12 +84,13 @@ const REWARD_KIND_OPTIONS = [
 ];
 const REWARD_KIND_HINT = {
   random: "Bei jeder Einlösung wird neu gewürfelt, der Chat zeigt die gewürfelten Punkte an. Den Bereich legst du unter <b>Einstellungen → Allgemein → Random Vote</b> fest.",
+  advent: "Zählt nur an den vier Adventssonntagen, von Advent zu Advent mehr Votes. Punkte und Automatik stellst du unter <b>Votes → Weihnachten</b> ein. Mit Automatik legt Tally die Belohnung ausgeblendet an und zeigt sie erst am Adventssonntag.",
   ai: "Zuschauer stellen beim Einlösen eine Frage, der AI-Bot antwortet im Chat. Braucht einen OpenAI-Key (Einstellungen → AI-Chat).",
   trophy_hour: "Zuschauer geben beim Einlösen ihre PSN-ID ein. Tally trägt die Buchung in das Blatt „Trophy Hour Liste“ ein und nennt im Chat den Platz in der Warteschlange.",
   suggest_short: "Zuschauer geben einen Spielnamen ein. Der Vorschlag landet unter <b>Spiele → Vorschläge</b>: <b>Aufnehmen</b> trägt das Spiel mit 0 Votes ein, <b>Ablehnen</b> erstattet die Kanalpunkte.",
   suggest_long: "Zuschauer geben einen Spielnamen ein. Der Vorschlag landet unter <b>Spiele → Vorschläge</b>: <b>Aufnehmen</b> trägt das Spiel mit 0 Votes ein, <b>Ablehnen</b> erstattet die Kanalpunkte.",
 };
-const REWARD_KIND_TITLE = { random: "Random Vote", ai: "AI Chat", trophy_hour: "Trophy Hour buchen",
+const REWARD_KIND_TITLE = { random: "Random Vote", advent: "Weihnachtsvote", ai: "AI Chat", trophy_hour: "Trophy Hour buchen",
                             suggest_short: "Vorschlag Platin Playlist (kurz)", suggest_long: "Vorschlag Platin Playlist" };
 
 // Baut das Formular in das Element ``hostId``. ``onCreated(entry)`` läuft nach dem Anlegen.
@@ -114,6 +118,8 @@ function mountRewardForm(hostId, onCreated) {
     // Passenden Namen vorschlagen, solange keiner eingetragen ist.
     const t = $f("title");
     if (!t.value.trim() || Object.values(REWARD_KIND_TITLE).includes(t.value.trim())) t.value = REWARD_KIND_TITLE[kind] || "";
+    // Weihnachtsvote: standardmäßig einmal pro Zuschauer und Stream
+    if (kind === "advent") { $f("limit").value = "user_stream"; $f("limit").dispatchEvent(new Event("change")); }
   };
   $f("kind").addEventListener("change", onKind);
   $f("btn").addEventListener("click", async () => {
@@ -121,6 +127,7 @@ function mountRewardForm(hostId, onCreated) {
     const body = { title: $f("title").value.trim(), kind, cost: Number($f("cost").value) || 500, limit: $f("limit").value };
     if (kind === "vote") body.weight = Number($f("weight").value) || 1;
     if (kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
+    if (kind === "advent") body.prompt = ADVENT_REWARD_PROMPT;
     if (kind === "trophy_hour") body.prompt = TROPHY_REWARD_PROMPT;
     if (SUGGEST_REWARD_PROMPT[kind]) body.prompt = SUGGEST_REWARD_PROMPT[kind];
     if (!body.title) return showMsg(`${p}-msg`, "Name fehlt.", "err");
@@ -504,6 +511,7 @@ const SIDENAV_HTML = `
       <a href="/#trophy" data-view="trophy" title="Trophy Hour"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg><span>Trophy Hour</span><b class="nav-badge hidden" id="nav-trophy" title="Buchungen in der Warteschlange"></b></a>
       <a href="/#tracker" data-view="tracker" title="Trophy-Tracker"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4h9v4.5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6H5a3 3 0 0 0 3 4.2M16.5 6H19a3 3 0 0 1-3 4.2M12 13v3.5M8.5 20.5h7M9.5 16.5h5v4h-5z"/></svg><span>Trophy-Tracker</span><b class="nav-badge dot hidden" id="nav-tracker" title="Tracking läuft"></b></a>
       <a href="/#deaths" data-view="deaths" title="Death Counter"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c-4.4 0-7.6 3.1-7.6 7.3 0 2.4 1.1 4.3 2.9 5.5V18a1.5 1.5 0 0 0 1.5 1.5h6.4a1.5 1.5 0 0 0 1.5-1.5v-2.2c1.8-1.2 2.9-3.1 2.9-5.5C19.6 6.1 16.4 3 12 3z"/><circle cx="9.2" cy="11" r="1.7"/><circle cx="14.8" cy="11" r="1.7"/><path d="M10.5 19.5v-2M13.5 19.5v-2"/></svg><span>Death Counter</span><b class="nav-badge dot hidden" id="nav-deaths" title="Automatische Erkennung läuft"></b></a>
+      <a href="/#community" data-view="community" title="PSN-Community"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.3 3-5.2 6-5.2s5.4 1.9 6 5.2"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.4c2.4.2 4 1.8 4.5 4.6"/></svg><span>PSN-Community</span><b class="nav-badge dot hidden" id="nav-community" title="Live-Ansagen aktiv"></b></a>
       <a href="/#chat" data-view="chat" title="Live-Chat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z"/><path d="M8 8.5h8M8 12h5"/></svg><span>Live-Chat</span><b class="nav-badge dot hidden" id="nav-chat" title="Chat verbunden"></b></a>
       <a href="/#history" data-view="history" title="Verlauf"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Verlauf</span></a>
       <a href="/#log" data-view="log" title="Live-Log"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12.5 15H17"/></svg><span>Live-Log</span><b class="nav-badge warn hidden" id="nav-log" title="Neue Warnungen oder Fehler"></b></a>

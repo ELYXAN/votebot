@@ -93,14 +93,25 @@ function trackerViewChanged(name, pane) {
   if (frame) {
     if (pane === "overlay") { if (!frame.getAttribute("src")) frame.src = "/overlay/trophies"; }
     else frame.removeAttribute("src");
+    const pf = $("tr-plat-frame");
+    if (pane === "overlay") { if (!pf.getAttribute("src")) pf.src = "/overlay/platinum?volume=0"; }
+    else pf.removeAttribute("src");
+    const prf = $("tr-prof-frame");
+    if (pane === "overlay") { if (!prf.getAttribute("src")) prf.src = "/overlay/profile"; }
+    else prf.removeAttribute("src");
+    watchOverlayFrame(prf, pane === "overlay");
     watchOverlayFrame(frame, pane === "overlay");
   }
 }
 
 // --- Darstellung ------------------------------------------------------------
+function trWait(sec) {
+  return sec < 60 ? `${sec} s` : `${Math.ceil(sec / 60)} Min.`;
+}
+
 function renderTracker() {
   const d = _tr || {};
-  $("nav-tracker")?.classList.toggle("hidden", !d.running);
+  $("nav-tracker")?.classList.toggle("hidden", !d.running || d.paused_offline);
   renderTrackerAccount(d);
   renderTrackerOverlaySettings(d);
   const t = d.title;
@@ -115,11 +126,29 @@ function renderTracker() {
   $("tr-pick-empty").innerHTML = d.linked ? "" : 'Zuerst unter <a href="#tracker/account">PSN-Konto</a> verbinden.';
   $("tr-pick-empty").classList.toggle("hidden", !!d.linked);
   $("tr-pick").classList.toggle("hidden", !d.linked);
-  setText("tr-sync-txt", t && d.last_sync ? `Stand: ${trAgo(d.last_sync)}` : "");
+  setText("tr-sync-txt", !t ? "" : d.paused_offline
+    ? `Pausiert, bis du live gehst${d.last_sync ? ` · Stand: ${trAgo(d.last_sync)}` : ""}`
+    : d.last_sync ? `Stand: ${trAgo(d.last_sync)}` : "");
+  setText("tr-now-txt", d.auto_switch === "off"
+    ? "Läuft das Spiel schon? Tally fragt PSN, was gerade auf PS4/PS5 läuft (automatische Erkennung ist unter „PSN-Konto“ aus)."
+    : "Läuft das Spiel schon? Während des Streams erkennt Tally PS4- und PS5-Spiele von selbst.");
+  // Spiel erkannt (PSN-Präsenz): übernehmen? Auch ohne gewähltes Spiel sichtbar.
+  const det = d.detected;
+  $("tr-detect").classList.toggle("hidden", !det);
+  if (det) {
+    setText("tr-detect-head", t ? "Anderes Spiel erkannt." : "Spiel erkannt.");
+    setText("tr-detect-ask", t ? "Soll der Tracker umstellen?" : "Soll der Tracker dieses Spiel verfolgen?");
+    setText("btn-tr-detect-yes", t ? "Umstellen" : "Verfolgen");
+    setText("tr-detect-name", det.name);
+    setText("tr-detect-plat", det.platform_label || "");
+    const di = $("tr-detect-icon"), src = trImg(det.icon) || "/static/favicon.svg";
+    if (di.getAttribute("src") !== src) di.src = src;
+  }
   if (emptyLive) return;
 
   $("tr-error").textContent = d.error ? `⚠️ ${d.error}` : "";
   $("tr-error").classList.toggle("hidden", !d.error);
+
   const icon = trImg(t.icon);
   const hero = $("tr-icon");
   hero.onerror = () => { hero.onerror = null; hero.src = "/static/favicon.svg"; };
@@ -135,7 +164,13 @@ function renderTracker() {
     `<span class="tr-type">${trCup(k)}<b>${s.earned[k]}</b><small>/ ${s.total[k]}</small></span>`).join("");
   const active = $("tr-active");
   if (document.activeElement !== active) active.checked = !!d.active;
-  setText("tr-interval", d.active ? (d.syncing ? "fragt gerade nach …" : `alle ${d.interval} s`) : "pausiert");
+  const b = d.budget || {};
+  const paused = b.paused_for > 0;
+  setText("tr-interval", !d.active ? "pausiert"
+    : paused ? `Schutzpause: noch ${trWait(b.paused_for)}`
+    : d.syncing ? "fragt gerade nach …" : `alle ${d.interval} s`);
+  setText("tr-budget", b.max ? `${b.used} / ${b.max} PSN-Anfragen (15 Min.)` : "");
+  $("tr-budget").classList.toggle("warn", paused || b.used >= b.max * 0.8);
   $("tr-legacy").classList.toggle("hidden", !t.legacy);
   setText("tr-list-sub", t.legacy ? "Erhaltene Trophäen abhaken, solange die PS3 nicht synchronisiert hat." : "");
   renderTrackerList();
@@ -348,7 +383,7 @@ async function trackerNowPlaying() {
   $("tr-now").innerHTML = "";
   try {
     _trNow = (await api("/api/tracker/now-playing")).playing || [];
-    showMsg("msg-tr-now", _trNow.length ? "" : "Gerade läuft kein Spiel auf PS4/PS5 (oder die Konsole ist offline).", "info");
+    showMsg("msg-tr-now", _trNow.length ? "" : "Gerade läuft kein Spiel auf PS4/PS5 (oder die Konsole ist offline). PS3-Spiele bitte unten in der Liste auswählen.", "info");
     $("tr-now").innerHTML = _trNow.map((g, i) => `
       <div class="li no-lead">
         <span class="li-main"><b>${esc(g.name || g.title_id)}</b><small>${esc(g.platform)}${g.title ? ` · Liste: ${esc(g.title.name)}` : " · keine Trophäenliste gefunden"}</small></span>
@@ -372,15 +407,18 @@ async function trackerSelectById() {
 }
 
 // --- OBS-Overlay ----------------------------------------------------------------
-function overlayUrl() { return `${location.origin}/overlay/trophies`; }
-function copyOverlayUrl() {
-  navigator.clipboard.writeText(overlayUrl()).then(() => toast("Adresse kopiert.")).catch(() => {});
+function overlayUrl(kind = "trophies") { return `${location.origin}/overlay/${kind}`; }
+function copyOverlayUrl(kind = "trophies") {
+  navigator.clipboard.writeText(overlayUrl(kind)).then(() => toast("Adresse kopiert.")).catch(() => {});
 }
 
 function renderTrackerOverlaySettings(d) {
   setText("tr-ov-url", overlayUrl());
+  setText("tr-plat-url", overlayUrl("platinum"));
+  setText("tr-prof-url", overlayUrl("profile"));
   const o = d.overlay || {};
-  const fields = [["tr-ov-layout", o.layout], ["tr-ov-recent", o.recent], ["tr-ov-secs", o.popup_seconds], ["tr-ov-scale", o.scale]];
+  const fields = [["tr-ov-layout", o.layout], ["tr-ov-recent", o.recent], ["tr-ov-secs", o.popup_seconds], ["tr-ov-scale", o.scale],
+                  ["tr-ov-rare", o.rare_percent ?? 5]];
   _trOvPrefill = true;
   for (const [id, v] of fields) {
     const el = $(id);
@@ -390,6 +428,23 @@ function renderTrackerOverlaySettings(d) {
     }
   }
   if ($("tr-ov-popup") !== document.activeElement) $("tr-ov-popup").checked = o.popup !== false;
+  for (const [id, key] of [["tr-plat-fx", "platinum_fx"], ["tr-plat-sound", "platinum_sound"], ["tr-plat-chat", "platinum_chat"]])
+    if ($(id) !== document.activeElement) $(id).checked = o[key] !== false;
+  const po = d.profile_overlay || {};
+  for (const [id, v] of [["tr-prof-layout", po.layout || "card"], ["tr-prof-scale", po.scale || 100]]) {
+    const el = $(id);
+    if (el !== document.activeElement && !el.closest(".dd.open") && String(el.value) !== String(v)) {
+      el.value = v;
+      el.dispatchEvent(new Event("change"));
+    }
+  }
+  for (const [id, key] of [["tr-prof-avatar", "avatar"], ["tr-prof-level", "level"], ["tr-prof-total", "total"],
+                           ["tr-prof-completion", "completion"]])
+    if ($(id) !== document.activeElement) $(id).checked = po[key] !== false;
+  if ($("tr-prof-transparent") !== document.activeElement) $("tr-prof-transparent").checked = !!po.transparent;
+  // Profilbild und Level gibt es bei „Kompakt“ nicht
+  document.querySelectorAll("#tr-prof-set .tr-prof-full").forEach(el => el.classList.toggle("hidden", po.layout === "compact"));
+  if ($("tr-ov-transparent") !== document.activeElement) $("tr-ov-transparent").checked = !!o.transparent;
   _trOvPrefill = false;
 }
 
@@ -399,13 +454,48 @@ $("tr-ov-set").addEventListener("change", () => {
   clearTimeout(_trOvTimer);
   _trOvTimer = setTimeout(() => trackerSaveSettings({ overlay: {
     layout: $("tr-ov-layout").value, recent: $("tr-ov-recent").value, popup: $("tr-ov-popup").checked,
-    popup_seconds: $("tr-ov-secs").value, scale: $("tr-ov-scale").value,
+    popup_seconds: $("tr-ov-secs").value, scale: $("tr-ov-scale").value, rare_percent: $("tr-ov-rare").value,
+    transparent: $("tr-ov-transparent").checked,
+  } }, true), 350);
+});
+$("tr-plat-set").addEventListener("change", () => {
+  if (_trOvPrefill) return;
+  trackerSaveSettings({ overlay: { platinum_fx: $("tr-plat-fx").checked, platinum_sound: $("tr-plat-sound").checked,
+                                   platinum_chat: $("tr-plat-chat").checked } }, true);
+});
+
+let _trProfTimer = null;
+$("tr-prof-set").addEventListener("change", () => {
+  if (_trOvPrefill) return;
+  clearTimeout(_trProfTimer);
+  _trProfTimer = setTimeout(() => trackerSaveSettings({ profile_overlay: {
+    layout: $("tr-prof-layout").value, avatar: $("tr-prof-avatar").checked, level: $("tr-prof-level").checked,
+    total: $("tr-prof-total").checked, scale: $("tr-prof-scale").value,
+    completion: $("tr-prof-completion").checked, transparent: $("tr-prof-transparent").checked,
   } }, true), 350);
 });
 
-async function trackerTestPopup() {
-  try { await api("/api/tracker/test-popup", "POST"); toast("Test-Einblendung geschickt."); }
-  catch (e) { showAlert(e.message); }
+async function trackerTestProfile() {
+  try {
+    await api("/api/tracker/test-profile", "POST");
+    toast("Test geschickt: eine Gold-Trophäe mehr, bis zum nächsten echten Abruf.");
+  } catch (e) { showAlert(e.message); }
+}
+
+async function trackerTestPopup(kind = "normal") {
+  try {
+    await api(`/api/tracker/test-popup?kind=${encodeURIComponent(kind)}`, "POST");
+    toast(kind === "platinum" ? "Platin-Feier geschickt (zählt nicht als echte Trophäe, keine Chat-Nachricht)."
+                              : "Test-Einblendung geschickt.");
+  } catch (e) { showAlert(e.message); }
+}
+
+async function trackerDetected(accept) {
+  try {
+    await api("/api/tracker/detected", "POST", { accept });
+    if (accept) { toast("Tracker umgestellt."); _trTitles = null; }
+  } catch (e) { showAlert(e.message); }
+  loadTracker();
 }
 
 // --- PSN-Konto ----------------------------------------------------------------
@@ -415,6 +505,28 @@ function renderTrackerAccount(d) {
     : "Nicht verbunden. Einfach die drei Schritte unten durchgehen.";
   $("btn-psn-unlink").classList.toggle("hidden", !d.linked);
   setText("tr-link-title", d.linked ? "Neu verknüpfen (z. B. wenn der Token abgelaufen ist)" : "PSN-Konto verknüpfen");
+  const tk = d.token || {};
+  $("tr-token-row").classList.toggle("hidden", !d.linked || !tk.expires_at);
+  if (tk.expires_at) {
+    const until = new Date(tk.expires_at * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+    const renewed = tk.renewed_at
+      ? ` Zuletzt erneuert am ${new Date(tk.renewed_at * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })}.` : "";
+    setText("tr-token-txt", tk.expired ? "Abgelaufen – bitte unten neu verknüpfen."
+      : tk.renew_error ? `${tk.renew_error} Noch gültig bis ca. ${until}.`
+      : tk.auto_renew ? `Bis ca. ${until}. Tally erneuert die Anmeldung rechtzeitig vorher automatisch, du musst nichts tun.${renewed}`
+      : `Bis ca. ${until} (noch ${tk.days_left} ${tk.days_left === 1 ? "Tag" : "Tage"}). Danach bitte neu verknüpfen.`);
+    $("tr-token-txt").classList.toggle("warn-text", !!tk.warn);
+  }
+  const sw = $("tr-switch");
+  if (sw !== document.activeElement && !sw.closest(".dd.open") && sw.value !== (d.auto_switch || "ask")) {
+    sw.value = d.auto_switch || "ask";
+    _trSwPrefill = true;
+    sw.dispatchEvent(new Event("change"));   // Anzeige des Dropdowns nachziehen
+    _trSwPrefill = false;
+  }
+  setText("tr-presence-err", d.presence_error && d.auto_switch !== "off" ? ` Zuletzt nicht möglich: ${d.presence_error}` : "");
+  const onlyLive = $("tr-only-live");
+  if (onlyLive !== document.activeElement) onlyLive.checked = d.only_live !== false;
   const track = $("tr-track-id"), poll = $("tr-poll");
   if (track !== document.activeElement) track.value = d.track_online_id || "";
   if (poll !== document.activeElement && String(poll.value) !== String(d.poll_seconds || 30)) {
@@ -422,6 +534,11 @@ function renderTrackerAccount(d) {
     poll.dispatchEvent(new Event("input"));
   }
 }
+
+let _trSwPrefill = false;
+$("tr-switch").addEventListener("change", (ev) => {
+  if (!_trSwPrefill) trackerSaveSettings({ auto_switch: ev.target.value });
+});
 
 async function psnLink() {
   const npsso = ($("tr-npsso").value || "").trim();

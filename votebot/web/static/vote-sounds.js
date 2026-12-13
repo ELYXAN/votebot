@@ -81,6 +81,14 @@ const TallySounds = (() => {
       [0, 3, 7, 10, 12, 15].forEach((s, i) => tone(c, bus, { f: note(s), t: t + 0.18 + i * 0.06, dur: 0.35, type: "triangle", gain: 0.17 }));
       [0, 7, 12, 15].forEach(s => tone(c, bus, { f: note(s - 12), t: t + 0.55, dur: 1.3, type: "sawtooth", lp: 1800, gain: 0.07, attack: 0.08, vibrato: 0.004 }));
       sparkle(c, bus, t + 0.5, 8, 0.8);
+    } else if (rarity === "platinum") {   // Platin-Feier: lange Fanfare, großer Schlussakkord, Funkelregen
+      tone(c, bus, { f: 80, f2: 34, t, dur: 0.9, gain: 0.4, attack: 0.005 });
+      [[0, 0], [0, 0.16], [0, 0.32], [4, 0.48], [7, 0.8], [4, 1.1], [7, 1.26]].forEach(([s, at], i) =>
+        tone(c, bus, { f: note(s - 12), t: t + at, dur: i === 4 ? 0.28 : 0.14, type: "sawtooth", lp: 2600, gain: 0.15 }));
+      tone(c, bus, { f: 70, f2: 36, t: t + 1.5, dur: 0.8, gain: 0.34, attack: 0.005 });
+      [0, 4, 7, 12, 16, 19].forEach(s => tone(c, bus, { f: note(s - 12), t: t + 1.5, dur: 3.2, type: "sawtooth", lp: 2800, gain: 0.06, attack: 0.05, vibrato: 0.005 }));
+      [12, 16, 19, 24, 28, 31].forEach((s, i) => tone(c, bus, { f: note(s), t: t + 1.5 + i * 0.07, dur: 0.8, type: "triangle", gain: 0.09 }));
+      sparkle(c, bus, t + 1.5, 28, 2.6, 0.06);
     } else {   // legendary: Fanfare (kurz-kurz-lang), großer Akkord, tiefer Schlag, viel Funkeln
       tone(c, bus, { f: 90, f2: 40, t, dur: 0.6, gain: 0.35, attack: 0.005 });
       [[0, 0], [0, 0.14], [7, 0.28]].forEach(([s, at]) =>

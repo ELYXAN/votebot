@@ -347,6 +347,21 @@ async def get_custom_rewards(session: aiohttp.ClientSession, cfg: dict, only_man
         return (await resp.json()).get("data", [])
 
 
+async def get_stream(session: aiohttp.ClientSession, cfg: dict) -> dict | None:
+    """Läuft der Stream des Broadcasters gerade? Gibt die Stream-Daten zurück
+    (Titel, Kategorie, ``started_at``) oder None, wenn offline."""
+    if not await ensure_valid_token(session, cfg, "broadcaster"):
+        raise TwitchError("Broadcaster-Token ungültig.")
+    params = {"user_id": cfg["broadcaster"]["user_id"], "type": "live"}
+    async with session.get(f"{HELIX}/streams", headers=_broadcaster_headers(cfg), params=params) as resp:
+        if resp.status == 401:
+            invalidate_access_token(cfg, "broadcaster")
+        if resp.status != 200:
+            raise TwitchError(f"Stream-Status nicht abrufbar ({resp.status}).")
+        data = (await resp.json()).get("data") or []
+    return data[0] if data else None
+
+
 async def get_foreign_rewards(session: aiohttp.ClientSession, cfg: dict) -> list[dict]:
     """Belohnungen auf dem Kanal, die Tally nicht verwalten kann: von Hand im
     Twitch-Dashboard oder mit einer anderen Anwendung (andere Client-ID) angelegt.
@@ -387,9 +402,8 @@ def limit_of(reward: dict) -> str:
     return "none"
 
 
-async def update_reward_limit(session: aiohttp.ClientSession, cfg: dict, reward_id: str, limit: str) -> dict:
-    """Ändert die Einlöse-Grenze einer (von Tally angelegten) Belohnung."""
-    fields = limit_fields(limit)
+async def update_reward(session: aiohttp.ClientSession, cfg: dict, reward_id: str, fields: dict) -> dict:
+    """Ändert Felder einer (von Tally angelegten) Belohnung, z. B. ``is_enabled``."""
     if not await ensure_valid_token(session, cfg, "broadcaster"):
         raise TwitchError("Broadcaster-Token ungültig.")
     params = {"broadcaster_id": cfg["broadcaster"]["user_id"], "id": reward_id}
@@ -397,11 +411,21 @@ async def update_reward_limit(session: aiohttp.ClientSession, cfg: dict, reward_
                              headers=_broadcaster_headers(cfg, json=True), params=params, json=fields) as resp:
         text = await resp.text()
         if resp.status == 200:
-            log.info("Einlöse-Grenze von Reward %s: %s.", reward_id, REDEEM_LIMITS[limit])
             return (await _json(text)).get("data", [{}])[0]
+        if resp.status == 401:
+            invalidate_access_token(cfg, "broadcaster")
         if resp.status == 403:
             raise TwitchError("Diese Belohnung wurde nicht von Tally angelegt und kann nur auf Twitch geändert werden.")
+        if resp.status == 404:
+            raise TwitchError("Die Belohnung gibt es auf Twitch nicht mehr.")
         raise TwitchError(f"Belohnung ändern fehlgeschlagen ({resp.status}): {text}")
+
+
+async def update_reward_limit(session: aiohttp.ClientSession, cfg: dict, reward_id: str, limit: str) -> dict:
+    """Ändert die Einlöse-Grenze einer (von Tally angelegten) Belohnung."""
+    reward = await update_reward(session, cfg, reward_id, limit_fields(limit))
+    log.info("Einlöse-Grenze von Reward %s: %s.", reward_id, REDEEM_LIMITS[limit])
+    return reward
 
 
 async def create_custom_reward(
@@ -412,9 +436,11 @@ async def create_custom_reward(
     prompt: str = "",
     require_input: bool = True,
     limit: str = "none",
+    enabled: bool = True,
 ) -> dict:
     """Legt einen Reward an. Existiert bereits einer mit gleichem Titel, wird
-    dieser zurückgegeben (keine Dublette)."""
+    dieser zurückgegeben (keine Dublette). ``enabled=False`` legt ihn
+    ausgeblendet an (Zuschauer sehen ihn erst nach dem Einblenden)."""
     if not await ensure_valid_token(session, cfg, "broadcaster"):
         raise TwitchError("Broadcaster-Token ungültig.")
 
@@ -437,6 +463,7 @@ async def create_custom_reward(
         "cost": int(cost),
         "prompt": prompt,
         "is_user_input_required": require_input,
+        "is_enabled": bool(enabled),
         **limit_fields(limit),
     }
     async with session.post(

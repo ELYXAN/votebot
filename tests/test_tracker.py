@@ -40,6 +40,7 @@ class FakePSN(psn.PSNClient):
         self.earned_state = {NP_PS5: {}, NP_PS3: {}}
         self.calls = []
         self.fail = None
+        self.level, self.gold, self.prog_b = 120, 10, 35
 
     async def get(self, url, params=None):
         self.calls.append(url)
@@ -51,6 +52,17 @@ class FakePSN(psn.PSNClient):
         if url.endswith("/trophyGroups") and "/users/" not in url:
             return {"trophyGroups": [{"trophyGroupId": "default", "trophyGroupName": "Hauptspiel"},
                                      {"trophyGroupId": "001", "trophyGroupName": "Federn-DLC"}]}
+        if url.endswith("/trophySummary"):
+            return {"trophyLevel": self.level, "progress": 40,
+                    "earnedTrophies": {"platinum": 3, "gold": self.gold, "silver": 20, "bronze": 50}}
+        if url.endswith("/trophyTitles") and "/users/" in url:
+            t = [{"npCommunicationId": NP_PS5, "trophyTitleName": "A", "trophyTitlePlatform": "PS5", "progress": 100},
+                 {"npCommunicationId": NP_PS3, "trophyTitleName": "B", "trophyTitlePlatform": "PS3", "progress": self.prog_b}]
+            return {"trophyTitles": t, "totalItemCount": 2}
+        if url.endswith("/profile2"):
+            return {"profile": {"accountId": "111", "onlineId": "Streamer",
+                                "avatarUrls": [{"size": "s", "avatarUrl": "https://a.playstation.net/s.png"},
+                                               {"size": "l", "avatarUrl": "https://a.playstation.net/l.png"}]}}
         if "/users/" in url and url.endswith("/trophyGroups/all/trophies"):
             np_id = url.split("/npCommunicationIds/")[1].split("/")[0]
             state = self.earned_state[np_id]
@@ -395,3 +407,212 @@ def test_token_request_authenticates_app():
     kind, value = seen[0].split(" ", 1)
     assert kind == "Basic"
     assert base64.b64decode(value).decode() == f"{psn.CLIENT_ID}:{psn.APP_TAG}"
+
+
+# --- Schutz vor zu vielen PSN-Anfragen -----------------------------------------
+
+def _ready(c):
+    import time as _t
+    c._access, c._access_exp = "acc", _t.time() + 3600
+    return c
+
+
+def test_budget_stops_before_sony_is_asked(monkeypatch):
+    monkeypatch.setattr(psn, "BUDGET_MAX", 3)
+    c, script, _ = client_with(lambda *a: FakeResp(200, {"ok": True}))
+    _ready(c)
+    for _ in range(3):
+        assert run(c.get("https://m.np.playstation.com/api/x")) == {"ok": True}
+    with pytest.raises(psn.PSNRateLimit) as e:
+        run(c.get("https://m.np.playstation.com/api/x"))
+    assert len(script["log"]) == 3                    # vierte Anfrage ging nie raus
+    assert 0 < e.value.retry_after <= psn.BUDGET_WINDOW
+    assert c.budget()["used"] == 3 and c.budget()["max"] == 3
+
+
+def test_budget_frees_up_after_window(monkeypatch):
+    monkeypatch.setattr(psn, "BUDGET_MAX", 1)
+    c, script, _ = client_with(lambda *a: FakeResp(200, {"ok": True}))
+    _ready(c)
+    run(c.get("https://m.np.playstation.com/api/x"))
+    c._sent[0] -= psn.BUDGET_WINDOW                  # Anfrage liegt 15 Minuten zurück
+    assert run(c.get("https://m.np.playstation.com/api/x")) == {"ok": True}
+
+
+def test_429_pauses_all_requests_and_respects_retry_after():
+    calls = {"n": 0}
+
+    def handler(method, url, kw):
+        calls["n"] += 1
+        return FakeResp(429, headers={"Retry-After": "600"})
+
+    c, script, _ = client_with(handler)
+    _ready(c)
+    with pytest.raises(psn.PSNRateLimit) as e:
+        run(c.get("https://m.np.playstation.com/api/x"))
+    assert e.value.retry_after == 600
+    with pytest.raises(psn.PSNRateLimit):
+        run(c.get("https://m.np.playstation.com/api/andere"))
+    assert calls["n"] == 1                            # während der Pause kein Kontakt zu Sony
+    assert 590 < c.budget()["paused_for"] <= 600
+
+
+def test_429_backoff_grows_and_resets_after_success():
+    answers = []
+
+    def handler(method, url, kw):
+        return answers.pop(0)
+
+    c, _, _ = client_with(handler)
+    _ready(c)
+    waits = []
+    for _ in range(4):
+        answers.append(FakeResp(429))
+        with pytest.raises(psn.PSNRateLimit) as e:
+            run(c.get("https://m.np.playstation.com/api/x"))
+        waits.append(e.value.retry_after)
+        c._blocked_until = 0                          # Pause „abgelaufen“
+    assert waits == [120, 300, 900, 900]
+    answers.append(FakeResp(200, {"ok": True}))
+    run(c.get("https://m.np.playstation.com/api/x"))
+    answers.append(FakeResp(429))
+    with pytest.raises(psn.PSNRateLimit) as e:
+        run(c.get("https://m.np.playstation.com/api/x"))
+    assert e.value.retry_after == 120
+
+
+def test_rate_limit_is_kept_for_dashboard():
+    tr, client = make()
+    run(tr.select({"np_id": NP_PS5, "platform": "PS5", "name": "Testspiel"}))
+    tr.stop()
+    client.fail = psn.PSNRateLimit("Sicherheitsgrenze erreicht", 300)
+    with pytest.raises(psn.PSNRateLimit):
+        run(tr.sync())
+    snap = tr.snapshot()
+    assert "Sicherheitsgrenze" in snap["error"]
+    assert set(snap["budget"]) == {"used", "max", "window", "paused_for"}
+
+
+def test_buttons_have_cooldown():
+    tr, _ = make()
+    tr.cooldown("sync")
+    with pytest.raises(ValueError, match="kurz warten"):
+        tr.cooldown("sync")
+    tr.cooldown("now-playing")                        # anderer Knopf zählt getrennt
+    tr._clicks["sync"] -= 11
+    tr.cooldown("sync")
+
+
+# --- Offline-Pause ---------------------------------------------------------------
+
+def test_offline_pause_rules():
+    tr, _ = make()
+    assert not tr.paused_offline()                       # Stream-Status unbekannt -> weiter abfragen
+    tr.stream_live = lambda: False
+    tr.stream_offline_for = lambda: 5 * 60
+    assert not tr.paused_offline()                       # gerade erst offline -> noch 10 Min. weiter
+    tr.stream_offline_for = lambda: 11 * 60
+    assert tr.paused_offline()
+    tr.conf["only_live"] = False
+    assert not tr.paused_offline()                       # Schalter aus
+    tr.conf["only_live"] = True
+    tr.stream_live = lambda: True
+    assert not tr.paused_offline()
+
+
+def test_offline_pause_sends_no_requests(monkeypatch):
+    import asyncio
+    from votebot import tracker as tmod
+    monkeypatch.setattr(tmod, "OFFLINE_RECHECK", 0.02)
+    tr, client = make()
+
+    async def go():
+        await tr.select({"np_id": NP_PS5, "platform": "PS5", "name": "Testspiel"})
+        tr.stop()
+        tr.stream_live = lambda: False
+        tr.stream_offline_for = lambda: 3600
+        tr.conf["poll_seconds"] = 15
+        n = len(client.calls)
+        tr.set_active(True)
+        await asyncio.sleep(0.1)
+        assert len(client.calls) == n                    # offline: keine einzige Anfrage
+        assert tr.snapshot()["paused_offline"]
+        tr.stream_live = lambda: True                    # live -> sofort weiter
+        tr.presence_soon()
+        await asyncio.sleep(0.1)
+        assert len(client.calls) > n
+        tr.stop()
+    run(go())
+
+
+# --- Profil-Overlay -----------------------------------------------------------------
+
+def test_profile_refresh_and_seq():
+    tr, client = make()
+    p = run(tr.refresh_profile())
+    assert p["online_id"] == "Streamer" and p["avatar"].endswith("/l.png")
+    assert p["level"] == 120 and p["total"] == 83 and tr.profile_seq == 1
+    assert p["completion"] == 67.5                  # (100 + 35) / 2
+    n = len(client.calls)
+    run(tr.refresh_profile())                       # gleicher Stand: seq bleibt
+    assert tr.profile_seq == 1
+    assert len(client.calls) == n + 2               # Stand + Spieleliste; Name/Bild nur beim ersten Mal
+    client.prog_b = 36
+    run(tr.refresh_profile())                       # nur Completion geändert: Overlay zeichnet neu
+    assert tr.profile_seq == 2 and tr.profile["completion"] == 68.0
+    tr.conf["profile_overlay"]["completion"] = False
+    n = len(client.calls)
+    run(tr.refresh_profile())
+    assert len(client.calls) == n + 1               # ohne Completion keine Spieleliste
+    client.gold = 11
+    run(tr.refresh_profile())
+    assert tr.profile_seq == 3 and tr.profile["earned"]["gold"] == 11
+
+
+def test_profile_stale_rules():
+    tr, client = make()
+    assert tr._profile_stale()                      # noch nichts da
+    run(tr.refresh_profile())
+    assert not tr._profile_stale()                  # gerade geholt
+    tr._profile_at -= 400
+    assert tr._profile_stale()
+    tr.stream_live = lambda: False
+    tr.stream_offline_for = lambda: 3600
+    assert not tr._profile_stale()                  # offline: letzten Stand stehen lassen
+
+
+def test_profile_overlay_fetches_in_background_and_keeps_old_on_error():
+    import asyncio
+    tr, client = make()
+
+    async def go():
+        first = tr.profile_overlay()
+        assert first["profile"] is None
+        await asyncio.sleep(0.05)
+        assert tr.profile_overlay()["profile"]["level"] == 120
+        client.fail = psn.PSNError("weg")
+        tr._profile_at -= 400
+        tr.profile_overlay()
+        await asyncio.sleep(0.05)
+        d = tr.profile_overlay()
+        assert d["profile"]["level"] == 120 and d["error"]
+    run(go())
+
+
+def test_new_trophy_refreshes_profile_and_test_bumps():
+    import asyncio
+    tr, client = make()
+
+    async def go():
+        await tr.select({"np_id": NP_PS5, "platform": "PS5", "name": "Testspiel"})
+        tr.stop()
+        await tr.refresh_profile()
+        seq = tr.profile_seq
+        earn(client, NP_PS5, 2)
+        client.gold = 11
+        await tr.sync()
+        await asyncio.sleep(0.05)
+        assert tr.profile_seq == seq + 1 and tr.profile["earned"]["gold"] == 11
+        tr.test_profile()
+        assert tr.profile["earned"]["gold"] == 12 and tr.profile_seq == seq + 2
+    run(go())

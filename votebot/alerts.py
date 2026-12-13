@@ -22,9 +22,11 @@ RARITY_LABEL = {"common": "Häufig", "uncommon": "Ungewöhnlich", "rare": "Selte
 # Loot-Farben als Vorgabe, solange keine eigene Farbe gewählt ist.
 RARITY_COLOR = {"common": "#c8ced8", "uncommon": "#3ddc6b", "rare": "#308fff",
                 "epic": "#a349ff", "legendary": "#ff8800"}
-COUNTED_KINDS = ("vote", "random")
+COUNTED_KINDS = ("vote", "random", "advent")
 # Alle Belohnungen mit Einblendung: Votes, Trophy-Hour-Buchung, Spielvorschläge.
-ALERT_KINDS = ("vote", "random", "trophy_hour", "suggest_short", "suggest_long")
+ALERT_KINDS = ("vote", "random", "advent", "trophy_hour", "suggest_short", "suggest_long")
+# Geburtstags-Vote: keine Belohnung, eigene feste Einblendung (an/aus unter cfg["birthday"]["alert"]).
+BIRTHDAY_COLOR = "#ff5fa2"
 SUGGEST_LABEL = {"suggest_short": "Platin Playlist (kurz)", "suggest_long": "Platin Playlist"}
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 EVENT_KEEP = 30
@@ -38,7 +40,7 @@ def default_rarity(reward: dict) -> str:
     kind = reward.get("kind")
     if kind == "random":
         return "auto"
-    if kind == "trophy_hour":
+    if kind in ("trophy_hour", "advent"):
         return "epic"
     if kind == "suggest_long":
         return "rare"
@@ -134,16 +136,28 @@ class VoteAlerts:
         return event
 
     def push(self, *, reward_id: str | None, user: str, game: str, weight: int, result: dict,
-             boost: int = 1, test: bool = False) -> dict | None:
+             boost: int = 1, advent: int = 0, test: bool = False) -> dict | None:
         """Einblendung für einen verbuchten Vote anlegen (``None``, wenn aus)."""
         base = max(1, weight // max(1, boost))
         ev = self._base(reward_id, COUNTED_KINDS, test, base_roll=base)
         if not ev:
             return None
         ev.update({"user": str(user), "game": game, "votes": int(weight), "base": base, "boost": int(boost),
-                   "random": ev["kind"] == "random",
+                   "random": ev["kind"] == "random", "advent": int(advent or 0),
                    "rank": int(result.get("rank") or 0), "total": int(result.get("new_votes") or 0)})
         return self._emit(ev)
+
+    def push_birthday(self, *, user: str, game: str, weight: int, result: dict,
+                      test: bool = False) -> dict | None:
+        """Geburtstags-Vote (über das Dashboard gutgeschrieben): immer legendär, in Pink."""
+        if not self.settings.get("enabled"):
+            return None
+        self.seq += 1
+        return self._emit({"seq": self.seq, "ts": time.time(), "test": test, "kind": "birthday",
+                           "reward": "Geburtstag", "rarity": "legendary", "rarity_label": "Geburtstag",
+                           "color": BIRTHDAY_COLOR, "user": str(user), "game": game, "votes": int(weight),
+                           "base": int(weight), "boost": 1, "random": False, "advent": 0,
+                           "rank": int(result.get("rank") or 0), "total": int(result.get("new_votes") or 0)})
 
     def push_booking(self, *, reward_id: str | None, user: str, psn: str, position: int, number: int,
                      test: bool = False) -> dict | None:
@@ -177,12 +191,17 @@ class VoteAlerts:
         elif kind in SUGGEST_LABEL:
             ev = self.push_suggestion(reward_id=reward_id, user="Testzuschauer", game="Beispielspiel", test=True)
         else:
+            n = 0
             if kind == "random":
                 weight = int((self.cfg.get("random_vote") or {}).get("max", 20))
+            elif kind == "advent":
+                from . import advent
+                n = advent.current_advent(advent.stream_day())
+                weight = advent.points_for(self.cfg, n)
             else:
                 weight = int(reward.get("weight") or 1)
             ev = self.push(reward_id=reward_id, user="Testzuschauer", game=game, weight=weight,
-                           result={"rank": 1, "new_votes": 1234}, test=True)
+                           result={"rank": 1, "new_votes": 1234}, advent=n, test=True)
         return ev or {}
 
     def overlay(self) -> dict:

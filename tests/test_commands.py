@@ -24,7 +24,7 @@ def test_votes_and_help(bot):
     bot.stats["voters"] = {"Viewer1": {"count": 3, "weight": 24, "games": {"God of War 3": 20, "Bayonetta": 4}}}
     assert run(bot.commands.handle(ev("!votes"))) == \
         "Du hast in dieser Session 3× gevotet, zusammen 24 Punkte: God of War 3 (20), Bayonetta (4)."
-    assert run(bot.commands.handle(ev("!TALLY", uid="2"))).startswith("Tally-Befehle")
+    assert run(bot.commands.handle(ev("!TALLY", uid="2"))).startswith("📋 Tally-Befehle")
     assert run(bot.commands.handle(ev("hallo !top", uid="3"))) is None
 
 

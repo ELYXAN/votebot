@@ -155,6 +155,7 @@ function applyStatus(s) {
   setBadge("nav-games", bot.suggestions_open);
   if (changed("th-version", bot.trophy_version)) loadTrophy();
   if (changed("sug-version", bot.suggestions_version)) loadSuggestions();
+  birthdaysChanged(bot.birthdays_due || [], bot.birthdays_version);
 
   const st = bot.stats || {};
   _kpi.status = s;
@@ -198,6 +199,18 @@ function applyStatus(s) {
   $("cmd-warn").classList.toggle("hidden",
     !cmdOn || !(s.status && s.status.chat) || (s.status.chat_read_scope && cmdState !== "missing_scope"));
   setText("cmd-state", !cmdOn ? "" : ({ live: "· aktiv", connecting: "· verbindet…", missing_scope: "· Berechtigung fehlt" }[cmdState] || ""));
+  // PSN-Anmeldung läuft bald ab (Trophy-Tracker) - rechtzeitig neu verknüpfen.
+  const pt = s.psn_token || {};
+  $("psn-token-warn").classList.toggle("hidden", !pt.warn);
+  if (pt.warn) setText("psn-token-txt", pt.expired
+    ? "Die PSN-Anmeldung für den Trophy-Tracker ist abgelaufen und ließ sich nicht automatisch erneuern. Bitte unter Trophy-Tracker → PSN-Konto neu verknüpfen (dauert eine Minute)."
+    : `Tally konnte die PSN-Anmeldung für den Trophy-Tracker nicht automatisch erneuern. Sie läuft ${pt.days_left === 0 ? "heute" : pt.days_left === 1 ? "morgen" : `in ${pt.days_left} Tagen`} ab – bitte einmal neu verknüpfen, damit der Tracker nicht mitten im Stream ausfällt.`);
+  // Auto-Start bei Streamstart: Status unter dem Schalter
+  const sa = s.stream_auto || {};
+  setText("set-stream-status", !(sa.start || sa.stop) ? ""
+    : sa.error ? ` Twitch nicht erreichbar: ${sa.error}`
+    : sa.stop_in != null ? ` Stream ist offline – Tally stoppt in ${Math.ceil(sa.stop_in / 60)} Min.`
+    : sa.live === true ? " Gerade: live." : sa.live === false ? " Gerade: offline." : "");
   const needsReauth = s.status && s.status.chat && !s.status.chat_scope;
   $("scope-warn").classList.toggle("hidden", !needsReauth);
 
@@ -207,6 +220,8 @@ function applyStatus(s) {
     $("set-score").value = (s.matching && s.matching.min_match_score) || 80;
     $("set-manual-user").value = s.manual_vote_user || "Dashboard";
     $("set-autostart").checked = !!s.autostart_bot;
+    $("set-stream-start").checked = !!sa.start;
+    $("set-stream-stop").checked = !!sa.stop;
     $("set-refund").checked = s.refund_unmatched !== false;
     $("set-commands").checked = s.chat_commands !== false;
     $("set-update").checked = s.update_check !== false;
@@ -942,6 +957,7 @@ async function saveSettings() {
       min_match_score: Number($("set-score").value),
       manual_vote_user: $("set-manual-user").value.trim(),
       autostart_bot: $("set-autostart").checked,
+      stream_auto: { start: $("set-stream-start").checked, stop: $("set-stream-stop").checked },
       refund_unmatched: $("set-refund").checked,
       chat_commands: $("set-commands").checked,
       update_check: $("set-update").checked,
@@ -1247,7 +1263,7 @@ $("sug-list").addEventListener("click", async (ev) => {
 });
 
 // --- Navigation: Bereiche als Tabs (Adresse #dashboard, #votes, …) ---
-const VIEWS = ["dashboard", "votes", "games", "trophy", "tracker", "deaths", "chat", "history", "log", "settings"];
+const VIEWS = ["dashboard", "votes", "games", "trophy", "tracker", "deaths", "community", "chat", "history", "log", "settings"];
 let _prefilling = false;   // Einstellungen werden gerade vorbefüllt -> nicht speichern
 
 // Adresse: #bereich oder #bereich/unterbereich (z. B. #settings/rewards).
@@ -1283,6 +1299,8 @@ function showView(hash) {
   trackerViewChanged(name, pane);
   deathsViewChanged(name, pane);
   voteAlertsViewChanged(name, pane);
+  specialVotesViewChanged(name, pane);
+  communityViewChanged(name, pane);
   chatViewChanged(name, pane);
   if (name === "games") { loadSuggestions(); loadPlayed(); }
   if (name === "history") loadSessions();

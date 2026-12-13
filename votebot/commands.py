@@ -8,7 +8,8 @@
 - ``!trophies``          Trophäen-Stand im aktuellen Spiel (Trophy-Tracker, auch ``!trophäen``)
 - ``!death``             Tod zählen (Mods/VIPs/Streamer, auch ``!tod``); ``!death -1`` zieht einen ab
 - ``!deaths``            Tode im aktuellen Spiel (Death Counter, auch ``!tode``)
-- ``!tally``             Übersicht der Befehle (auch ``!befehle``)
+- ``!befehle``           Alle Befehle (auch ``!tally``, ``!hilfe``); ``!befehle <Befehl>`` erklärt einen
+- ``!psn``, ``!stats``, ``!plat`` …  PSN-Trophäen der Zuschauer (siehe ``community.py``)
 
 Die Nachrichten kommen per EventSub (``channel.chat.message``) an. Antworten
 gehen als Antwort auf die Nachricht des Zuschauers in den Chat. Eine kurze
@@ -56,7 +57,7 @@ class ChatCommands:
             "!trophies": self.cmd_tracker, "!trophäen": self.cmd_tracker, "!trophaeen": self.cmd_tracker,
             "!death": self.cmd_death, "!tod": self.cmd_death, "!died": self.cmd_death,
             "!deaths": self.cmd_deaths, "!tode": self.cmd_deaths, "!deathcount": self.cmd_deaths,
-            "!tally": self.cmd_help, "!befehle": self.cmd_help,
+            "!tally": self.cmd_help, "!befehle": self.cmd_help, "!hilfe": self.cmd_help,
         }
 
     def parse(self, text: str) -> tuple[str, str] | None:
@@ -66,7 +67,11 @@ class ChatCommands:
             return None
         cmd, _, arg = text.partition(" ")
         cmd = cmd.lower()
-        return (cmd, arg.strip()) if cmd in self.handlers else None
+        known = cmd in self.handlers or bool(self._community() and self._community().command(cmd))
+        return (cmd, arg.strip()) if known else None
+
+    def _community(self):
+        return getattr(self.bot, "community", None)
 
     def _cooldown(self, user_id: str, cmd: str, arg: str) -> bool:
         """True, wenn der Befehl gerade gesperrt ist; merkt sich sonst die Zeit."""
@@ -90,6 +95,10 @@ class ChatCommands:
         if not parsed:
             return None
         cmd, arg = parsed
+        if cmd not in self.handlers:          # PSN-Community (eigene Abklingzeit)
+            log.info("Chat-Befehl %s%s von %s.", cmd, f" {arg}" if arg else "",
+                     event.get("chatter_user_name"))
+            return await self._community().handle(cmd, arg, event)
         user_id = str(event.get("chatter_user_id") or "")
         # Zählende Mods nicht ausbremsen: doppelte Meldungen fasst der Death Counter selbst zusammen.
         counting = self.handlers[cmd] == self.cmd_death and self._may_count(event)
@@ -227,14 +236,49 @@ class ChatCommands:
         d = self._deaths()
         return d.summary_text() if d else None
 
-    async def cmd_help(self, arg: str, event: dict) -> str:
-        th = " · !th (dein Platz in der Trophy Hour)" if self._trophy_enabled() else ""
+    def _help_entries(self) -> list[tuple[str, list[tuple[str, str, str]]]]:
+        """Eingeschaltete Befehle nach Bereich: [(Bereich, [(Name, Schreibweise, Erklärung)])]."""
+        groups = [("Votes", [
+            ("top", "!top", "die aktuelle Rangliste der Spiele (z. B. !top 5)."),
+            ("rang", "!rang <Spiel>", "Platz und Votes eines Spiels."),
+            ("info", "!info <Spiel>", "Plattform, Besonderheiten und Platz eines Spiels."),
+            ("votes", "!votes", "deine Votes in dieser Session.")])]
+        if self._trophy_enabled():
+            groups.append(("Trophy Hour", [("th", "!th", "dein Platz in der Trophy-Hour-Warteschlange.")]))
         tracker = self._tracker()
-        tr = " · !trophies (Trophäen im aktuellen Spiel)" if tracker and tracker.title else ""
-        dc = " · !deaths (Tode im aktuellen Spiel)" if self._deaths() else ""
-        return ("Tally-Befehle: !top (Rangliste) · !rang <Spiel> (Platz eines Spiels) · "
-                "!info <Spiel> (Details) · !votes (deine Votes in dieser Session)" + th + tr + dc)
+        if tracker and tracker.title:
+            groups.append(("Trophäen", [("trophies", "!trophies", "der Trophäen-Stand im Spiel, das gerade läuft.")]))
+        d = self._deaths()
+        if d:
+            groups.append(("Death Counter", [
+                ("deaths", "!deaths", "die Tode im aktuellen Spiel."),
+                ("death", "!death", "zählt einen Tod (nur " + {"everyone": "alle", "mods_vips": "Mods und VIPs"}
+                 .get(d.conf.get("chat_permission"), "Mods") + "), !death -1 zieht einen ab.")]))
+        com = self._community()
+        if com and com.active_commands():
+            from .community import HELP
+            groups.append(("PSN", [(c, *HELP[c]) for c in com.active_commands()]))
+        return groups
 
+    async def cmd_help(self, arg: str, event: dict) -> str:
+        groups = self._help_entries()
+        want = arg.strip().lower().lstrip("!")
+        if want:
+            want = {"tally": "befehle", "trophäen": "trophies", "trophaeen": "trophies", "tod": "death",
+                    "tode": "deaths", "trophyhour": "th", "rank": "rang", "platz": "rang", "platin": "plat",
+                    "platins": "plat", "profil": "stats", "vs": "vergleich", "completion": "fortschritt"}.get(want, want)
+            for _, items in groups:
+                for name, usage, text in items:
+                    if name == want:
+                        return f"ℹ️ {usage}: {text}"
+            return f"Den Befehl !{want[:30]} kenne ich nicht. Alle Befehle siehst du mit !befehle."
+        parts = []
+        for title, items in groups:
+            names = " ".join(usage.replace(" [Spiel]", "").replace(" <PSN-Name>", "") if title == "PSN" else
+                             usage.split(" ")[0] for _, usage, _ in items)
+            parts.append(f"{title}: {names}")
+        msg = "📋 Tally-Befehle · " + " · ".join(parts) + " · Erklärung: !befehle <Befehl>"
+        return msg[:480]
 
 def _de_date(iso: str) -> str:
     """2026-11-28 -> 28.11.2026 (andere Texte unverändert)."""

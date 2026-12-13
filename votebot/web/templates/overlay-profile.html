@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Tally – PSN-Profil</title>
+  <!-- OBS-Browserquelle: http://localhost:17563/overlay/profile
+       Optional per Adresse überschreiben: ?layout=card|bar|compact&scale=50-200&transparent=1 -->
+  <style>
+    :root {
+      --plat: #a9d4ff; --gold: #ffc94a; --silver: #dfe5ee; --bronze: #e8955a;
+      --panel: linear-gradient(160deg, rgba(34,39,54,.92), rgba(18,21,30,.9));
+      --edge: rgba(255,255,255,.16);
+      --grad: linear-gradient(90deg, #34d6c6, #4a9eff, #8b7bff, #ff6fb5, #ffa24a);
+    }
+    * { box-sizing: border-box; }
+    /* Nur das Fenster schneidet ab, nicht body (sonst kappt body bei Größe > 100 %). */
+    html { overflow: hidden; }
+    html, body { margin: 0; background: transparent; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f3f6fb;
+           -webkit-font-smoothing: antialiased; padding: 34px 14px 14px; }   /* oben Platz für „+1“ */
+    #root { transform-origin: top left; width: max-content; }
+    .hidden { display: none !important; }
+    .cup { width: 1em; height: 1em; flex: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+
+    /* --- Karte ------------------------------------------------------------ */
+    .card {
+      display: grid; grid-template-columns: auto 1fr; gap: 12px 16px; align-items: center;
+      padding: 14px 20px 14px 14px; border-radius: 24px; background: var(--panel); border: 1px solid var(--edge);
+      box-shadow: 0 14px 36px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.18); min-width: 380px;
+    }
+    .ava { position: relative; width: 74px; height: 74px; flex: none; }
+    .ava .ring { position: absolute; inset: 0; border-radius: 50%; padding: 3px; background: var(--grad); }
+    .ava .ring > div { width: 100%; height: 100%; border-radius: 50%; overflow: hidden; background: #1c2230;
+                       display: grid; place-items: center; font-size: 30px; font-weight: 800; color: #c9d2e3; }
+    .ava img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .lvl-badge {
+      position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); padding: 2px 9px; border-radius: 999px;
+      font-size: 13px; font-weight: 850; font-variant-numeric: tabular-nums; white-space: nowrap;
+      background: #111621; border: 1px solid rgba(255,255,255,.22); box-shadow: 0 3px 10px rgba(0,0,0,.5);
+    }
+    .head { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .name { font-size: 20px; font-weight: 780; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px;
+            text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+    .lvl { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; color: #b7c0cf; white-space: nowrap; }
+    .lvl b { color: #f3f6fb; font-variant-numeric: tabular-nums; }
+    .bar { position: relative; flex: 1; min-width: 120px; height: 8px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
+    .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--grad); transition: width 1s cubic-bezier(.2,.8,.3,1); }
+    .types { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; padding-top: 10px; }
+    .card:not(.bar-layout) .lvl-txt { display: none; }   /* Karte: Level steht schon in der Plakette */
+    .t { position: relative; display: flex; align-items: center; gap: 6px; font-size: 21px; font-weight: 800;
+         font-variant-numeric: tabular-nums; text-shadow: 0 2px 6px rgba(0,0,0,.5); }
+    .t .cup { font-size: 24px; }
+    .sums { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+    .sums:empty { display: none; }
+    .card:not(.bar-layout):not(.compact-layout) { max-width: 600px; }
+    .card:not(.bar-layout):not(.compact-layout) .types { flex-wrap: wrap; row-gap: 8px; }
+    .sum { font-size: 13px; font-weight: 700; color: #b7c0cf; white-space: nowrap; }
+    .sum b { color: #f3f6fb; font-size: 15px; font-variant-numeric: tabular-nums; }
+    .sum + .sum { margin-left: 0; padding-left: 12px; border-left: 1px solid rgba(255,255,255,.18); }
+    .sum.comp b { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+    /* --- Leiste ----------------------------------------------------------- */
+    .card.bar-layout { display: flex; gap: 14px; padding: 7px 20px 7px 7px; border-radius: 999px; min-width: 0; }
+    .bar-layout .ava { width: 44px; height: 44px; }
+    .bar-layout .ava .ring { padding: 2px; }
+    .bar-layout .ava .ring > div { font-size: 18px; }
+    .bar-layout .lvl-badge { display: none; }
+    .bar-layout .head { flex-direction: row; align-items: center; gap: 10px; }
+    .bar-layout .name { font-size: 16px; max-width: 170px; }
+    .bar-layout .lvl .bar { min-width: 56px; width: 56px; flex: none; }
+    .bar-layout #lvl-pct { display: none; }
+    .bar-layout .types { padding: 0; gap: 12px; }
+    .bar-layout .t { font-size: 17px; }
+    .bar-layout .t .cup { font-size: 19px; }
+    .bar-layout .sums { margin-left: 2px; }
+
+    /* --- Kompakt: nur die Zahlen ------------------------------------------- */
+    .card.compact-layout { display: flex; padding: 8px 20px; border-radius: 999px; min-width: 0; }
+    .compact-layout .ava, .compact-layout .head { display: none; }
+    .compact-layout .types { padding: 0; gap: 16px; }
+    .compact-layout .sums { margin-left: 4px; }
+
+    /* --- Transparent: ohne Kasten, Schrift mit Schatten ---------------------- */
+    body.clear .card { background: none; border-color: transparent; box-shadow: none; }
+    body.clear { text-shadow: 0 0 2px #000, 0 0 4px rgba(0,0,0,.95), 0 1px 3px rgba(0,0,0,.95), 0 2px 12px rgba(0,0,0,.75), 0 0 18px rgba(0,0,0,.45); }
+    body.clear .sum { color: #f3f6fb; }
+    body.clear .cup { filter: drop-shadow(0 0 2px #000) drop-shadow(0 2px 4px rgba(0,0,0,.8)); }
+    body.clear .sum + .sum { border-left-color: rgba(255,255,255,.35); }
+    body.clear .sum.comp b { background: none; color: #fff; }
+    body.clear .bar { background: rgba(0,0,0,.45); box-shadow: 0 0 0 1px rgba(255,255,255,.14); }
+    body.clear .ava .ring { box-shadow: 0 3px 12px rgba(0,0,0,.6); }
+
+    /* --- Animation bei neuer Trophäe --------------------------------------- */
+    .t.up { animation: pop .9s cubic-bezier(.3,1.6,.5,1); }
+    .t.up .cup { animation: shine 1.6s ease-out; }
+    @keyframes pop { 30% { transform: scale(1.32); } }
+    @keyframes shine { 20% { filter: drop-shadow(0 0 6px var(--c)) drop-shadow(0 0 14px var(--c)); } }
+    .plus { position: absolute; left: 50%; top: -6px; font-size: 17px; font-weight: 850; color: var(--c); pointer-events: none;
+            text-shadow: 0 0 3px rgba(0,0,0,.9), 0 2px 10px rgba(0,0,0,.5); animation: float-up 1.6s ease-out forwards; }
+    @keyframes float-up {
+      0% { opacity: 0; transform: translate(-50%, 6px) scale(.5); }
+      18% { opacity: 1; transform: translate(-50%, -8px) scale(1.15); }
+      100% { opacity: 0; transform: translate(-50%, -34px) scale(1); }
+    }
+    .lvl-up .lvl-badge, .lvl-up .lvl b { animation: lvl 1.8s ease-out; }
+    @keyframes lvl { 20% { color: #fff; box-shadow: 0 0 0 2px #8b7bff, 0 0 22px #8b7bff; transform: translateX(-50%) scale(1.18); } }
+    .lvl b { display: inline-block; }
+  </style>
+</head>
+<body>
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+    <defs>
+      <linearGradient id="g-platinum" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4fbff"/><stop offset=".4" stop-color="#b9dcff"/><stop offset=".6" stop-color="#7fa6d6"/><stop offset="1" stop-color="#dff0ff"/></linearGradient>
+      <linearGradient id="g-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset=".4" stop-color="#ffc94a"/><stop offset=".6" stop-color="#b9821b"/><stop offset="1" stop-color="#ffe08a"/></linearGradient>
+      <linearGradient id="g-silver" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".4" stop-color="#e3e8ef"/><stop offset=".6" stop-color="#8e98a9"/><stop offset="1" stop-color="#f5f7fa"/></linearGradient>
+      <linearGradient id="g-bronze" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe0c4"/><stop offset=".4" stop-color="#eea46a"/><stop offset=".6" stop-color="#9d5527"/><stop offset="1" stop-color="#f6bb88"/></linearGradient>
+    </defs>
+    <symbol id="cup" viewBox="0 0 24 24">
+      <path d="M7.2 5.2H4.6a.9.9 0 0 0-.9 1c.2 2.6 1.6 4.4 4 4.9M16.8 5.2h2.6a.9.9 0 0 1 .9 1c-.2 2.6-1.6 4.4-4 4.9" style="fill:none;stroke:var(--f)" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M6.8 3.2h10.4v4.3a5.2 5.2 0 0 1-10.4 0z" style="fill:var(--f)"/>
+      <path d="M10.8 12.5h2.4l.5 3.6h-3.4z" style="fill:var(--f)"/>
+      <rect x="7.6" y="16" width="8.8" height="2.2" rx=".7" style="fill:var(--f)"/>
+      <rect x="6.2" y="18.6" width="11.6" height="2.4" rx=".9" style="fill:var(--f)"/>
+    </symbol>
+  </svg>
+
+  <div id="root">
+    <div class="card hidden" id="card">
+      <div class="ava" id="ava"><div class="ring"><div id="ava-in"></div></div><span class="lvl-badge" id="lvl-badge"></span></div>
+      <div class="head">
+        <div class="name" id="name"></div>
+        <div class="lvl" id="lvl"><span class="lvl-txt">Lv <b id="lvl-num"></b></span><span class="bar"><i id="lvl-bar"></i></span><span id="lvl-pct"></span></div>
+      </div>
+      <div class="types" id="types"></div>
+    </div>
+  </div>
+
+  <script>
+    const url = new URLSearchParams(location.search);
+    const $ = (id) => document.getElementById(id);
+    const fmt = (n) => Number(n || 0).toLocaleString("de-DE");
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const TYPES = ["platinum", "gold", "silver", "bronze"];
+    const COLOR = { platinum: "var(--plat)", gold: "var(--gold)", silver: "var(--silver)", bronze: "var(--bronze)" };
+    const cup = (t) => `<svg class="cup" style="--f:url(#g-${t})" viewBox="0 0 24 24"><use href="#cup"/></svg>`;
+    // Nur Bilder von Sony-Servern - die Adresse kommt von PSN.
+    const img = (u) => /^https?:\/\/[a-z0-9.-]+\.(playstation\.(net|com)|sonyentertainmentnetwork\.com)\//i.test(u || "") ? u : "";
+    let lastSeq = null, last = null, avatar = null;
+
+    function opts(s) {
+      const o = { ...(s || {}) };
+      if (url.has("layout")) o.layout = url.get("layout");
+      if (url.has("scale")) o.scale = Number(url.get("scale"));
+      if (url.has("transparent")) o.transparent = url.get("transparent") !== "0";
+      o.layout = ["bar", "compact"].includes(o.layout) ? o.layout : "card";
+      return o;
+    }
+
+    function render(d) {
+      const p = d.profile, card = $("card");
+      if (!p) { card.classList.add("hidden"); return; }
+      const o = opts(d.settings);
+      card.classList.remove("hidden");
+      card.classList.toggle("bar-layout", o.layout === "bar");
+      card.classList.toggle("compact-layout", o.layout === "compact");
+      document.body.classList.toggle("clear", !!o.transparent);
+      $("root").style.transform = `scale(${Math.max(50, Math.min(200, o.scale || 100)) / 100})`;
+
+      $("ava").classList.toggle("hidden", o.avatar === false);
+      const av = img(p.avatar);
+      if (av !== avatar) {
+        avatar = av;
+        $("ava-in").innerHTML = av ? `<img src="${esc(av)}" alt="" onerror="this.remove()">` : esc((p.online_id || "?").slice(0, 1).toUpperCase());
+      }
+      $("name").textContent = p.online_id || "";
+      $("lvl").classList.toggle("hidden", o.level === false);
+      $("lvl-badge").classList.toggle("hidden", o.level === false);
+      $("lvl-num").textContent = fmt(p.level);
+      $("lvl-badge").textContent = `Lv ${fmt(p.level)}`;
+      $("lvl-bar").style.width = Math.max(0, Math.min(100, p.progress)) + "%";
+      $("lvl-pct").textContent = `${p.progress} % bis Lv ${fmt(p.level + 1)}`;
+
+      // Neue Trophäen seit dem letzten Stand (nicht beim ersten Laden)
+      const fresh = lastSeq !== null && d.seq > lastSeq && last;
+      const up = fresh ? TYPES.filter(t => (p.earned[t] || 0) > (last.earned[t] || 0)) : [];
+      const levelUp = fresh && p.level > last.level;
+      $("types").innerHTML = TYPES.map(t =>
+        `<div class="t${up.includes(t) ? " up" : ""}" style="--c:${COLOR[t]}">${cup(t)}<span>${fmt(p.earned[t])}</span>` +
+        (up.includes(t) ? `<span class="plus">+${fmt(p.earned[t] - (last.earned[t] || 0))}</span>` : "") + "</div>").join("") +
+        '<div class="sums">' + (o.total !== false ? `<div class="sum"><b>${fmt(p.total)}</b> Trophäen</div>` : "") +
+        (o.completion !== false && p.completion != null
+          ? `<div class="sum comp"><b>${Number(p.completion).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %</b> Completion</div>` : "") + "</div>";
+      if (levelUp) {
+        card.classList.remove("lvl-up"); void card.offsetWidth; card.classList.add("lvl-up");
+        setTimeout(() => card.classList.remove("lvl-up"), 1900);
+      }
+      lastSeq = d.seq;
+      last = p;
+    }
+
+    async function tick() {
+      try {
+        const res = await fetch("/api/overlay/profile", { cache: "no-store" });
+        const d = await res.json();
+        // Nur neu zeichnen, wenn sich etwas geändert hat (sonst würde die Animation abgebrochen).
+        const key = JSON.stringify([d.seq, d.settings, d.profile && d.profile.avatar, !!d.profile]);
+        if (key !== tick.key) { tick.key = key; render(d); }
+      } catch (e) { /* Tally gerade nicht erreichbar: letzten Stand stehen lassen */ }
+      setTimeout(tick, 2000);
+    }
+    tick();
+  </script>
+</body>
+</html>

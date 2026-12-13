@@ -1463,13 +1463,16 @@ button.secondary:hover:not(:disabled), button.ghost:hover:not(:disabled), button
 .tr-type .trophy { margin: 0; top: 0; }
 .tr-type small { color: var(--muted); }
 .tr-hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: .45rem; }
+.tr-budget { margin-top: -.3rem; font-size: .76rem; font-variant-numeric: tabular-nums; cursor: help; }
+.tr-budget.warn { color: var(--yellow); }
 .tr-legacy { margin: 0 0 1.2rem; padding: .85rem 1.05rem; border-radius: 15px; font-size: .86rem; line-height: 1.5; color: var(--text-dim);
   background: rgba(127,139,255,0.10); border: 1px solid rgba(127,139,255,0.35); }
 .tr-legacy b { color: var(--text); }
 @media (max-width: 760px) {
   .tr-hero { grid-template-columns: auto minmax(0, 1fr); }
   .tr-hero-icon { height: 72px; min-width: 72px; max-width: 140px; }
-  .tr-hero-side { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
+  .tr-hero-side { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .tr-budget { margin-top: 0; }
 }
 
 /* Trophäen-Zeilen */
@@ -1534,6 +1537,24 @@ button.secondary:hover:not(:disabled), button.ghost:hover:not(:disabled), button
 .tr-ov-preview::after { content: "LIVE"; position: absolute; right: .8rem; bottom: .7rem; font-size: .64rem; font-weight: 800; letter-spacing: .1em;
   padding: .12rem .45rem; border-radius: 5px; background: #e91916; color: #fff; opacity: .85; pointer-events: none; }
 .tr-ov-preview iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+/* Platin-Feier: Vollbild-Quelle als 16:9-Vorschau (die Seite skaliert über vmin selbst) */
+.tr-plat-preview { height: auto; aspect-ratio: 16 / 9; }
+.tr-prof-preview { height: 250px; }
+
+/* Anderes Spiel erkannt (Trophy-Tracker) */
+.banner.tr-detect { color: var(--text); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  background: linear-gradient(120deg, rgba(52,214,198,.12), rgba(74,158,255,.12) 45%, rgba(139,123,255,.13));
+  border: 1px solid rgba(120,160,255,0.45); }
+.tr-detect-icon { height: 44px; width: auto; min-width: 44px; max-width: 80px; border-radius: 10px; object-fit: contain; flex: none; background: rgba(var(--ink),0.06); }
+.tr-detect .grow { line-height: 1.45; }
+@media (max-width: 760px) {
+  .banner.tr-detect { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .tr-detect-actions { grid-column: 1 / -1; }
+}
+.tr-detect .tr-plat { margin-left: .15rem; }
+.tr-detect-actions { display: flex; gap: .45rem; flex: 0 0 auto; }
+.warn-text { color: var(--yellow) !important; }
+.tr-presence-err { display: block; margin-top: .3rem; color: var(--yellow); }
 
 /* PSN-Konto */
 .tr-account { max-width: 980px; }
@@ -2104,3 +2125,91 @@ iframe { color-scheme: normal; }
 @media (min-width: 1100px) { .rw-layout { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 .rf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 640px) { .rf-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ===================== Geburtstage ===================== */
+.bd-add > input[type=text] { flex: 1 1 10rem; }
+.bd-date { display: flex; gap: .45rem; flex: 1 1 15rem; min-width: 0; }
+.bd-date .dd:first-child { flex: 0 0 6.2rem; }
+.bd-date .dd:last-child { flex: 1 1 8rem; min-width: 0; }
+.bd-date .dd .dd-btn { padding: .55rem .75rem; font-size: .88rem; }
+.bd-add > button { flex: none; white-space: nowrap; }
+.bd-item.due { background: linear-gradient(90deg, rgba(255,95,162,0.13), rgba(255,95,162,0.02) 70%); }
+.bd-item.due .li-lead { background: rgba(255,95,162,0.2); color: #ffb3d4; }
+.bd-item.due .li-lead small { color: #ffb3d4; }
+.bd-item.claimed .li-lead { color: var(--muted); }
+.bd-item .li-act button.small { white-space: nowrap; flex: none; }
+.bd-tag.due { background: rgba(255,95,162,0.2); color: #ffb3d4; }
+.bd-tag.soon { background: rgba(255,212,94,0.16); color: var(--t-yellow); }
+.bd-tag.done { background: rgba(95,224,138,0.14); color: var(--t-green); }
+.bd-give { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.bd-give .unm-select { flex: 1 1 14rem; }
+.bd-give button { flex: none; }
+.set-list.flat { background: none; border: 0; border-radius: 0; box-shadow: none; }
+.banner.bday { background: rgba(255,95,162,0.1); border: 1px solid rgba(255,95,162,0.45); color: #ffc6de; }
+.banner.bday b { color: var(--text); }
+.bday-ic { font-size: 1.25rem; line-height: 1; }
+:root[data-theme="light"] .banner.bday { color: #a3195b; }
+:root[data-theme="light"] .bd-tag.due, :root[data-theme="light"] .bd-item.due .li-lead,
+:root[data-theme="light"] .bd-item.due .li-lead small { color: #b0185f; }
+
+/* ===================== Weihnachten (Advent) ===================== */
+.tag.advent { background: rgba(80,200,120,0.18); color: var(--t-green); }
+.adv-status {
+  display: flex; align-items: center; gap: .85rem; padding: .9rem 1.1rem; margin-bottom: 1rem;
+  border-radius: 15px; background: rgba(var(--ink),0.035); border: 1px solid var(--edge-soft); box-shadow: var(--hi);
+}
+.adv-status.live { background: linear-gradient(90deg, rgba(80,200,120,0.16), rgba(230,60,60,0.06)); border-color: rgba(80,200,120,0.45); }
+.adv-ic { font-size: 1.6rem; line-height: 1; flex: none; }
+.adv-st-text { display: flex; flex-direction: column; gap: .15rem; flex: 1 1 auto; min-width: 0; }
+.adv-st-text b { font-size: .98rem; }
+.adv-st-text small { font-size: .82rem; color: var(--muted); }
+.adv-status > .tag { flex: none; }
+.adv-grid { display: grid; gap: .9rem; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: .4rem; }
+@media (max-width: 1100px) { .adv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .adv-grid { grid-template-columns: minmax(0, 1fr); } }
+.adv-card {
+  display: flex; flex-direction: column; gap: .35rem; padding: .95rem 1rem 1rem; border-radius: 15px;
+  background: rgba(var(--ink),0.035); border: 1px solid var(--edge-soft); box-shadow: var(--hi); min-width: 0;
+}
+.adv-card.today { border-color: rgba(80,200,120,0.6); background: linear-gradient(180deg, rgba(80,200,120,0.14), rgba(80,200,120,0.03)); }
+.adv-card.past { opacity: .62; }
+.adv-card.off .adv-n, .adv-card.off .adv-date, .adv-card.off .stepper { opacity: .45; }
+.adv-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.adv-n { font-weight: 700; font-size: .98rem; }
+.adv-date { font-size: .8rem; color: var(--muted); display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+.adv-when { font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; padding: .1rem .45rem;
+            border-radius: 999px; background: rgba(var(--ink),0.08); color: var(--text-dim); white-space: nowrap; }
+.adv-when.today { background: rgba(80,200,120,0.2); color: var(--t-green); }
+.adv-pts-label { margin: .45rem 0 .1rem; font-size: .74rem; color: var(--muted); font-weight: 650; }
+.adv-card .stepper { width: 100%; }
+.adv-layout { margin-top: .5rem; }
+@media (min-width: 1100px) { .adv-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.sr-status { display: block; margin-top: .3rem; color: var(--text-dim); font-weight: 600; }
+.sr-status:empty, .tr-presence-err:empty { display: none; }
+
+/* Spiel wählen: kompakte Leiste „Gerade gespielt“ über der Spieleliste */
+.tr-now-bar { display: flex; align-items: center; gap: .7rem; margin: .8rem 1.15rem .2rem; padding: .6rem .7rem .6rem .8rem; border-radius: 13px;
+  background: rgba(var(--ink),0.04); border: 1px solid var(--edge-soft); font-size: .84rem; color: var(--text-dim); line-height: 1.4; }
+.tr-now-ic { display: inline-flex; color: var(--text-dim); flex: none; }
+.tr-now-ic .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.tr-now-bar .grow { flex: 1; min-width: 0; }
+.tr-now-bar button { flex: none; }
+.tr-now-list:empty { display: none; }
+.tr-now-list { margin: .3rem 1.15rem .4rem; border: 1px solid var(--edge-soft); border-radius: 13px; overflow: hidden; }
+@media (max-width: 640px) { .tr-now-bar { flex-wrap: wrap; } .tr-now-bar button { width: 100%; } }
+
+/* ---------- PSN-Community ---------- */
+.li-lead.pc-plat { line-height: 1.05; font-size: .82rem; }
+.li-lead.pc-plat small { font-size: .66rem; font-weight: 700; color: var(--text-dim); }
+.li-tag.pc-tag { background: rgba(70,214,140,0.18); color: var(--t-green); }
+.pc-event .li-main b { white-space: normal; font-weight: 600; font-size: .86rem; }
+.pc-budget { padding: .9rem 1.15rem 1rem; }
+.pc-budget .pane-desc { margin: .65rem 0 0; }
+.pc-bar { position: relative; height: 10px; border-radius: 999px; background: rgba(var(--ink),0.08); overflow: hidden; }
+.pc-bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--grad); }
+.pc-bar i { position: absolute; right: 0; top: 0; bottom: 0;
+  background: repeating-linear-gradient(135deg, rgba(var(--ink),0.16) 0 4px, transparent 4px 8px); }
+.pc-live-state { display: flex; align-items: center; gap: .65rem; padding: .85rem 1.1rem; margin-bottom: 1rem; font-size: .9rem; font-weight: 600; }
+.pc-dot { width: .7rem; height: .7rem; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+.pc-live-state.on .pc-dot { background: var(--t-green); box-shadow: 0 0 0 4px rgba(70,214,140,0.18); }
+.pc-live-state.wait .pc-dot { background: var(--t-yellow); }

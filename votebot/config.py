@@ -74,8 +74,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     # Liste statt fixer Keys -> jederzeit erweiterbar.
     # kind: "vote" (zählt ins Sheet, festes ``weight``), "random" (zählt ins
-    # Sheet, Punkte zufällig im Bereich aus ``random_vote``) oder "ai"
-    # (OpenAI-Antwort im Chat).
+    # Sheet, Punkte zufällig im Bereich aus ``random_vote``), "advent"
+    # (Weihnachtsvote, Punkte je Advent aus ``advent``) oder "ai"
+    # (OpenAI-Antwort im Chat), außerdem Trophy Hour und Spielvorschläge.
     "rewards": [],
     "sheets": {
         "service_account_file": "service_account.json",
@@ -114,6 +115,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "tiktok": {"enabled": False, "username": ""},
         "overlay": {"max": 8, "fade": 0, "font": 18, "logos": True, "width": 420, "bg": True},
     },
+    # Weihnachtsvote (Belohnung vom Typ "advent"): Votes je Adventssonntag,
+    # einzeln abschaltbar. auto: Tally blendet die Belohnung am Adventssonntag
+    # auf Twitch ein und danach wieder aus (siehe advent.py).
+    "advent": {"auto": True, "points": [10, 20, 30, 40], "active": [True, True, True, True],
+               "announce": True, "announced": ""},
+    # Geburtstags-Vote: nur über das Dashboard (Geburtstage in birthdays.json).
+    "birthday": {"points": 55, "window_days": 7, "announce": True, "alert": True},
     # PSN-Zugang für den Trophy-Tracker (NPSSO + Tokens, alles geheim).
     "psn": {"npsso": "", "refresh_token": "", "refresh_expires_at": 0,
             "login_online_id": "", "login_account_id": ""},

@@ -129,8 +129,11 @@
       const chips = [];
       if (e.boost > 1) chips.push(`<span class="chip boost">Event ×${e.boost}</span>`);
       if (e.random) chips.push(`<span class="chip">🎲 gewürfelt ${fmt(e.base)}</span>`);
+      if (e.advent) chips.push(`<span class="chip">🎄 ${e.advent}. Advent</span>`);
+      const line = e.kind === "birthday" ? `🎂 <b>${esc(e.user)}</b> hat Geburtstag und wünscht sich`
+        : `<b>${esc(e.user)}</b> votet für`;
       return {
-        badge: `+${fmt(e.votes)}<small>VOTES</small>`, chips, line: `<b>${esc(e.user)}</b> votet für`, title: esc(e.game),
+        badge: `+${fmt(e.votes)}<small>VOTES</small>`, chips, line, title: esc(e.game),
         foot: `${e.rank ? `jetzt <b>Platz ${e.rank}</b> · ` : ""}<b>${fmt(e.total)}</b> Votes insgesamt`,
       };
     }

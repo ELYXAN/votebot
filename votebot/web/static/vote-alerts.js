@@ -53,6 +53,7 @@ function renderVoteAlerts() {
     const opts = (r.kind === "random" ? [`<option value="auto"${auto ? " selected" : ""}>Nach Würfelergebnis</option>`] : [])
       .concat(rar.map(x => `<option value="${x.key}"${x.key === a.rarity ? " selected" : ""}>${esc(x.label)}</option>`)).join("");
     const desc = r.kind === "random" ? "Random Vote · zufällige Punkte"
+      : r.kind === "advent" ? "Weihnachtsvote · Votes je Advent"
       : r.kind === "trophy_hour" ? "Trophy Hour · Einblendung bei jeder Buchung"
       : r.kind === "suggest_short" || r.kind === "suggest_long" ? "Spielvorschlag · Einblendung, sobald der Vorschlag eingeht"
       : `Vote · ${r.weight} Punkt${r.weight === 1 ? "" : "e"}`;
@@ -70,9 +71,9 @@ function renderVoteAlerts() {
     </div>`;
   };
   // Kategorien: Votes (nach Punkten, Random Vote zuletzt), Trophy Hour, Spielvorschläge (kurz vor lang)
-  const order = (r) => r.kind === "vote" ? Number(r.weight) || 1 : r.kind === "random" ? 1e6 : r.kind === "suggest_short" ? 0 : 1;
+  const order = (r) => r.kind === "vote" ? Number(r.weight) || 1 : r.kind === "random" ? 1e6 : r.kind === "advent" ? 2e6 : r.kind === "suggest_short" ? 0 : 1;
   const groups = [
-    ["Votes", "vote-ic", d.rewards.filter(r => r.kind === "vote" || r.kind === "random")],
+    ["Votes", "vote-ic", d.rewards.filter(r => r.kind === "vote" || r.kind === "random" || r.kind === "advent")],
     ["Trophy Hour", "th-ic", d.rewards.filter(r => r.kind === "trophy_hour")],
     ["Spielvorschläge", "sug-ic", d.rewards.filter(r => r.kind === "suggest_short" || r.kind === "suggest_long")],
   ].filter(([, , list]) => list.length);

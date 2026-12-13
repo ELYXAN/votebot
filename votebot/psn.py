@@ -31,6 +31,7 @@ import json
 import re
 import time
 import uuid
+from collections import deque
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
@@ -63,6 +64,21 @@ API_HEADERS = {
 }
 
 MIN_GAP = 1.0          # Sekunden zwischen zwei Anfragen an PSN (Sony drosselt sonst)
+# Sicherheitsgrenze: Sony nennt kein offizielles Limit; üblich (PSNAWP) sind
+# 300 Anfragen je 15 Minuten. Tally bleibt mit Abstand darunter, damit das
+# PSN-Konto des Streamers nie wegen zu vieler Anfragen gesperrt wird.
+BUDGET_MAX = 250
+BUDGET_WINDOW = 15 * 60
+# Meldet PSN trotzdem „zu viele Anfragen“ (429), pausiert Tally alle Anfragen
+# - mit jeder weiteren 429 länger (bzw. so lange, wie PSN per Retry-After sagt).
+THROTTLE_STEPS = (120, 300, 900)
+# Der Refresh-Token hält rund zwei Monate und verlängert sich beim Erneuern des
+# Access-Tokens NICHT (Sony gibt keinen länger gültigen zurück). Deshalb meldet
+# sich Tally rechtzeitig vorher mit dem gespeicherten NPSSO neu an und bekommt so
+# einen frischen Refresh-Token - der Streamer muss nichts tun. Nur wenn das nicht
+# klappt (NPSSO ungültig), warnt das Dashboard.
+RENEW_BEFORE = 7 * 86400      # so lange vor Ablauf erneuert Tally die Anmeldung
+KEEPALIVE_EVERY = 6 * 3600    # so oft prüft Tally, ob eine Erneuerung fällig ist
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 TYPES = ("platinum", "gold", "silver", "bronze")
 LEGACY = {"PS3", "PSVITA"}
@@ -82,6 +98,21 @@ class PSNPrivateError(PSNError):
 
 class PSNNotFound(PSNError):
     pass
+
+
+class PSNRateLimit(PSNError):
+    """Tally pausiert PSN-Anfragen (Sicherheitsgrenze oder 429 von PSN)."""
+
+    def __init__(self, message: str, retry_after: float) -> None:
+        super().__init__(message)
+        self.retry_after = max(1.0, float(retry_after))
+
+
+def _wait_text(seconds: float) -> str:
+    seconds = int(seconds + 0.999)
+    if seconds < 60:
+        return f"{seconds} s"
+    return f"{(seconds + 59) // 60} Min."
 
 
 def app_auth_header() -> str:
@@ -147,6 +178,11 @@ class PSNClient:
         self._lock = asyncio.Lock()       # Token-Erneuerung nur einmal gleichzeitig
         self._gap = asyncio.Lock()        # Anfragen nacheinander mit MIN_GAP Abstand
         self._last = 0.0
+        self._sent: deque[float] = deque()  # Zeitpunkte (monotonic) der letzten Anfragen
+        self._blocked_until = 0.0         # monotonic: bis dahin keine Anfragen (nach 429)
+        self.renew_error = ""             # automatische Erneuerung fehlgeschlagen (fürs Dashboard)
+        self._keepalive: asyncio.Task | None = None
+        self._strikes = 0                 # 429 in Folge -> längere Pause
         self._cid = str(uuid.UUID(int=uuid.getnode()))
         self._ids: dict[str, str] = {}    # PSN-ID (klein) -> accountId
         self.session_factory = lambda: aiohttp.ClientSession(timeout=TIMEOUT)
@@ -158,6 +194,83 @@ class PSNClient:
     @property
     def linked(self) -> bool:
         return bool(self.conf.get("refresh_token") or self.conf.get("npsso"))
+
+    def token_status(self) -> dict:
+        """Wie lange die Anmeldung noch hält und ob Tally sie selbst erneuern kann
+        (fürs Dashboard). Gewarnt wird nur, wenn die automatische Erneuerung nicht
+        möglich war - dann muss der Streamer einmal neu verknüpfen."""
+        empty = {"linked": False, "expires_at": None, "days_left": None, "warn": False, "expired": False,
+                 "auto_renew": False, "renewed_at": None, "renew_error": ""}
+        if not self.linked:
+            return empty
+        auto = bool(self.conf.get("npsso"))
+        exp = self.conf.get("refresh_expires_at")
+        out = {**empty, "linked": True, "auto_renew": auto, "renewed_at": self.conf.get("renewed_at"),
+               "renew_error": self.renew_error}
+        if not exp:
+            return out
+        left = float(exp) - time.time()
+        expired = left <= 0 and not (self._access and time.time() < self._access_exp)
+        return {**out, "expires_at": float(exp), "days_left": max(0, int(left // 86400)), "expired": expired,
+                "warn": bool(self.renew_error) or (left < RENEW_BEFORE and not auto)}
+
+    async def keep_alive(self) -> str:
+        """Anmeldung rechtzeitig vor Ablauf über den NPSSO erneuern.
+        Gibt "ok", "renewed", "failed" oder "unlinked" zurück."""
+        if not self.linked:
+            return "unlinked"
+        exp = float(self.conf.get("refresh_expires_at") or 0)
+        if exp - time.time() > RENEW_BEFORE:
+            return "ok"
+        npsso = self.conf.get("npsso")
+        if not npsso:
+            self.renew_error = "Kein NPSSO gespeichert, daher keine automatische Erneuerung möglich."
+            return "failed"
+        try:
+            async with self._lock:
+                await self._login_npsso(npsso)
+        except PSNAuthError:
+            self.renew_error = ("Sony hat die automatische Erneuerung abgelehnt (der gespeicherte Token ist "
+                                "abgelaufen). Bitte einmal unter „PSN-Konto“ neu verknüpfen.")
+            log.warning("PSN-Anmeldung konnte nicht automatisch erneuert werden - bitte neu verknüpfen.")
+            return "failed"
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            log.info("PSN-Anmeldung: Erneuerung gerade nicht möglich (%s), neuer Versuch später.", type(e).__name__)
+            return "failed"
+        self.renew_error = ""
+        self.conf["renewed_at"] = time.time()
+        self._save(self.cfg)
+        until = time.strftime("%d.%m.%Y", time.localtime(float(self.conf.get("refresh_expires_at") or 0)))
+        log.info("PSN-Anmeldung automatisch erneuert (gültig bis ca. %s).", until)
+        return "renewed"
+
+    def start_keepalive(self) -> None:
+        if self._keepalive is None or self._keepalive.done():
+            try:
+                self._keepalive = asyncio.get_running_loop().create_task(self._keepalive_loop(),
+                                                                         name="tally-psn-keepalive")
+            except RuntimeError:
+                self._keepalive = None
+
+    async def stop_keepalive(self) -> None:
+        if self._keepalive:
+            self._keepalive.cancel()
+            try:
+                await self._keepalive
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+            self._keepalive = None
+
+    async def _keepalive_loop(self) -> None:
+        await asyncio.sleep(60)   # Tally erst in Ruhe starten lassen
+        while True:
+            try:
+                await self.keep_alive()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("PSN-Anmeldung: Fehler bei der automatischen Erneuerung")
+            await asyncio.sleep(KEEPALIVE_EVERY)
 
     # --- Anmeldung ---------------------------------------------------------
     async def link(self, npsso: str) -> dict:
@@ -173,6 +286,7 @@ class PSNClient:
         async with self._lock:
             await self._login_npsso(npsso)
         self.conf["npsso"] = npsso
+        self.renew_error = ""
         me = await self.me()
         self.conf["login_online_id"] = me.get("online_id", "")
         self.conf["login_account_id"] = me.get("account_id", "")
@@ -181,7 +295,7 @@ class PSNClient:
         return me
 
     def unlink(self) -> None:
-        for k in ("npsso", "refresh_token", "refresh_expires_at", "login_online_id", "login_account_id"):
+        for k in ("npsso", "refresh_token", "refresh_expires_at", "login_online_id", "login_account_id", "renewed_at"):
             self.conf.pop(k, None)
         self._access, self._access_exp = "", 0.0
         self._ids.clear()
@@ -243,20 +357,61 @@ class PSNClient:
             await self._login_npsso(npsso)
             return self._access
 
+    # --- Sicherheitsgrenze ----------------------------------------------------
+    def _prune(self, now: float) -> None:
+        while self._sent and now - self._sent[0] >= BUDGET_WINDOW:
+            self._sent.popleft()
+
+    def _check_budget(self) -> None:
+        """Wirft PSNRateLimit, statt eine Anfrage über die Grenze zu schicken."""
+        now = time.monotonic()
+        if now < self._blocked_until:
+            left = self._blocked_until - now
+            raise PSNRateLimit("PSN hat zu viele Anfragen gemeldet. Tally pausiert zum Schutz deines Kontos "
+                               f"alle PSN-Abfragen (noch {_wait_text(left)}).", left)
+        self._prune(now)
+        if len(self._sent) >= BUDGET_MAX:
+            left = BUDGET_WINDOW - (now - self._sent[0])
+            raise PSNRateLimit(f"Sicherheitsgrenze erreicht ({BUDGET_MAX} PSN-Anfragen in 15 Minuten). "
+                               f"Tally fragt zum Schutz deines Kontos erst in {_wait_text(left)} wieder nach.", left)
+
+    def _throttled(self, retry_after: str | None) -> float:
+        """Nach einer 429: Pause festlegen (Retry-After von PSN oder gestaffelt)."""
+        pause = THROTTLE_STEPS[min(self._strikes, len(THROTTLE_STEPS) - 1)]
+        try:
+            pause = max(pause, min(3600, int(str(retry_after).strip())))
+        except (TypeError, ValueError):
+            pass
+        self._strikes += 1
+        self._blocked_until = time.monotonic() + pause
+        log.warning("PSN meldet zu viele Anfragen - Tally pausiert PSN-Abfragen für %s.", _wait_text(pause))
+        return pause
+
+    def budget(self) -> dict:
+        """Stand der Sicherheitsgrenze fürs Dashboard."""
+        now = time.monotonic()
+        self._prune(now)
+        return {"used": len(self._sent), "max": BUDGET_MAX, "window": BUDGET_WINDOW,
+                "paused_for": max(0, int(self._blocked_until - now + 0.999))}
+
     # --- Anfragen ------------------------------------------------------------
     async def get(self, url: str, params: dict | None = None) -> dict:
+        self._check_budget()
         for attempt in (1, 2):
             token = await self._token(force=attempt == 2)
             async with self._gap:
+                self._check_budget()
                 wait = self._last + MIN_GAP - time.monotonic()
                 if wait > 0:
                     await asyncio.sleep(wait)
                 self._last = time.monotonic()
+                self._sent.append(self._last)
                 try:
                     async with self.session_factory() as s:
                         async with s.get(url, params=params,
                                          headers={**API_HEADERS, "Authorization": f"Bearer {token}"}) as r:
                             status, body = r.status, await _json(r)
+                            retry_after = r.headers.get("Retry-After")
                 except (aiohttp.ClientError, asyncio.TimeoutError) as e:
                     raise PSNError(f"PSN nicht erreichbar ({type(e).__name__}).") from e
             if status == 401 and attempt == 1:
@@ -269,7 +424,11 @@ class PSNClient:
             if status == 404:
                 raise PSNNotFound(_err_text(body) or "Nicht gefunden.")
             if status == 429:
-                raise PSNError("PSN bremst gerade (zu viele Anfragen). Tally versucht es gleich wieder.")
+                pause = self._throttled(retry_after)
+                raise PSNRateLimit("PSN bremst gerade (zu viele Anfragen). Tally pausiert zum Schutz deines "
+                                   f"Kontos alle PSN-Abfragen für {_wait_text(pause)}.", pause)
+            if status < 400:
+                self._strikes = 0
             if status >= 400:
                 raise PSNError(f"PSN-Fehler {status}: {_err_text(body) or 'unbekannt'}")
             return body
@@ -317,7 +476,42 @@ class PSNClient:
                 raise PSNNotFound(f"Die PSN-ID „{online_id}“ gibt es nicht.")
         return self._ids[key]
 
+    async def profile(self, online_id: str) -> dict:
+        """accountId und PSN-ID in richtiger Schreibweise zu einer PSN-ID."""
+        online_id = (online_id or "").strip()
+        try:
+            body = await self.get(f"{PROFILE_LEGACY}/{online_id}/profile2",
+                                  {"fields": "accountId,onlineId,currentOnlineId,avatarUrls"})
+        except PSNNotFound as e:
+            raise PSNNotFound(f"Die PSN-ID „{online_id}“ gibt es nicht.") from e
+        prof = body.get("profile") or {}
+        avatars = [a.get("avatarUrl") for a in prof.get("avatarUrls") or [] if a.get("avatarUrl")]
+        account_id = str(prof.get("accountId") or "")
+        if not account_id:
+            raise PSNNotFound(f"Die PSN-ID „{online_id}“ gibt es nicht.")
+        self._ids[online_id.lower()] = account_id
+        return {"account_id": account_id,
+                "online_id": prof.get("currentOnlineId") or prof.get("onlineId") or online_id,
+                "avatar": avatars[-1] if avatars else ""}   # PSN liefert klein -> groß
+
+    def spare(self, n: int, reserve: int = 0) -> bool:
+        """True, wenn ``n`` weitere Anfragen in die Sicherheitsgrenze passen und
+        danach noch ``reserve`` Anfragen (z. B. für den Trophy-Tracker) übrig sind."""
+        now = time.monotonic()
+        if now < self._blocked_until:
+            return False
+        self._prune(now)
+        return len(self._sent) + n <= BUDGET_MAX - reserve
+
     # --- Trophäen ------------------------------------------------------------
+    async def trophy_summary(self, account_id: str) -> dict:
+        """Trophäen-Level, Fortschritt zum nächsten Level und Trophäen je Typ."""
+        body = await self.get(f"{TROPHY_BASE}/users/{account_id}/trophySummary")
+        return {"level": int(body.get("trophyLevel") or 0),
+                "progress": int(body.get("progress") or 0),
+                "tier": int(body.get("tier") or 0),
+                "earned": counts(body.get("earnedTrophies"))}
+
     async def trophy_titles(self, account_id: str) -> list[dict]:
         """Alle Spiele mit Trophäenliste des Nutzers, zuletzt gespielte zuerst."""
         raw = await self._paged(f"{TROPHY_BASE}/users/{account_id}/trophyTitles", "trophyTitles")
@@ -325,9 +519,11 @@ class PSNClient:
         titles.sort(key=lambda t: t.get("last_updated") or "", reverse=True)
         return titles
 
-    async def title_definitions(self, np_id: str, service: str) -> tuple[list[dict], dict[str, str]]:
+    async def title_definitions(self, np_id: str, service: str,
+                                groups: bool = True) -> tuple[list[dict], dict[str, str]]:
         """Alle Trophäen eines Spiels (Namen, Beschreibung, Typ, Symbol) und die
-        Namen der Trophäengruppen (Hauptspiel, DLCs)."""
+        Namen der Trophäengruppen (Hauptspiel, DLCs; ``groups=False`` spart die
+        zweite Anfrage)."""
         body = await self.get(f"{TROPHY_BASE}/npCommunicationIds/{np_id}/trophyGroups/all/trophies",
                               {"npServiceName": service})
         trophies = [{
@@ -340,15 +536,17 @@ class PSNClient:
             "group": t.get("trophyGroupId") or "default",
             "target": _int_or_none(t.get("trophyProgressTargetValue")),
         } for t in body.get("trophies") or []]
-        groups: dict[str, str] = {}
+        names: dict[str, str] = {}
+        if not groups:
+            return trophies, names
         try:
             gbody = await self.get(f"{TROPHY_BASE}/npCommunicationIds/{np_id}/trophyGroups",
                                    {"npServiceName": service})
             for g in gbody.get("trophyGroups") or []:
-                groups[g.get("trophyGroupId") or "default"] = g.get("trophyGroupName") or ""
+                names[g.get("trophyGroupId") or "default"] = g.get("trophyGroupName") or ""
         except PSNError:
             pass
-        return trophies, groups
+        return trophies, names
 
     async def earned(self, account_id: str, np_id: str, service: str) -> dict[int, dict]:
         """Fortschritt des Nutzers je Trophäe: earned, Zeitpunkt, Seltenheit,

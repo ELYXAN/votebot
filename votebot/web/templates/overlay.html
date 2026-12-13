@@ -139,6 +139,19 @@
     .strip.tro .lbl { white-space: nowrap; }
     .tro.t-platinum { animation: platpulse 2.2s ease-in-out .8s 2; }
     .tro.swap > * { animation: swap-in .45s both; }
+
+    /* Seltene Trophäe: leuchtender Rahmen im Tally-Verlauf und Chip mit der Seltenheit */
+    .rare-chip { display: inline-flex; align-items: center; gap: 5px; position: relative; white-space: nowrap;
+      font-size: 11px; font-weight: 850; letter-spacing: .7px; text-transform: uppercase; color: #160f1c;
+      padding: 3px 10px; border-radius: 999px; background: var(--grad); box-shadow: 0 0 16px rgba(228,111,209,.55); }
+    .rare-chip b { font-weight: 850; letter-spacing: 0; text-transform: none; }
+    .tro.rare, #pop.rare { box-shadow: 0 16px 40px rgba(0,0,0,.5), 0 0 0 2px rgba(255,154,99,.85), 0 0 30px rgba(228,111,209,.5);
+      animation: rareglow 1.6s ease-in-out .8s 3; }
+    @keyframes rareglow { 50% { box-shadow: 0 16px 40px rgba(0,0,0,.5), 0 0 0 2px rgba(52,214,198,.9), 0 0 46px rgba(74,158,255,.6); } }
+    .tro.rare .glow, #pop.rare .glow { opacity: .45; }
+    .card.tro.rare .rare-chip { margin-top: 2px; }
+    .strip.tro.rare .rare-chip { font-size: 10px; padding: 2px 8px; }
+    #pop .rare-chip { margin-top: 6px; }
     @keyframes swap-in { from { opacity: 0; transform: translateY(8px); } }
 
     /* Nach dem Zurückdrehen: Zähler hüpfen, die neue Trophäe gleitet in die Liste */
@@ -148,6 +161,15 @@
     @keyframes rt-glow { 25% { background: rgba(255,255,255,.08); box-shadow: 0 0 0 1px var(--c), 0 0 18px var(--c); } }
     .bump { animation: bump .55s .75s cubic-bezier(.3,1.6,.5,1); }
     @keyframes bump { 45% { transform: scale(1.2); } }
+
+    /* --- Transparent: ohne Kasten, Schrift mit Schatten (für helle wie dunkle Spielszenen) --- */
+    body.clear .card, body.clear .strip, body.clear #pop {
+      background: none !important; border-color: transparent !important; box-shadow: none !important; }
+    body.clear .card::before, body.clear .tro .glow { display: none; }
+    body.clear .type, body.clear .chip, body.clear .rt { background: none; }
+    body.clear { text-shadow: 0 0 2px #000, 0 0 4px rgba(0,0,0,.95), 0 1px 3px rgba(0,0,0,.95), 0 2px 12px rgba(0,0,0,.75), 0 0 18px rgba(0,0,0,.45); }
+    body.clear .cup, body.clear .icon, body.clear img { filter: drop-shadow(0 2px 4px rgba(0,0,0,.7)); }
+    body.clear .bar { background: rgba(0,0,0,.45); box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
   </style>
 </head>
 <body>
@@ -168,7 +190,7 @@
   </svg>
 
   <div id="root">
-    <div id="pop" class="hidden"><div class="glow"></div><img alt=""><div class="txt"><div class="lbl"></div><div class="tn"></div><div class="td"></div></div></div>
+    <div id="pop" class="hidden"><div class="glow"></div><img alt=""><div class="txt"><div class="lbl"></div><div class="tn"></div><div class="td"></div><div class="chip"></div></div></div>
     <div id="view"></div>
   </div>
 
@@ -192,10 +214,15 @@
       if (url.has("layout")) o.layout = url.get("layout");
       for (const k of ["recent", "scale", "popup_seconds"]) if (url.has(k)) o[k] = Number(url.get(k));
       if (url.has("popup")) o.popup = url.get("popup") !== "0";
+      if (url.has("transparent")) o.transparent = url.get("transparent") !== "0";
       o.layout = ["card", "bar", "popup"].includes(o.layout) ? o.layout : "card";
       return o;
     }
-    const holdMs = (o) => Math.max(3, Math.min(20, o.popup_seconds || 7)) * 1000;
+    const holdMs = (o, e) => Math.max(3, Math.min(20, o.popup_seconds || 7)) * 1000 * (e && e.rare ? 1.6 : 1);
+    // Seltenheit wie bei PSN: unter 5 % „ultra selten“, unter 15 % „sehr selten“.
+    const rareWord = (r) => r <= 5 ? "Ultra selten" : r <= 15 ? "Sehr selten" : "Selten";
+    const pct = (r) => (Math.round(r * 10) / 10).toLocaleString("de-DE") + " %";
+    const rareChip = (e) => e.rare && e.rate != null ? `<span class="rare-chip">✦ ${rareWord(e.rate)} · <b>${pct(e.rate)}</b></span>` : "";
 
     // Gerüst: Vorder- und Rückseite (nur neu bauen, wenn sich die Darstellung ändert)
     function ensureShell(o, hasTitle) {
@@ -243,15 +270,16 @@
       const back = $("#view .back");
       const label = `${cup(e.type)} ${e.type === "platinum" ? "Platin erhalten!" : `${LABEL[e.type] || ""}-Trophäe erhalten`}`;
       const style = `style="--c:${COLOR[e.type] || "#fff"}"`;
+      const rare = e.rare ? " rare" : "";
       back.innerHTML = o.layout === "bar"
-        ? `<div class="strip tro t-${esc(e.type)}${swap ? " swap" : ""}" ${style}><div class="glow"></div>${imgTag(e.icon)}<div class="lbl">${label}</div><div class="tn">${esc(e.name)}</div></div>`
-        : `<div class="card tro t-${esc(e.type)}${swap ? " swap" : ""}" ${style}><div class="glow"></div>${img(e.icon) ? imgTag(e.icon) : `<div class="bigcup">${cup(e.type)}</div>`}<div class="lbl">${label}</div><div class="tn">${esc(e.name)}</div>${e.detail ? `<div class="td">${esc(e.detail)}</div>` : ""}</div>`;
+        ? `<div class="strip tro t-${esc(e.type)}${rare}${swap ? " swap" : ""}" ${style}><div class="glow"></div>${imgTag(e.icon)}<div class="lbl">${label}</div><div class="tn">${esc(e.name)}</div>${rareChip(e)}</div>`
+        : `<div class="card tro t-${esc(e.type)}${rare}${swap ? " swap" : ""}" ${style}><div class="glow"></div>${img(e.icon) ? imgTag(e.icon) : `<div class="bigcup">${cup(e.type)}</div>`}<div class="lbl">${label}</div><div class="tn">${esc(e.name)}</div>${e.detail ? `<div class="td">${esc(e.detail)}</div>` : ""}${rareChip(e)}</div>`;
     }
 
     // Nur Einblendung (ohne Karte): fährt von links ins Bild
     async function slideIn(e, o) {
       const el = $("#pop");
-      el.className = `t-${e.type}`;
+      el.className = `t-${e.type}${e.rare ? " rare" : ""}`;
       el.style.setProperty("--c", COLOR[e.type] || "#fff");
       const im = el.querySelector("img");
       im.onerror = () => { im.style.display = "none"; };
@@ -260,9 +288,10 @@
       el.querySelector(".lbl").innerHTML = `${cup(e.type)} ${e.type === "platinum" ? "Platin erhalten!" : `${LABEL[e.type] || ""}-Trophäe erhalten`}`;
       el.querySelector(".tn").textContent = e.name;
       el.querySelector(".td").textContent = e.detail || "";
+      el.querySelector(".chip").innerHTML = rareChip(e);
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       el.classList.add("show");
-      await sleep(holdMs(o));
+      await sleep(holdMs(o, e));
       el.classList.remove("show");
       await sleep(600);
       el.classList.add("hidden");
@@ -279,11 +308,11 @@
         let e = queue.shift();
         drawBack(e, o, false);
         flipper.classList.add("flipped");
-        await sleep(850 + holdMs(o));
+        await sleep(850 + holdMs(o, e));
         while (queue.length) {
           e = queue.shift();
           drawBack(e, o, true);
-          await sleep(holdMs(o));
+          await sleep(holdMs(o, e));
         }
         // Neue Zahlen auf die abgewandte Vorderseite, dann zurückdrehen.
         drawFront(e);
@@ -299,6 +328,7 @@
         const d = await res.json();
         latest = d;
         const o = opts(d.settings);
+        document.body.classList.toggle("clear", !!o.transparent);
         document.getElementById("root").style.transform = `scale(${Math.max(50, Math.min(200, o.scale || 100)) / 100})`;
         if (lastSeq === null || d.seq < lastSeq) lastSeq = d.seq;   // Start / Tally neu gestartet: nichts nachholen
         const fresh = (d.events || []).filter(e => e.seq > lastSeq);

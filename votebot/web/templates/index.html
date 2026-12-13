@@ -60,6 +60,17 @@
         <a href="/setup" class="pill">Zur Einrichtung →</a>
       </div>
 
+      <div class="banner warn hidden" id="psn-token-warn">
+        <div class="grow" id="psn-token-txt"></div>
+        <a href="#tracker/account" class="pill">Neu verknüpfen →</a>
+      </div>
+
+      <div class="banner bday hidden" id="bday-banner">
+        <span class="bday-ic" aria-hidden="true">🎂</span>
+        <div class="grow" id="bday-text"></div>
+        <a href="#votes/birthdays" class="pill">Votes vergeben →</a>
+      </div>
+
       <div class="banner warn hidden" id="sheet-issues">
         <div class="grow"><strong>Sheet-Prüfung:</strong><ul id="sheet-issues-list"></ul></div>
         <button class="secondary hidden" id="btn-cleanup" onclick="cleanupSheet()">Bereinigen</button>
@@ -173,6 +184,8 @@
         <div class="seg" data-view="votes" role="tablist">
           <button data-pane="recent" role="tab">Letzte Votes <span class="seg-n" id="rec-count"></span></button>
           <button data-pane="unmatched" role="tab">Nicht erkannt <span class="seg-n" id="unm-count"></span></button>
+          <button data-pane="birthdays" role="tab">Geburtstage <span class="seg-n" id="bd-count"></span></button>
+          <button data-pane="advent" role="tab">Weihnachten</button>
           <button data-pane="alerts" role="tab">OBS-Einblendung</button>
           <button data-pane="rewards" role="tab">Belohnungen</button>
         </div>
@@ -190,6 +203,82 @@
           <div class="hidden" id="alias-wrap">
             <h3 class="sec-title">Gelernte Schreibweisen</h3>
             <div class="alias-list" id="alias-list"></div>
+          </div>
+        </div>
+
+        <div class="pane" data-pane="birthdays" hidden>
+          <p class="pane-desc">Zuschauer nennen dir ihr Geburtsdatum, zum Beispiel per Flüstern oder Discord. Ab dem Geburtstag kannst du ihnen hier <b>einmal im Jahr</b> die Geburtstags-Votes für ein Spiel ihrer Wahl gutschreiben. Das geht bewusst nur hier im Panel: Eine Kanalpunkte-Belohnung könnte jeder Zuschauer einlösen.</p>
+          <div class="th-layout bd-layout">
+            <section class="panel">
+              <header class="panel-head">
+                <div><h3>Geburtstage</h3><p id="bd-sub">Offene Geburtstage stehen oben.</p></div>
+                <span class="panel-count" id="bd-total"></span>
+              </header>
+              <div class="panel-tool bd-add">
+                <input type="text" id="bd-user" placeholder="Twitch-Name" maxlength="40" aria-label="Twitch-Name" onkeydown="if(event.key==='Enter')birthdayAdd()">
+                <span class="bd-date">
+                  <select id="bd-day" aria-label="Tag"></select>
+                  <select id="bd-month" aria-label="Monat"></select>
+                </span>
+                <button class="small" onclick="birthdayAdd()">Eintragen</button>
+              </div>
+              <div class="panel-msg msg" id="msg-bd"></div>
+              <div class="panel-body" id="bd-list"></div>
+            </section>
+            <div class="th-side">
+              <section class="panel">
+                <header class="panel-head"><div><h3>Geburtstags-Vote</h3><p>Gilt für alle Geburtstage. Änderungen speichern sich sofort.</p></div></header>
+                <div class="set-list flat" id="bd-set">
+                  <div class="set-row">
+                    <div class="sr-text"><div class="sr-label">Votes zum Geburtstag</div><div class="sr-desc">So viele Votes bekommt das Spiel, das sich das Geburtstagskind wünscht.</div></div>
+                    <div class="sr-ctrl"><input type="number" id="bd-points" min="1" max="1000" aria-label="Votes zum Geburtstag"></div>
+                  </div>
+                  <div class="set-row">
+                    <div class="sr-text"><div class="sr-label">Nachträglich bis</div><div class="sr-desc">Tage nach dem Geburtstag, falls am Tag selbst kein Stream ist (0 = nur am Geburtstag).</div></div>
+                    <div class="sr-ctrl"><input type="number" id="bd-window" min="0" max="31" aria-label="Tage nach dem Geburtstag"></div>
+                  </div>
+                  <label class="set-row">
+                    <span class="sr-text"><span class="sr-label">Im Chat gratulieren</span><span class="sr-desc">„🎂 Alles Gute zum Geburtstag, @Name! 55 Geburtstags-Votes für …“</span></span>
+                    <span class="sr-ctrl"><input type="checkbox" role="switch" id="bd-announce"></span>
+                  </label>
+                  <div class="set-row">
+                    <div class="sr-text"><div class="sr-label">OBS-Einblendung</div><div class="sr-desc">Legendäre Einblendung in Pink über die Vote-Einblendung im Stream.</div></div>
+                    <div class="sr-ctrl"><button class="small secondary" onclick="birthdayTestAlert()">Test</button><input type="checkbox" role="switch" id="bd-alert" aria-label="OBS-Einblendung"></div>
+                  </div>
+                </div>
+                <div class="panel-msg msg" id="msg-bd-set"></div>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <div class="pane" data-pane="advent" hidden>
+          <p class="pane-desc">Der Weihnachtsvote ist eine Kanalpunkte-Belohnung, die an den vier Adventssonntagen zählt und von Advent zu Advent mehr Votes bringt. Mit Automatik blendet Tally ihn am Adventssonntag auf Twitch ein und danach wieder aus. Ein Stream über Mitternacht zählt bis 6 Uhr morgens noch zum Sonntag.</p>
+          <div class="adv-status" id="adv-status"></div>
+          <div class="adv-grid" id="adv-grid"></div>
+          <div class="msg" id="msg-adv"></div>
+          <div class="th-layout adv-layout">
+            <section class="panel" id="adv-create-panel">
+              <header class="panel-head"><div><h3>Belohnung auf Twitch</h3><p id="adv-create-sub">Tally legt den Weihnachtsvote auf deinem Kanal an.</p></div></header>
+              <div class="panel-body" id="adv-reward"></div>
+            </section>
+            <section class="panel">
+              <header class="panel-head"><div><h3>Freischalten</h3><p>Wann Zuschauer den Weihnachtsvote einlösen können.</p></div></header>
+              <div class="set-list flat">
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Automatisch am Adventssonntag</span><span class="sr-desc">Tally blendet die Belohnung an jedem eingeschalteten Advent ein und danach wieder aus. Einlösungen an anderen Tagen werden erstattet.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="adv-auto"></span>
+                </label>
+                <div class="set-row hidden" id="adv-manual-row">
+                  <div class="sr-text"><div class="sr-label">Von Hand</div><div class="sr-desc" id="adv-manual-desc"></div></div>
+                  <div class="sr-ctrl"><button class="small" id="adv-manual-btn"></button></div>
+                </div>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Im Chat ankündigen</span><span class="sr-desc">Mit Automatik einmal pro Advent, sobald der Bot läuft, sonst beim Freischalten von Hand: „🎄 Heute ist der 2. Advent! Der Weihnachtsvote ist freigeschaltet …“</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="adv-announce"></span>
+                </label>
+              </div>
+            </section>
           </div>
         </div>
 
@@ -402,6 +491,14 @@
 
         <!-- Aktuelles Spiel -->
         <div class="pane" data-pane="live">
+          <div class="banner tr-detect hidden" id="tr-detect">
+            <img class="tr-detect-icon" id="tr-detect-icon" alt="">
+            <div class="grow"><b id="tr-detect-head">Anderes Spiel erkannt.</b> Laut PSN läuft gerade <b id="tr-detect-name"></b> <span class="tr-plat" id="tr-detect-plat"></span>. <span id="tr-detect-ask">Soll der Tracker umstellen?</span></div>
+            <div class="tr-detect-actions">
+              <button class="small" id="btn-tr-detect-yes" onclick="trackerDetected(true)">Umstellen</button>
+              <button class="small secondary" onclick="trackerDetected(false)">Nein, danke</button>
+            </div>
+          </div>
           <div class="empty surface hidden" id="tr-empty"></div>
           <div id="tr-live" class="hidden">
             <div class="banner warn hidden" id="tr-error"></div>
@@ -419,6 +516,7 @@
               <div class="tr-hero-side">
                 <label class="inline-switch"><input type="checkbox" role="switch" id="tr-active"> Live verfolgen</label>
                 <small class="muted" id="tr-interval"></small>
+                <small class="muted tr-budget" id="tr-budget" title="Sony nennt kein offizielles Limit. Tally hält zum Schutz deines PSN-Kontos höchstens 250 Anfragen je 15 Minuten ein und pausiert automatisch, falls PSN bremst."></small>
               </div>
             </div>
             <div class="tr-legacy hidden" id="tr-legacy">
@@ -472,23 +570,18 @@
                 <button class="refresh-btn icon-only" data-refresh="titles" title="Liste neu von PSN laden" aria-label="Liste neu laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg></button>
                 <input type="search" id="tr-title-search" placeholder="Spiel suchen …" aria-label="Spiel suchen" oninput="renderTrackerTitles()">
               </div>
+              <div class="tr-now-bar">
+                <span class="tr-now-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10 9l5 3-5 3z"/></svg></span>
+                <div class="grow" id="tr-now-txt">Läuft das Spiel schon? Während des Streams erkennt Tally PS4- und PS5-Spiele von selbst.</div>
+                <button class="small secondary" id="btn-tr-now" onclick="trackerNowPlaying()">Jetzt prüfen</button>
+              </div>
+              <div class="msg panel-msg" id="msg-tr-now"></div>
+              <div class="tr-now-list" id="tr-now"></div>
               <div class="msg panel-msg" id="msg-tr-titles"></div>
               <div class="panel-body scroll tall" id="tr-titles"></div>
             </section>
 
             <div class="th-side">
-              <section class="panel panel-accent">
-                <header class="panel-head">
-                  <span class="panel-icon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10 9l5 3-5 3z"/></svg></span>
-                  <div class="grow"><h3>Gerade gespielt</h3><p>Fragt PSN, was gerade läuft, und schlägt die passende Liste vor. Geht nur mit PS4 und PS5 – PS3-Spiele bitte links auswählen.</p></div>
-                </header>
-                <div class="panel-form one">
-                  <div class="panel-form-act"><button onclick="trackerNowPlaying()" id="btn-tr-now">Gespieltes Spiel erkennen</button></div>
-                </div>
-                <div class="msg panel-msg" id="msg-tr-now"></div>
-                <div class="panel-body" id="tr-now"></div>
-              </section>
-
               <section class="panel">
                 <header class="panel-head">
                   <div><h3>Liste per ID</h3><p>Für Spiele, die noch nicht in deiner Liste stehen (z. B. ein PS3-Spiel vor dem ersten Sync). Die ID beginnt mit NPWR und steht u. a. bei PSNProfiles in der Adresse der Trophäenliste.</p></div>
@@ -539,12 +632,89 @@
                   <div class="sr-text"><div class="sr-label">Größe</div><div class="sr-desc">In Prozent (50–200). Alternativ die Quelle in OBS skalieren.</div></div>
                   <div class="sr-ctrl"><input type="number" id="tr-ov-scale" min="50" max="200" step="10" aria-label="Größe"></div>
                 </div>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Transparenter Hintergrund</span><span class="sr-desc">Ohne Kasten: Spiel, Zahlen und Trophäen stehen mit Schatten direkt über dem Spielbild.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-ov-transparent"></span>
+                </label>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Seltene Trophäen hervorheben</div><div class="sr-desc">Trophäen, die höchstens so viel Prozent der Spieler haben, bekommen einen leuchtenden Rahmen mit der Seltenheit und bleiben länger stehen (0 = aus).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="tr-ov-rare" min="0" max="50" step="0.5" aria-label="Seltene Trophäen ab Prozent"></div>
+                </div>
               </div>
-              <div class="form-actions tr-ov-actions"><button class="secondary" onclick="trackerTestPopup()">Test-Einblendung zeigen</button></div>
+              <div class="form-actions tr-ov-actions">
+                <button class="secondary" onclick="trackerTestPopup()">Test-Einblendung zeigen</button>
+                <button class="secondary" onclick="trackerTestPopup('rare')">Seltene Trophäe testen</button>
+              </div>
+
+              <h3 class="sec-title">Platin-Feier (Vollbild)</h3>
+              <ol class="tr-steps">
+                <li>Eine <b>zweite</b> Browserquelle anlegen, ganz oben in der Szene: Breite <b>1920</b>, Höhe <b>1080</b>.</li>
+                <li>Diese Adresse eintragen und <b>„Audio über OBS steuern“</b> einschalten, damit die Fanfare im Stream zu hören ist:</li>
+              </ol>
+              <div class="code"><span id="tr-plat-url"></span><button class="small secondary" onclick="copyOverlayUrl('platinum')">Kopieren</button></div>
+              <p class="pane-desc tr-ov-hint">Die Quelle ist unsichtbar und erscheint nur, wenn eine Platin fällt: großer Pokal, Konfetti und Fanfare für etwa 11 Sekunden.</p>
+              <div class="set-list" id="tr-plat-set">
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Platin-Feier</span><span class="sr-desc">Vollbild-Einblendung in der zweiten Quelle.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-plat-fx"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Fanfare</span><span class="sr-desc">Ton zur Feier (Lautstärke in OBS regeln).</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-plat-sound"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Nachricht im Chat</span><span class="sr-desc">Tally schreibt „🏆 PLATIN! …“ in den Chat, wenn der Bot läuft.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-plat-chat"></span>
+                </label>
+              </div>
+              <div class="form-actions tr-ov-actions"><button class="secondary" onclick="trackerTestPopup('platinum')">Platin-Feier testen</button></div>
+
+              <h3 class="sec-title">PSN-Profil (Gesamtstand)</h3>
+              <ol class="tr-steps">
+                <li>Eine weitere Browserquelle anlegen: Breite <b>640</b>, Höhe <b>240</b> (Leiste: Breite <b>1150</b>, Höhe <b>110</b> · Kompakt: Breite <b>800</b>, Höhe <b>100</b>).</li>
+                <li>Diese Adresse eintragen:</li>
+              </ol>
+              <div class="code"><span id="tr-prof-url"></span><button class="small secondary" onclick="copyOverlayUrl('profile')">Kopieren</button></div>
+              <p class="pane-desc tr-ov-hint">Zeigt Profilbild, Trophäen-Level und deine Trophäen je Typ, unabhängig vom gewählten Spiel. Tally holt den Stand alle 5 Minuten und sofort nach jeder neuen Trophäe (1 PSN-Anfrage); offline bleibt der letzte Stand stehen.</p>
+              <div class="set-list" id="tr-prof-set">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Darstellung</div><div class="sr-desc">Karte mit großem Profilbild, schmale Leiste in einer Zeile oder kompakt: nur die Trophäen je Typ, gesamt und Completion.</div></div>
+                  <div class="sr-ctrl"><select id="tr-prof-layout" aria-label="Darstellung des Profils"><option value="card">Karte</option><option value="bar">Leiste</option><option value="compact">Kompakt (nur Zahlen)</option></select></div>
+                </div>
+                <label class="set-row tr-prof-full">
+                  <span class="sr-text"><span class="sr-label">Profilbild</span><span class="sr-desc">Dein PSN-Avatar im Farbverlauf-Ring.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-prof-avatar"></span>
+                </label>
+                <label class="set-row tr-prof-full">
+                  <span class="sr-text"><span class="sr-label">Level und Fortschritt</span><span class="sr-desc">Trophäen-Level mit Balken bis zum nächsten Level.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-prof-level"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Trophäen gesamt</span><span class="sr-desc">Summe aller Trophäen neben den einzelnen Typen.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-prof-total"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Completion</span><span class="sr-desc">Durchschnittlicher Fortschritt über alle deine Spiele, wie bei PSNProfiles. Kostet je Abruf eine weitere PSN-Anfrage.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-prof-completion"></span>
+                </label>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Größe</div><div class="sr-desc">In Prozent (50–200). Alternativ die Quelle in OBS skalieren.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="tr-prof-scale" min="50" max="200" step="10" aria-label="Größe des Profils"></div>
+                </div>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Transparenter Hintergrund</span><span class="sr-desc">Ohne Kasten, nur Symbole und Zahlen mit Schatten.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-prof-transparent"></span>
+                </label>
+              </div>
+              <div class="form-actions tr-ov-actions"><button class="secondary" onclick="trackerTestProfile()">Neue Trophäe testen</button></div>
             </div>
             <div class="tr-ov-preview-wrap">
               <h3 class="sec-title first">Vorschau</h3>
               <div class="tr-ov-preview"><iframe id="tr-ov-frame" title="Overlay-Vorschau"></iframe></div>
+              <h3 class="sec-title">Vorschau Platin-Feier</h3>
+              <div class="tr-ov-preview tr-plat-preview"><iframe id="tr-plat-frame" title="Vorschau der Platin-Feier"></iframe></div>
+              <h3 class="sec-title">Vorschau PSN-Profil</h3>
+              <div class="tr-ov-preview tr-prof-preview"><iframe id="tr-prof-frame" title="Vorschau des PSN-Profils"></iframe></div>
             </div>
           </div>
         </div>
@@ -557,6 +727,9 @@
               <div class="set-row">
                 <div class="sr-text"><div class="sr-label">PSN-Konto</div><div class="sr-desc" id="tr-acc-status">Nicht verbunden.</div></div>
                 <div class="sr-ctrl"><button class="small danger hidden" id="btn-psn-unlink" onclick="psnUnlink()">Trennen</button></div>
+              </div>
+              <div class="set-row hidden" id="tr-token-row">
+                <div class="sr-text"><div class="sr-label">Anmeldung gültig</div><div class="sr-desc" id="tr-token-txt"></div></div>
               </div>
             </div>
 
@@ -599,6 +772,14 @@
               <div class="set-row">
                 <div class="sr-text"><div class="sr-label">Abfrage-Takt</div><div class="sr-desc">Sekunden zwischen zwei Nachfragen bei PSN (15–600). PS4/PS5 melden neue Trophäen nach wenigen Sekunden; bei PS3-Spielen fragt Tally höchstens alle 2 Minuten.</div></div>
                 <div class="sr-ctrl"><input type="number" id="tr-poll" min="15" max="600" step="5" aria-label="Abfrage-Takt" onchange="trackerSaveSettings({poll_seconds: this.value})"></div>
+              </div>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Nur während des Streams abfragen</span><span class="sr-desc">Bist du offline, macht der Tracker 10 Minuten nach Streamende Pause und fragt PSN erst wieder, wenn du live gehst. Der Bot läuft dabei weiter, „Jetzt abfragen“ geht immer. Braucht den verbundenen Streamer-Account (Einrichtung), sonst fragt Tally durchgehend.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="tr-only-live" onchange="trackerSaveSettings({only_live: this.checked})"></span>
+              </label>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Spielwechsel erkennen</div><div class="sr-desc">Tally schaut alle 5 Minuten per PSN nach, welches Spiel gerade läuft (nur PS4/PS5). Bei einem anderen Spiel fragt Tally im Dashboard nach oder stellt direkt um.<span class="tr-presence-err" id="tr-presence-err"></span></div></div>
+                <div class="sr-ctrl"><select id="tr-switch" aria-label="Spielwechsel erkennen"><option value="ask">Nachfragen</option><option value="auto">Automatisch umstellen</option><option value="off">Aus</option></select></div>
               </div>
             </div>
             <div class="msg" id="msg-tr-set"></div>
@@ -830,6 +1011,132 @@
             </div>
             <div class="msg" id="msg-dc-chat"></div>
           </div>
+        </div>
+      </section>
+
+      <!-- ========== PSN-Community ========== -->
+      <section class="view" data-view="community" data-title="PSN-Community" hidden>
+        <header class="view-head">
+          <div><h2>PSN-Community</h2><p>Deine Zuschauer verknüpfen einmal ihr PSN-Konto und fragen dann ihre Trophäen per Chat-Befehl ab. Neue Platins und Meilensteine meldet Tally während des Streams von selbst.</p></div>
+          <div class="head-actions">
+            <label class="inline-switch"><input type="checkbox" role="switch" id="pc-enabled"> <span id="pc-enabled-txt">Aus</span></label>
+          </div>
+        </header>
+
+        <div class="banner warn hidden" id="pc-nopsn">Tally ist noch nicht bei PSN angemeldet. Melde dich zuerst im <a href="/#tracker">Trophy-Tracker</a> an, am besten mit einem Zweitkonto: Alle Abfragen der Zuschauer laufen über dieses Konto.</div>
+
+        <div class="seg" data-view="community" role="tablist">
+          <button data-pane="viewers" role="tab">Zuschauer <span class="seg-n" id="pc-count"></span></button>
+          <button data-pane="commands" role="tab">Befehle</button>
+          <button data-pane="live" role="tab">Live</button>
+        </div>
+
+        <!-- Zuschauer -->
+        <div class="pane" data-pane="viewers">
+          <div class="th-layout">
+            <section class="panel">
+              <header class="panel-head">
+                <div><h3>Verknüpfte Zuschauer</h3><p id="pc-sub">Zuschauer verknüpfen sich selbst im Chat mit <code>!psn link DeinPSNName</code>.</p></div>
+                <span class="panel-count" id="pc-total"></span>
+              </header>
+              <div class="panel-tool"><input type="search" id="pc-search" placeholder="Zuschauer oder PSN-Name suchen …" aria-label="Suchen"></div>
+              <div class="panel-msg msg" id="msg-pc"></div>
+              <div class="panel-body" id="pc-list"></div>
+            </section>
+            <div class="th-side">
+              <section class="panel">
+                <header class="panel-head"><div><h3>Letzte Ansagen</h3><p>Neue Platins und Meilensteine, die Tally im Chat gemeldet hat.</p></div></header>
+                <div class="panel-body" id="pc-events"></div>
+              </section>
+              <section class="panel">
+                <header class="panel-head"><div><h3>PSN-Anfragen</h3><p id="pc-budget-sub"></p></div></header>
+                <div class="panel-body pc-budget">
+                  <div class="pc-bar"><span id="pc-bar-used"></span><i id="pc-bar-reserve"></i></div>
+                  <p class="pane-desc" id="pc-budget-txt"></p>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <!-- Befehle -->
+        <div class="pane" data-pane="commands" hidden>
+          <p class="pane-desc">Ohne Namen zeigt jeder Befehl das eigene Profil. Mit <code>@Zuschauer</code> dahinter das eines verknüpften Zuschauers, mit einer PSN-ID ein beliebiges öffentliches Profil. Tally speichert Antworten einige Minuten zwischen, damit gleiche Fragen keine neuen PSN-Anfragen kosten.</p>
+          <div class="set-list" id="pc-cmd-set">
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label"><code>!psn</code></span><span class="sr-desc">Kurzübersicht: Level, Trophäen, Platins. Mit <code>!psn link Name</code> verknüpfen Zuschauer ihr Konto, mit <code>!psn unlink</code> lösen sie es.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" data-cmd="psn" aria-label="!psn erlauben"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label"><code>!stats</code></span><span class="sr-desc">Ganzes Profil: Level und Fortschritt, Trophäen je Typ, Zahl der Spiele, Ø-Completion, Spiele auf 100 %.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" data-cmd="stats" aria-label="!stats erlauben"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label"><code>!plat</code></span><span class="sr-desc">Anzahl der Platins und die letzte Platin mit Datum und Seltenheit.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" data-cmd="plat" aria-label="!plat erlauben"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label"><code>!letzteplats</code></span><span class="sr-desc">Die letzten fünf Platins.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" data-cmd="letzteplats" aria-label="!letzteplats erlauben"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label"><code>!fortschritt</code></span><span class="sr-desc">Fortschritt im Spiel, das du gerade spielst (aus dem Trophy-Tracker), oder <code>!fortschritt Spiel</code>.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" data-cmd="fortschritt" aria-label="!fortschritt erlauben"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label"><code>!letzte</code></span><span class="sr-desc">Die drei zuletzt verdienten Trophäen mit Seltenheit. Kostet die meisten Anfragen (bis zu 6).</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" data-cmd="letzte" aria-label="!letzte erlauben"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label"><code>!meilenstein</code></span><span class="sr-desc">Was bis zur nächsten Platin-Marke, Trophäen-Marke und zum nächsten Level fehlt.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" data-cmd="meilenstein" aria-label="!meilenstein erlauben"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label"><code>!vergleich</code></span><span class="sr-desc"><code>!vergleich @Zuschauer</code> stellt zwei Profile nebeneinander.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" data-cmd="vergleich" aria-label="!vergleich erlauben"></span>
+              </label>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label"><code>!psntop</code></span><span class="sr-desc">Rangliste der verknüpften Zuschauer nach Platins. Kostet keine Anfragen.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" data-cmd="psntop" aria-label="!psntop erlauben"></span>
+              </label>
+          </div>
+          <h3 class="sec-title">Abklingzeit</h3>
+          <div class="set-list" id="pc-cd-set">
+            <div class="set-row">
+              <div class="sr-text"><div class="sr-label">Pause je Zuschauer</div><div class="sr-desc">Sekunden (0–600), bis derselbe Zuschauer denselben Befehl erneut nutzen kann. Verschiedene Befehle gehen direkt nacheinander, <code>!psn link</code> löst keine Pause aus.</div></div>
+              <div class="sr-ctrl"><input type="number" id="pc-cooldown" min="0" max="600" step="5" aria-label="Pause je Zuschauer"></div>
+            </div>
+          </div>
+          <div class="msg" id="msg-pc-cmd"></div>
+        </div>
+
+        <!-- Live -->
+        <div class="pane" data-pane="live" hidden>
+          <div class="pc-live-state surface" id="pc-live-state"></div>
+          <p class="pane-desc">Tally schaut nur bei Zuschauern nach, die verknüpft sind und gerade im Chat schreiben. Das kostet eine Anfrage pro Zuschauer und Runde, bei einer neuen Platin eine weitere. Live-Ansagen gibt es nur, solange der Bot läuft und du live bist.</p>
+          <div class="set-list" id="pc-live-set">
+            <label class="set-row">
+              <span class="sr-text"><span class="sr-label">Neue Platins melden</span><span class="sr-desc">„🏆 @Name hat gerade Platin in Astro Bot geholt! Das ist Platin Nr. 88! GG!“</span></span>
+              <span class="sr-ctrl"><input type="checkbox" role="switch" id="pc-live-plat"></span>
+            </label>
+            <label class="set-row">
+              <span class="sr-text"><span class="sr-label">Meilensteine melden</span><span class="sr-desc">Platin Nr. 1, 5, 10, 25, 50, 75, 100 und dann alle 50 · Trophäe Nr. 1.000, 2.500, 5.000 … · Trophäen-Level 50, 100, 200 …</span></span>
+              <span class="sr-ctrl"><input type="checkbox" role="switch" id="pc-live-ms"></span>
+            </label>
+            <div class="set-row">
+              <div class="sr-text"><div class="sr-label">Alle wie viele Minuten?</div><div class="sr-desc">Abstand zwischen zwei Runden (5–120). Kürzer meldet schneller, kostet aber mehr Anfragen.</div></div>
+              <div class="sr-ctrl"><input type="number" id="pc-interval" min="5" max="120" step="1" aria-label="Minuten zwischen zwei Runden"></div>
+            </div>
+            <div class="set-row">
+              <div class="sr-text"><div class="sr-label">Aktiv im Chat</div><div class="sr-desc">So viele Minuten nach seiner letzten Nachricht gilt ein Zuschauer als aktiv (5–240).</div></div>
+              <div class="sr-ctrl"><input type="number" id="pc-active" min="5" max="240" step="5" aria-label="Minuten aktiv"></div>
+            </div>
+            <div class="set-row">
+              <div class="sr-text"><div class="sr-label">Höchstens Zuschauer je Runde</div><div class="sr-desc">Sind mehr aktiv, kommen die zuerst dran, die am längsten nicht geprüft wurden (1–60).</div></div>
+              <div class="sr-ctrl"><input type="number" id="pc-max" min="1" max="60" step="1" aria-label="Zuschauer je Runde"></div>
+            </div>
+          </div>
+          <div class="msg" id="msg-pc-live"></div>
         </div>
       </section>
 
@@ -1147,6 +1454,14 @@
                   <span class="sr-text"><span class="sr-label">Autostart</span><span class="sr-desc">Bot beim Start von Tally automatisch starten.</span></span>
                   <span class="sr-ctrl"><input type="checkbox" role="switch" id="set-autostart" data-autosave></span>
                 </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Bei Streamstart starten</span><span class="sr-desc">Sobald du auf Twitch live gehst, startet Tally den Bot und den Trophy-Tracker (falls ein Spiel gewählt ist). Tally schaut dafür jede Minute nach.<span class="sr-status" id="set-stream-status"></span></span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="set-stream-start" data-autosave></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Nach Streamende stoppen</span><span class="sr-desc">10 Minuten nach dem Streamende stoppt Tally Bot und Trophy-Tracker. Geht der Stream vorher wieder live (z. B. nach einem Absturz), läuft alles weiter.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="set-stream-stop" data-autosave></span>
+                </label>
               </div>
               <h3 class="sec-title">Updates</h3>
               <div class="set-list">
@@ -1190,6 +1505,8 @@
   <script src="/static/vote-alerts.js"></script>
   <script src="/static/tracker.js"></script>
   <script src="/static/deaths.js"></script>
+  <script src="/static/special-votes.js"></script>
+  <script src="/static/community.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

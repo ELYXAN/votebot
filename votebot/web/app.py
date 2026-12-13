@@ -20,11 +20,14 @@ from fastapi.staticfiles import StaticFiles
 from .. import config as cfg_mod
 from .. import alerts as alerts_mod
 from .. import hotkeys as hotkeys_mod
+from .. import advent as advent_mod, birthdays as bday_mod
+from ..community import PSNCommunity
 from .. import lifecycle, logging_setup, psn, trophyhour, twitch
 from ..deaths import DeathCounter, PERMISSIONS as DEATH_PERMISSIONS, SNAPSHOT_WIDTH
 from ..obs import OBSError
 from ..livechat import ChatHub
-from ..tracker import TrophyTracker
+from ..tracker import SWITCH_MODES, TrophyTracker
+from ..streamwatch import StreamWatcher
 from .. import suggestions as suggest_mod
 from ..bot import VoteBot
 from ..matching import best_match, normalize, suggestions
@@ -55,6 +58,30 @@ class AppState:
         self.bot.deaths = self.deaths    # für !death / !deaths
         self.hotkeys = hotkeys_mod.HotkeyManager(self._on_hotkey)
         self.death_snap: tuple[str, object] | None = None   # (id, Bild) zum Markieren eines Todesbilds
+        # Weihnachtsvote: Belohnung am Adventssonntag ein-, danach ausblenden.
+        self.advent = advent_mod.AdventSync(self.cfg, say=self._announce, bot_running=lambda: self.bot.running)
+        # Auto-Start: Bot und Tracker bei Streamstart an, nach Streamende aus.
+        self.streamwatch = StreamWatcher(self.cfg, self.bot, self.tracker)
+        self.tracker.on_trophy = self._on_trophy
+        self.tracker.stream_live = lambda: self.streamwatch.live
+        self.tracker.stream_offline_for = lambda: (
+            time.time() - self.streamwatch.since if self.streamwatch.live is False else None)
+        # PSN-Community: Zuschauer fragen ihre eigenen Trophäen per Chat ab.
+        self.community = PSNCommunity(self.cfg, self.psn)
+        self.community.say = self._announce
+        self.community.stream_live = lambda: self.streamwatch.live
+        self.community.bot_running = lambda: self.bot.running
+        self.community.current_game = lambda: self.tracker.title
+        self.bot.community = self.community
+
+    def _on_trophy(self, event: dict, title: dict) -> None:
+        """Neue Trophäe: bei Platin (wenn gewünscht) im Chat feiern."""
+        ov = self.tracker.conf["overlay"]
+        if event.get("type") != "platinum" or not ov.get("platinum_chat", True) or not self.bot.running:
+            return
+        game = title.get("name") or "dem Spiel"
+        text = f"🏆 PLATIN! {game} ist zu 100 % geschafft – „{event.get('name') or 'Platin'}“ ist gefallen! GG!"
+        asyncio.get_running_loop().create_task(self._announce(text))
 
     async def _announce(self, text: str) -> None:
         if self.bot.running:
@@ -92,7 +119,17 @@ async def lifespan(app: FastAPI):
     state.chat.start()     # Live-Chat (Twitch/YouTube/TikTok) mitlesen
     state.apply_hotkeys()  # Death Counter: Tastenkürzel (Windows)
     state.deaths.detector.start()
+    state.advent.start()
+    state.streamwatch.start()
+    state.psn.start_keepalive()   # PSN-Anmeldung rechtzeitig selbst erneuern
+    state.tracker.start_idle()    # Spiel erkennen, auch wenn noch keins gewählt ist
+    state.community.start()       # Live-Ansagen der PSN-Community
     yield
+    await state.community.stop()
+    await state.tracker.stop_idle()
+    await state.psn.stop_keepalive()
+    await state.streamwatch.stop()
+    await state.advent.stop()
     state.hotkeys.stop()
     await state.deaths.detector.stop()
     state.chat.stop()
@@ -103,6 +140,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Tally", lifespan=lifespan)
+
+
+def _page(name: str) -> FileResponse:
+    """HTML-Seite (Dashboard, Overlays) mit ``Cache-Control: no-cache``: Browser und
+    OBS fragen jedes Mal kurz nach (ETag -> meist 304) und zeigen nach einem Update
+    nie eine alte Fassung aus dem Zwischenspeicher."""
+    return FileResponse(os.path.join(TEMPLATE_DIR, name), headers={"Cache-Control": "no-cache"})
 
 
 class _RevalidatedStatic(StaticFiles):
@@ -128,36 +172,59 @@ app.mount("/static", _RevalidatedStatic(directory=STATIC_DIR), name="static")
 async def index():
     if not cfg_mod.is_setup_complete(state.cfg):
         return RedirectResponse("/setup")
-    return FileResponse(os.path.join(TEMPLATE_DIR, "index.html"))
+    return _page("index.html")
 
 
 @app.get("/setup", response_class=HTMLResponse)
 async def setup_page():
-    return FileResponse(os.path.join(TEMPLATE_DIR, "setup.html"))
+    return _page("setup.html")
 
 
 @app.get("/overlay/chat", response_class=HTMLResponse)
 async def overlay_chat_page():
     """OBS-Browserquelle: gemeinsamer Chat aller Plattformen (transparent)."""
-    return FileResponse(os.path.join(TEMPLATE_DIR, "overlay-chat.html"))
+    return _page("overlay-chat.html")
 
 
 @app.get("/overlay/votes", response_class=HTMLResponse)
 async def overlay_votes_page():
     """OBS-Browserquelle: Einblendung bei jedem Vote (transparent, mit Ton)."""
-    return FileResponse(os.path.join(TEMPLATE_DIR, "overlay-votes.html"))
+    return _page("overlay-votes.html")
 
 
 @app.get("/overlay/deaths", response_class=HTMLResponse)
 async def overlay_deaths_page():
     """OBS-Browserquelle: Death Counter (transparent)."""
-    return FileResponse(os.path.join(TEMPLATE_DIR, "overlay-deaths.html"))
+    return _page("overlay-deaths.html")
+
+
+@app.get("/overlay/platinum", response_class=HTMLResponse)
+async def overlay_platinum_page():
+    """OBS-Browserquelle (Vollbild): große Feier, wenn eine Platin fällt (transparent, mit Ton)."""
+    return _page("overlay-platinum.html")
+
+
+@app.get("/overlay/profile", response_class=HTMLResponse)
+async def overlay_profile_page():
+    """OBS-Browserquelle: Gesamtstand des PSN-Profils (Level, Trophäen je Typ)."""
+    return _page("overlay-profile.html")
+
+
+@app.get("/api/overlay/profile")
+async def overlay_profile_data():
+    return state.tracker.profile_overlay()
+
+
+@app.post("/api/tracker/test-profile")
+async def tracker_test_profile():
+    state.tracker.test_profile()
+    return {"ok": True}
 
 
 @app.get("/overlay/trophies", response_class=HTMLResponse)
 async def overlay_page():
     """OBS-Browserquelle mit den Trophäen des aktuellen Spiels (transparent)."""
-    return FileResponse(os.path.join(TEMPLATE_DIR, "overlay.html"))
+    return _page("overlay.html")
 
 
 # --- Zustand -------------------------------------------------------------
@@ -166,6 +233,8 @@ async def api_state():
     pub = cfg_mod.public_state(state.cfg)
     pub["bot"] = state.bot.status()
     pub["auth_problems"] = twitch.problems_for_ui()
+    pub["psn_token"] = state.psn.token_status()
+    pub["stream_auto"] = state.streamwatch.status()
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
@@ -315,7 +384,7 @@ def _reward_entry(reward_id: str, title: str, payload: dict) -> dict:
     Der Punktebereich des Random Vote ist keine Eigenschaft der Belohnung,
     sondern die Einstellung ``random_vote`` (siehe ``/api/settings``)."""
     kind = payload.get("kind", "vote")
-    if kind not in ("vote", "random", "ai", "trophy_hour", "suggest_short", "suggest_long"):
+    if kind not in ("vote", "random", "advent", "ai", "trophy_hour", "suggest_short", "suggest_long"):
         raise ValueError(f"Unbekannter Typ '{kind}'.")
     entry = {"reward_id": reward_id, "title": title, "kind": kind}
     limit = payload.get("limit") or "none"
@@ -355,9 +424,13 @@ async def rewards_create(payload: dict):
     try:
         async with aiohttp.ClientSession() as session:
             # Vote braucht den Spielnamen, AI braucht die Frage -> immer Eingabe nötig.
+            # Weihnachtsvote mit Automatik: nur am Adventssonntag sichtbar anlegen.
+            enabled = True
+            if payload.get("kind") == advent_mod.KIND and advent_mod.settings(state.cfg)["auto"]:
+                enabled = advent_mod.is_open(state.cfg, advent_mod.stream_day())
             reward = await twitch.create_custom_reward(
                 session, state.cfg, title, cost, prompt=payload.get("prompt", ""),
-                require_input=True, limit=payload.get("limit") or "none",
+                require_input=True, limit=payload.get("limit") or "none", enabled=enabled,
             )
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": str(e)}, status_code=400)
@@ -751,6 +824,143 @@ async def suggestions_reject(sid: str, payload: dict):
     return {"ok": True, **result}
 
 
+# --- Weihnachtsvote (Advent) -----------------------------------------------------
+@app.get("/api/advent")
+async def advent_get():
+    out = advent_mod.overview(state.cfg)
+    rewards = advent_mod.rewards(state.cfg)
+    live, error = {}, ""
+    if rewards:
+        try:
+            async with aiohttp.ClientSession() as session:
+                live = await state.advent.read_state(session, force=True)
+        except Exception as e:  # noqa: BLE001
+            error = str(e)
+    out["rewards"] = [{"reward_id": r["reward_id"], "title": r.get("title", ""), "limit": r.get("limit", "none"),
+                       "enabled": live.get(r["reward_id"])} for r in rewards]
+    out["error"] = error or state.advent.error
+    return out
+
+
+@app.post("/api/advent/settings")
+async def advent_settings(payload: dict):
+    a = advent_mod.settings(state.cfg)
+    if "auto" in payload:
+        a["auto"] = bool(payload["auto"])
+    if "announce" in payload:
+        a["announce"] = bool(payload["announce"])
+    if isinstance(payload.get("points"), list) and len(payload["points"]) == 4:
+        try:
+            pts = [int(v) for v in payload["points"]]
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "Punkte bitte als ganze Zahlen angeben."}, status_code=400)
+        if not all(1 <= v <= advent_mod.MAX_POINTS for v in pts):
+            return JSONResponse({"error": f"Punkte je Advent zwischen 1 und {advent_mod.MAX_POINTS}."}, status_code=400)
+        a["points"] = pts
+    if isinstance(payload.get("active"), list) and len(payload["active"]) == 4:
+        a["active"] = [bool(v) for v in payload["active"]]
+    cfg_mod.save_config(state.cfg)
+    try:
+        await state.advent.sync()   # Automatik sofort anwenden
+    except Exception as e:  # noqa: BLE001
+        log.warning("Weihnachtsvote: Abgleich nach dem Speichern fehlgeschlagen: %s", e)
+    return {"ok": True, **(await advent_get())}
+
+
+@app.post("/api/advent/enable")
+async def advent_enable(payload: dict):
+    """Weihnachtsvote von Hand ein- oder ausblenden (nur ohne Automatik)."""
+    if advent_mod.settings(state.cfg)["auto"]:
+        return JSONResponse({"error": "Die Automatik ist an: Tally blendet den Weihnachtsvote selbst ein und aus."},
+                            status_code=400)
+    if not advent_mod.rewards(state.cfg):
+        return JSONResponse({"error": "Es ist noch keine Weihnachtsvote-Belohnung angelegt."}, status_code=400)
+    enabled = bool(payload.get("enabled"))
+    try:
+        async with aiohttp.ClientSession() as session:
+            await state.advent.set_enabled(session, enabled)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=400)
+    if enabled and payload.get("announce", True):
+        a = advent_mod.settings(state.cfg)
+        n = advent_mod.current_advent(advent_mod.stream_day())
+        if a["announce"]:
+            await state._announce(f"🎄 Der Weihnachtsvote ist freigeschaltet: Dein Vote zählt "
+                                  f"{a['points'][n - 1]}-fach. Frohe Adventszeit! 🎅")
+    return {"ok": True, **(await advent_get())}
+
+
+# --- Geburtstags-Vote -------------------------------------------------------------
+@app.get("/api/birthdays")
+async def birthdays_list():
+    conf = bday_mod.settings(state.cfg)
+    return {"settings": conf, "people": state.bot.birthdays.overview(state.cfg),
+            "bot_running": state.bot.running}
+
+
+@app.post("/api/birthdays")
+async def birthdays_add(payload: dict):
+    try:
+        p = state.bot.birthdays.upsert(payload.get("user") or "", payload.get("day"), payload.get("month"))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, "person": p, **(await birthdays_list())}
+
+
+@app.delete("/api/birthdays/{bid}")
+async def birthdays_delete(bid: str):
+    if not state.bot.birthdays.remove(bid):
+        return JSONResponse({"error": "Diesen Geburtstag gibt es nicht mehr."}, status_code=404)
+    return {"ok": True, **(await birthdays_list())}
+
+
+@app.post("/api/birthdays/{bid}/give")
+async def birthdays_give(bid: str, payload: dict):
+    try:
+        await _ensure_sheets()
+        result = await state.bot.give_birthday(bid, payload.get("game") or "")
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"Sheet-Fehler: {e}"}, status_code=400)
+    return {"ok": True, **result, **(await birthdays_list())}
+
+
+@app.post("/api/birthdays/settings")
+async def birthdays_settings(payload: dict):
+    conf = bday_mod.settings(state.cfg)
+    try:
+        if "points" in payload:
+            v = int(payload["points"])
+            if not 1 <= v <= bday_mod.MAX_POINTS:
+                raise ValueError(f"Geburtstags-Votes zwischen 1 und {bday_mod.MAX_POINTS}.")
+            conf["points"] = v
+        if "window_days" in payload:
+            v = int(payload["window_days"])
+            if not 0 <= v <= bday_mod.MAX_WINDOW:
+                raise ValueError(f"Zeitraum zwischen 0 und {bday_mod.MAX_WINDOW} Tagen.")
+            conf["window_days"] = v
+    except (TypeError, ValueError) as e:
+        msg = str(e) if "zwischen" in str(e) else "Bitte ganze Zahlen eingeben."
+        return JSONResponse({"error": msg}, status_code=400)
+    for k in ("announce", "alert"):
+        if k in payload:
+            conf[k] = bool(payload[k])
+    cfg_mod.save_config(state.cfg)
+    return {"ok": True, **(await birthdays_list())}
+
+
+@app.post("/api/birthdays/test-alert")
+async def birthdays_test_alert():
+    games = state.bot.sheets.games_list if state.bot.sheets.ready else []
+    ev = state.bot.alerts.push_birthday(user="Testzuschauer", game=games[0] if games else "Beispielspiel",
+                                        weight=int(bday_mod.settings(state.cfg)["points"]),
+                                        result={"rank": 1, "new_votes": 1234}, test=True)
+    if not ev:
+        return JSONResponse({"error": "Einblendungen sind ausgeschaltet (Votes → OBS-Einblendung)."}, status_code=400)
+    return {"ok": True}
+
+
 # --- Vote-Event ---------------------------------------------------------------
 @app.post("/api/event/start")
 async def event_start(payload: dict):
@@ -941,6 +1151,11 @@ async def set_settings(payload: dict):
         state.cfg["manual_vote_user"] = (payload["manual_vote_user"] or "Dashboard").strip()
     if "autostart_bot" in payload:
         state.cfg["autostart_bot"] = bool(payload["autostart_bot"])
+    if isinstance(payload.get("stream_auto"), dict):
+        sa = state.streamwatch.conf
+        for key in ("start", "stop"):
+            if key in payload["stream_auto"]:
+                sa[key] = bool(payload["stream_auto"][key])
     if "refund_unmatched" in payload:
         state.cfg["refund_unmatched"] = bool(payload["refund_unmatched"])
     if "chat_commands" in payload:
@@ -986,6 +1201,40 @@ async def psn_unlink():
     return {"ok": True}
 
 
+# --- PSN-Community ----------------------------------------------------------------
+@app.get("/api/community")
+async def community_state():
+    return state.community.snapshot()
+
+
+@app.post("/api/community/settings")
+async def community_settings(payload: dict):
+    state.community.update_settings(payload)
+    cfg_mod.save_config(state.cfg)
+    return state.community.snapshot()
+
+
+@app.post("/api/community/refresh/{uid}")
+async def community_refresh(uid: str):
+    link = state.community.store.get(uid)
+    if not link:
+        return JSONResponse({"error": "Diese Verknüpfung gibt es nicht mehr."}, status_code=404)
+    try:
+        state.community._need(1)
+        await state.community.summary(link["account_id"], uid, fresh=True)
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+    return state.community.snapshot()
+
+
+@app.delete("/api/community/links/{uid}")
+async def community_unlink(uid: str):
+    link = state.community.store.unlink(uid)
+    if link:
+        log.info("PSN-Community: Verknüpfung von %s (%s) gelöst.", link.get("twitch"), link.get("online_id"))
+    return state.community.snapshot()
+
+
 @app.post("/api/tracker/settings")
 async def tracker_settings(payload: dict):
     conf = state.tracker.conf
@@ -1001,8 +1250,27 @@ async def tracker_settings(payload: dict):
                 return _psn_error(e)
         if online_id != conf.get("track_online_id"):
             conf["track_online_id"] = online_id
+            state.tracker.profile = None          # Profil-Overlay: neues Konto gleich holen
+            state.tracker.profile_soon(force=True)
             state.tracker.loaded_for = ""      # Stand des neuen Nutzers frisch laden
             state.tracker._titles = (0.0, "", [])
+    if isinstance(payload.get("profile_overlay"), dict):
+        po, new = conf["profile_overlay"], payload["profile_overlay"]
+        if new.get("layout") in ("card", "bar", "compact"):
+            po["layout"] = new["layout"]
+        if new.get("completion") and not po.get("completion"):
+            state.tracker.profile_soon(force=True)   # Completion gleich nachholen
+        for key in ("avatar", "level", "total", "completion", "transparent"):
+            if key in new:
+                po[key] = bool(new[key])
+        if "scale" in new:
+            try:
+                po["scale"] = max(50, min(200, int(new["scale"])))
+            except (TypeError, ValueError):
+                pass
+    if "only_live" in payload:
+        conf["only_live"] = bool(payload["only_live"])
+        state.tracker._wake.set()   # sofort abfragen bzw. pausieren
     if "poll_seconds" in payload:
         try:
             secs = int(payload["poll_seconds"])
@@ -1019,8 +1287,21 @@ async def tracker_settings(payload: dict):
                     ov[key] = max(lo, min(hi, int(new[key])))
                 except (TypeError, ValueError):
                     pass
-        if "popup" in new:
-            ov["popup"] = bool(new["popup"])
+        for key in ("popup", "transparent"):
+            if key in new:
+                ov[key] = bool(new[key])
+        if "rare_percent" in new:
+            try:
+                ov["rare_percent"] = max(0.0, min(50.0, round(float(new["rare_percent"]), 1)))
+            except (TypeError, ValueError):
+                pass
+        for key in ("platinum_fx", "platinum_sound", "platinum_chat"):
+            if key in new:
+                ov[key] = bool(new[key])
+    if payload.get("auto_switch") in SWITCH_MODES:
+        conf["auto_switch"] = payload["auto_switch"]
+        if conf["auto_switch"] == "off":
+            state.tracker.detected = None
     cfg_mod.save_config(state.cfg)
     state.tracker.start()
     return {"ok": True}
@@ -1039,6 +1320,7 @@ async def tracker_titles(fresh: bool = False):
 async def tracker_now_playing():
     """Gerade gespieltes Spiel per PSN-Präsenz (nur PS4/PS5)."""
     try:
+        state.tracker.cooldown("now-playing")
         acc = await state.tracker.account()
         playing = await state.psn.now_playing(acc)
         out = []
@@ -1076,6 +1358,7 @@ async def tracker_active(payload: dict):
 @app.post("/api/tracker/sync")
 async def tracker_sync():
     try:
+        state.tracker.cooldown("sync")
         new = await state.tracker.sync()
     except Exception as e:  # noqa: BLE001
         return _psn_error(e)
@@ -1096,11 +1379,22 @@ async def tracker_mark(payload: dict):
 
 
 @app.post("/api/tracker/test-popup")
-async def tracker_test_popup():
-    """Beispiel-Einblendung im Overlay (zum Einrichten in OBS)."""
+async def tracker_test_popup(kind: str = "normal"):
+    """Beispiel-Einblendung im Overlay (zum Einrichten in OBS): normal, rare, platinum."""
     try:
-        state.tracker.test_event()
+        {"rare": state.tracker.test_rare, "platinum": state.tracker.test_platinum}.get(
+            kind, state.tracker.test_event)()
     except ValueError as e:
+        return _psn_error(e)
+    return {"ok": True}
+
+
+@app.post("/api/tracker/detected")
+async def tracker_detected(payload: dict):
+    """Vorschlag „anderes Spiel erkannt“ übernehmen oder ablehnen."""
+    try:
+        await state.tracker.answer_detected(bool(payload.get("accept")))
+    except Exception as e:  # noqa: BLE001
         return _psn_error(e)
     return {"ok": True}
 
@@ -1547,6 +1841,8 @@ def _full_status() -> dict:
     pub = cfg_mod.public_state(state.cfg)
     pub["bot"] = state.bot.status()
     pub["auth_problems"] = twitch.problems_for_ui()
+    pub["psn_token"] = state.psn.token_status()
+    pub["stream_auto"] = state.streamwatch.status()
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
