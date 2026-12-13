@@ -388,7 +388,7 @@ def test_idle_detection_only_suggests_when_tracker_paused():
     run(tr.select(PS5_TITLE))
     tr.set_active(False)
     tr.conf["auto_switch"] = "auto"
-    tr._presence_at = 0
+    tr._presence_at = float("-inf")
     run(tr.idle_check())
     assert tr.title["np_id"] == NP_PS5 and tr.detected["np_id"] == NP_PS3
 
@@ -406,7 +406,7 @@ def test_stream_going_live_triggers_quick_check(setup_done):
     w, bot, tr = watcher(start=False, stop=False)
     tr._presence_at = time.monotonic()
     run(w.observe(True, now=0))
-    assert tr._presence_at == 0.0
+    assert tr._presence_at == float("-inf")
 
 
 def test_pages_are_never_served_stale_and_transparent_saves():
@@ -425,3 +425,13 @@ def test_pages_are_never_served_stale_and_transparent_saves():
     assert client.get("/api/overlay/trophies").json()["settings"]["transparent"] is True
     prof = client.get("/api/overlay/profile").json()["settings"]
     assert prof["transparent"] is True and prof["layout"] == "compact"
+
+
+def test_idle_detection_right_after_boot(monkeypatch):
+    """Frisch gestarteter Rechner: monotonic steht erst bei wenigen Sekunden.
+    Die erste Erkennung darf trotzdem nicht übersprungen werden."""
+    from votebot import tracker as tmod
+    monkeypatch.setattr(tmod.time, "monotonic", lambda: 5.0)
+    tr, client = idle_tracker(True)
+    run(tr.idle_check())
+    assert tr.detected and tr.detected["name"] == "Retro"

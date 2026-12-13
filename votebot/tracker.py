@@ -79,7 +79,9 @@ class TrophyTracker:
         # Spielwechsel erkennen (PSN-Präsenz, nur PS4/PS5)
         self.detected: dict | None = None   # anderes Spiel läuft gerade -> Vorschlag im Dashboard
         self.presence_error = ""
-        self._presence_at = 0.0             # monotonic
+        # monotonic der letzten Präsenz-Prüfung; -inf = „nie“ (0.0 hieße auf einem frisch
+        # gestarteten Rechner, dessen monotonic-Uhr erst bei ein paar Sekunden steht, „gerade eben“).
+        self._presence_at = float("-inf")
         self._dismissed = ""                # np_id, das der Streamer abgelehnt hat
         self._title_ids: dict[str, dict | None] = {}  # Spiel-ID (PPSA…/CUSA…) -> Trophäenliste
         # Wird bei jeder echten neuen Trophäe aufgerufen (z. B. Chat-Nachricht bei Platin).
@@ -559,7 +561,7 @@ class TrophyTracker:
 
     def presence_soon(self) -> None:
         """Gleich nachsehen (z. B. wenn der Stream gerade live gegangen ist)."""
-        self._presence_at = 0.0
+        self._presence_at = float("-inf")
         self._idle_wake.set()
         if self.running:
             self._wake.set()
