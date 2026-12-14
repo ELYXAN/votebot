@@ -152,6 +152,17 @@ class VoteBot:
             "voters": {},         # Session: pro User {count, weight, games:{game:weight}}
         }
 
+    async def _start_ranks(self) -> dict | None:
+        """Beginnt mit diesem Vote eine neue Session? Dann den Stand davor merken,
+        damit die Stream-Zusammenfassung die Aufsteiger zeigen kann."""
+        if not self.history.starting:
+            return None
+        try:
+            return {s["name"]: s["rank"] for s in await self.sheets.get_standings()}
+        except Exception as e:  # noqa: BLE001
+            log.warning("Stand zu Session-Beginn nicht lesbar (Aufsteiger fehlen dann): %s", e)
+            return None
+
     def reset_session_stats(self) -> None:
         """Setzt die Session-Statistiken zurück (z. B. zu Stream-Beginn). Die
         bisherige Session wird im Verlauf abgeschlossen."""
@@ -563,6 +574,7 @@ class VoteBot:
             await self._handle_unmatched(session, data, user, user_input, weight)
             return
 
+        start_ranks = await self._start_ranks()
         try:
             result = await self.sheets.register_vote(match, weight)
             if result is None:
@@ -592,7 +604,7 @@ class VoteBot:
             self.reset_session_stats()
         self._count_vote(str(user), match, weight, label, +1)
         self._record_vote(user, match, result, weight, label, kind)
-        self.history.record(self.stats)
+        self.history.record(self.stats, start_ranks=start_ranks)
         xmas = data.get("advent")
         self._alert(self.alerts.push, reward_id=reward_id, user=str(user), game=match, weight=weight,
                     result=result, boost=int(data.get("boost", 1)),
@@ -867,6 +879,7 @@ class VoteBot:
         if not match:
             raise ValueError(f"„{game}“ habe ich nicht in der Liste gefunden.")
         points = max(1, int(conf["points"]))
+        start_ranks = await self._start_ranks()
         result = await self.sheets.register_vote(match, points)
         if result is None:
             raise ValueError(f"„{match}“ steht nicht mehr im Sheet.")
@@ -877,7 +890,7 @@ class VoteBot:
         self._count_vote(user, match, points, "Geburtstag", +1)
         self._record_vote(user, match, result, points, "Geburtstag", "birthday")
         self.recent_votes[0]["birthday"] = {"id": bid, "year": year}
-        self.history.record(self.stats)
+        self.history.record(self.stats, start_ranks=start_ranks)
         self.birthdays.claim(bid, year, match, points, self.recent_votes[0]["id"])
         log.info("Geburtstags-Votes für %s: +%d auf '%s'.", user, points, match)
         if conf.get("alert", True):

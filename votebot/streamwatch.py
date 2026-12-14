@@ -40,6 +40,9 @@ class StreamWatcher:
         self.offline_since = 0.0            # Stream aus, Stopp steht aus
         self.last_check = 0.0
         self.last_action = ""               # fürs Dashboard: was zuletzt automatisch passiert ist
+        self.live_started = 0.0             # Beginn des laufenden/letzten Streams
+        self.ended_pending = False          # Streamende noch nicht gemeldet
+        self.on_stream_end = None           # async (live_started) -> None, z. B. Discord-Zusammenfassung
         self.error = ""
         self._task: asyncio.Task | None = None
         self.session_factory = aiohttp.ClientSession
@@ -99,7 +102,9 @@ class StreamWatcher:
             self.live, self.since = live, now
         if live:
             self.offline_since = 0.0
+            self.ended_pending = False
             if was is not True:
+                self.live_started = now
                 log.info("Stream ist live.")
                 if self.conf["start"]:
                     await self._go_live()
@@ -108,9 +113,19 @@ class StreamWatcher:
         if was is True:
             log.info("Stream ist offline.")
             self.offline_since = now
-        if self.offline_since and self.conf["stop"] and now - self.offline_since >= STOP_GRACE:
-            self.offline_since = 0.0
-            await self._go_offline()
+            self.ended_pending = True
+        if self.offline_since and now - self.offline_since >= STOP_GRACE:
+            # Erst nach der Wartezeit: ein kurzer Absturz mit Neustart ist kein Streamende.
+            if self.ended_pending:
+                self.ended_pending = False
+                if self.on_stream_end:
+                    try:
+                        await self.on_stream_end(self.live_started)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("Aktion nach Streamende fehlgeschlagen: %s", e)
+            if self.conf["stop"]:
+                self.offline_since = 0.0
+                await self._go_offline()
 
     async def _go_live(self) -> None:
         done = []

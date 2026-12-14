@@ -63,15 +63,23 @@ class SessionHistory:
         now = now or time.time()
         return bool(cur) and now - float(cur.get("last_vote_at") or 0) > SESSION_GAP
 
-    def record(self, stats: dict, now: float | None = None) -> None:
+    @property
+    def starting(self) -> bool:
+        """True, wenn der nächste Vote eine neue Session beginnt."""
+        return self.current_id is None or self.needs_new_session()
+
+    def record(self, stats: dict, now: float | None = None, start_ranks: dict | None = None) -> None:
         """Übernimmt den aktuellen Stand der Session-Statistik (nach jedem Vote
-        oder jeder Korrektur)."""
+        oder jeder Korrektur). ``start_ranks`` = Plätze vor dem ersten Vote
+        (für „Top-Aufsteiger“), nur beim Anlegen einer Session."""
         now = now or time.time()
         if not stats.get("votes_processed") and self.current_id is None:
             return
         cur = self._current()
         if cur is None:
             cur = {"id": uuid.uuid4().hex[:10], "started_at": now, "ended_at": None}
+            if start_ranks:
+                cur["start_ranks"] = dict(start_ranks)
             self.sessions.append(cur)
             self.sessions = self.sessions[-MAX_SESSIONS:]
             self.current_id = cur["id"]
@@ -123,6 +131,13 @@ class SessionHistory:
         if s is None:
             return None
         return dict(s, live=s["id"] == self.current_id)
+
+    def mark(self, session_id: str, **fields) -> None:
+        """Zusatzangaben an einer Session speichern (z. B. wann sie in Discord gepostet wurde)."""
+        s = next((s for s in self.sessions if s["id"] == session_id), None)
+        if s is not None:
+            s.update(fields)
+            self._save()
 
     def delete(self, session_id: str) -> bool:
         before = len(self.sessions)

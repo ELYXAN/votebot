@@ -21,6 +21,7 @@ from .. import config as cfg_mod
 from .. import alerts as alerts_mod
 from .. import hotkeys as hotkeys_mod
 from .. import advent as advent_mod, birthdays as bday_mod
+from .. import discord as discord_mod
 from ..community import PSNCommunity
 from .. import databackup, gamelist, gamesync, lifecycle, logging_setup, psn, trophyhour, twitch
 from ..deaths import DeathCounter, PERMISSIONS as DEATH_PERMISSIONS, SNAPSHOT_WIDTH
@@ -63,6 +64,10 @@ class AppState:
         self.advent = advent_mod.AdventSync(self.cfg, say=self._announce, bot_running=lambda: self.bot.running)
         # Auto-Start: Bot und Tracker bei Streamstart an, nach Streamende aus.
         self.streamwatch = StreamWatcher(self.cfg, self.bot, self.tracker)
+        # Discord: Stream-Zusammenfassung per Kanal-Webhook.
+        self.discord = discord_mod.DiscordPoster(self.cfg, self.bot.history, self._standings_safe,
+                                                 cfg_mod.save_config)
+        self.streamwatch.on_stream_end = self.discord.stream_ended
         self.tracker.on_trophy = self._on_trophy
         self.tracker.stream_live = lambda: self.streamwatch.live
         self.tracker.stream_offline_for = lambda: (
@@ -84,6 +89,13 @@ class AppState:
         self.community.streamer_titles = lambda: self.tracker._titles[2] or []
         self.community.streamer_account = self.tracker.account
         self.bot.community = self.community
+
+    async def _standings_safe(self) -> list[dict]:
+        try:
+            return await self.bot.sheets.get_standings()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Rangliste für Discord nicht lesbar: %s", e)
+            return []
 
     def _on_trophy(self, event: dict, title: dict) -> None:
         """Neue Trophäe: bei Platin (wenn gewünscht) im Chat feiern."""
@@ -1062,6 +1074,83 @@ async def vote_undo(vote_id: str, payload: dict | None = None):
 
 
 # --- Session-Verlauf --------------------------------------------------------
+# --- Discord -------------------------------------------------------------
+@app.get("/api/discord")
+async def discord_get():
+    d = state.discord
+    out = d.public()
+    out["sessions"] = [{"id": s["id"], "started_at": s["started_at"], "votes": s["votes"], "points": s["points"]}
+                       for s in state.bot.history.summaries()[:30]]
+    return out
+
+
+@app.post("/api/discord/webhook")
+async def discord_webhook(payload: dict):
+    url = (payload.get("url") or "").strip()
+    conf = state.discord.conf
+    if not url:
+        conf["webhook_url"], conf["webhook_name"] = "", ""
+        cfg_mod.save_config(state.cfg)
+        log.info("Discord getrennt.")
+        return {"ok": True}
+    try:
+        info = await state.discord.check(url)
+    except discord_mod.DiscordError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    conf["webhook_url"], conf["webhook_name"] = url, info["name"]
+    cfg_mod.save_config(state.cfg)
+    log.info("Discord verbunden (Webhook „%s“).", info["name"])
+    return {"ok": True, "name": info["name"]}
+
+
+@app.post("/api/discord/settings")
+async def discord_settings(payload: dict):
+    s = state.discord.conf["summary"]
+    for key in ("auto", "risers", "race", "leaderboard"):
+        if key in payload:
+            s[key] = bool(payload[key])
+    for key, lo, hi in (("max_games", 1, 50), ("max_risers", 1, 30)):
+        if key in payload:
+            try:
+                n = int(payload[key])
+            except (TypeError, ValueError):
+                return JSONResponse({"error": "Bitte eine ganze Zahl eingeben."}, status_code=400)
+            if not lo <= n <= hi:
+                return JSONResponse({"error": f"Erlaubt sind {lo} bis {hi}."}, status_code=400)
+            s[key] = n
+    if "leaderboard_url" in payload:
+        url = str(payload["leaderboard_url"] or "").strip()
+        if url and not re.match(r"^https?://\S+$", url):
+            return JSONResponse({"error": "Der Link muss mit https:// beginnen."}, status_code=400)
+        s["leaderboard_url"] = url
+    if "title" in payload:
+        s["title"] = str(payload["title"] or "").strip()[:200] or discord_mod.SUMMARY_DEFAULTS["title"]
+    cfg_mod.save_config(state.cfg)
+    return {"ok": True, **state.discord.public()}
+
+
+@app.get("/api/discord/preview")
+async def discord_preview(session: str = ""):
+    return {"preview": await state.discord.preview(session or None)}
+
+
+@app.post("/api/discord/test")
+async def discord_test():
+    try:
+        await state.discord.send({"content": "✅ Tally ist mit diesem Kanal verbunden. Hier erscheint die Stream-Zusammenfassung."})
+    except discord_mod.DiscordError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True}
+
+
+@app.post("/api/discord/post")
+async def discord_post(payload: dict):
+    try:
+        return await state.discord.post_summary(payload.get("session") or None)
+    except discord_mod.DiscordError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
 @app.get("/api/sessions")
 async def sessions_list():
     return {"sessions": state.bot.history.summaries()}

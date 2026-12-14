@@ -1305,7 +1305,7 @@ $("sug-list").addEventListener("click", async (ev) => {
 });
 
 // --- Navigation: Bereiche als Tabs (Adresse #dashboard, #votes, …) ---
-const VIEWS = ["dashboard", "votes", "games", "gamelist", "trophy", "tracker", "deaths", "community", "chat", "history", "log", "settings"];
+const VIEWS = ["dashboard", "votes", "games", "gamelist", "trophy", "tracker", "deaths", "community", "chat", "discord", "history", "log", "settings"];
 let _prefilling = false;   // Einstellungen werden gerade vorbefüllt -> nicht speichern
 
 // Adresse: #bereich oder #bereich/unterbereich (z. B. #settings/rewards).
@@ -1345,6 +1345,7 @@ function showView(hash) {
   communityViewChanged(name, pane);
   chatViewChanged(name, pane);
   gamelistViewChanged(name, pane);
+  discordViewChanged(name, pane);
   if (name === "games") { loadSuggestions(); loadPlayed(); }
   if (name === "history") loadSessions();
   if (name === "settings") loadBackups();

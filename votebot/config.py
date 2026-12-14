@@ -168,6 +168,7 @@ SECRET_PATHS = (
     ("psn", "refresh_token"),
     ("live_chat", "youtube", "api_key"),
     ("deaths", "obs", "password"),
+    ("discord", "webhook_url"),   # wer die Adresse kennt, kann in den Kanal schreiben
 )
 
 _lock = threading.Lock()

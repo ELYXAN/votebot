@@ -1463,6 +1463,102 @@
       </section>
 
       <!-- ========== Verlauf ========== -->
+      <!-- ========== Discord ========== -->
+      <section class="view" data-view="discord" data-title="Discord" hidden>
+        <header class="view-head">
+          <div><h2>Discord</h2><p>Tally postet nach dem Stream eine Zusammenfassung in einen Kanal deines Discord-Servers: welche Spiele Votes bekommen haben, wer aufgestiegen ist und welches Rennen am knappsten ist.</p></div>
+          <div class="head-actions"><span class="dc-pill" id="dsc-pill">Nicht verbunden</span></div>
+        </header>
+
+        <div class="seg" data-view="discord" role="tablist">
+          <button data-pane="summary" role="tab">Zusammenfassung</button>
+          <button data-pane="connect" role="tab">Verbindung</button>
+        </div>
+
+        <div class="pane" data-pane="summary">
+          <div class="dc-off hidden" id="dsc-off">
+            <span class="tr-tip-icon" aria-hidden="true">i</span>
+            <div><b>Noch kein Kanal verbunden.</b> Verbinde zuerst unter <a href="#discord/connect">Verbindung</a> einen Discord-Kanal. Die Vorschau unten funktioniert schon jetzt.</div>
+          </div>
+          <div class="dsc-grid">
+            <div>
+              <h3 class="sec-title first">Wann posten?</h3>
+              <div class="set-list">
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Nach Streamende automatisch posten</span><span class="sr-desc">Zehn Minuten nachdem der Stream offline gegangen ist, damit ein kurzer Absturz nicht zählt. Tally muss dafür laufen. Jede Session wird nur einmal gepostet.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="dsc-auto" data-dsc="auto"></span>
+                </label>
+              </div>
+              <h3 class="sec-title">Inhalt</h3>
+              <div class="set-list">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Überschrift</div></div>
+                  <div class="sr-ctrl"><input type="text" id="dsc-title" maxlength="200" data-dsc="title" aria-label="Überschrift"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Spiele mit Votes</div><div class="sr-desc">So viele Spiele zeigt „Voting-Spitzenreiter“ höchstens (1–50).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="dsc-max" min="1" max="50" data-dsc="max_games" aria-label="Anzahl Spiele"></div>
+                </div>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Top-Aufsteiger</span><span class="sr-desc">Spiele, die in diesem Stream Plätze gutgemacht haben.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="dsc-risers" data-dsc="risers"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Knappstes Rennen</span><span class="sr-desc">„… fehlen nur noch 3 Votes, um #12 zu erreichen!“</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="dsc-race" data-dsc="race"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Link „Zum Leaderboard“</span><span class="sr-desc" id="dsc-lb-desc">Führt zu deinem Google Sheet.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="dsc-lb" data-dsc="leaderboard"></span>
+                </label>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Eigener Leaderboard-Link</div><div class="sr-desc">Optional, z. B. eine Webseite. Leer = dein Google Sheet.</div></div>
+                  <div class="sr-ctrl"><input type="text" id="dsc-lb-url" inputmode="url" maxlength="500" placeholder="https://…" data-dsc="leaderboard_url" aria-label="Leaderboard-Link"></div>
+                </div>
+              </div>
+              <div class="msg" id="msg-dsc-set"></div>
+            </div>
+            <div>
+              <h3 class="sec-title first">Vorschau</h3>
+              <div class="dsc-preview-bar">
+                <select id="dsc-session" aria-label="Session"></select>
+                <button class="small" id="dsc-post" type="button">In Discord posten</button>
+              </div>
+              <div class="dsc-msg" id="dsc-preview"><div class="li-empty">Noch keine Session mit Votes. Nach dem ersten Vote erscheint hier die Vorschau.</div></div>
+              <div class="msg" id="msg-dsc-post"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pane" data-pane="connect" hidden>
+          <div class="tr-account">
+            <h3 class="sec-title first">Kanal verbinden</h3>
+            <div class="surface pad dsc-steps">
+              <p class="pane-desc">Tally schreibt über einen <b>Webhook</b> in genau einen Kanal. Einen eigenen Discord-Bot brauchst du nicht. Du musst dafür auf dem Server Kanäle verwalten dürfen.</p>
+              <ol class="tr-steps">
+                <li>Fahre in Discord mit der Maus über den Kanal, in den Tally posten soll, und klicke auf das Zahnrad (<b>Kanal bearbeiten</b>).</li>
+                <li>Links <b>Integrationen</b> → <b>Webhooks</b> → <b>Neuer Webhook</b>.</li>
+                <li>Gib ihm einen Namen und ein Bild, so erscheint er im Kanal (z. B. „Tally“). Dann <b>Webhook-URL kopieren</b>.</li>
+                <li>Füge die Adresse unten ein und klicke auf „Verbinden“.</li>
+              </ol>
+              <p class="pane-desc">Die Adresse ist wie ein Passwort für den Kanal: Wer sie kennt, kann dort schreiben. Gib sie nicht weiter. Tally speichert sie nur auf diesem Rechner.</p>
+            </div>
+            <div class="set-list mt">
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Webhook-URL</div><div class="sr-desc" id="dsc-hook-desc">Beginnt mit https://discord.com/api/webhooks/</div></div>
+                <div class="sr-ctrl"><input type="password" id="dsc-hook" autocomplete="off" spellcheck="false" placeholder="https://discord.com/api/webhooks/…" aria-label="Webhook-URL"></div>
+              </div>
+            </div>
+            <div class="form-actions dsc-actions">
+              <button id="dsc-connect" type="button">Verbinden</button>
+              <button class="secondary hidden" id="dsc-test" type="button">Testnachricht senden</button>
+              <button class="ghost danger hidden" id="dsc-disconnect" type="button">Trennen</button>
+            </div>
+            <div class="msg" id="msg-dsc-hook"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="view" data-view="history" data-title="Verlauf" hidden>
         <header class="view-head">
           <div><h2>Verlauf</h2><p>Alle bisherigen Stream-Sessions mit Votes, Votern und den beliebtesten Spielen.</p></div>
@@ -1710,6 +1806,7 @@
   <script src="/static/tracker.js"></script>
   <script src="/static/deaths.js"></script>
   <script src="/static/special-votes.js"></script>
+  <script src="/static/discord.js"></script>
   <script src="/static/community.js"></script>
   <script src="/static/databackup.js"></script>
   <script src="/static/gamelist.js"></script>
