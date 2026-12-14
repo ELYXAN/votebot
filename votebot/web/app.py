@@ -67,7 +67,8 @@ class AppState:
         # Discord: Stream-Zusammenfassung per Kanal-Webhook.
         self.discord = discord_mod.DiscordPoster(self.cfg, self.bot.history, self._standings_safe,
                                                  cfg_mod.save_config)
-        self.streamwatch.on_stream_end = self.discord.stream_ended
+        self.streamwatch.on_stream_end = self._stream_ended
+        self.streamwatch.on_stream_start = self.bot.stream_started
         self.tracker.on_trophy = self._on_trophy
         self.tracker.stream_live = lambda: self.streamwatch.live
         self.tracker.stream_offline_for = lambda: (
@@ -89,6 +90,13 @@ class AppState:
         self.community.streamer_titles = lambda: self.tracker._titles[2] or []
         self.community.streamer_account = self.tracker.account
         self.bot.community = self.community
+
+    async def _stream_ended(self, live_since: float) -> None:
+        """Streamende: erst die Zusammenfassung posten, dann die Session schließen."""
+        try:
+            await self.discord.stream_ended(live_since)
+        finally:
+            self.bot.stream_ended()
 
     async def _standings_safe(self) -> list[dict]:
         try:
@@ -126,11 +134,30 @@ class AppState:
 state = AppState()
 
 
+async def _fill_display_name() -> None:
+    """Ältere Einrichtungen kennen nur den Login (klein geschrieben). Für die
+    Begrüßung im Dashboard einmal den Anzeigenamen von Twitch nachladen."""
+    b = state.cfg.get("broadcaster", {})
+    if b.get("display_name") or not cfg_mod.is_broadcaster_linked(state.cfg):
+        return
+    try:
+        async with aiohttp.ClientSession() as session:
+            if not await twitch.ensure_valid_token(session, state.cfg, "broadcaster"):
+                return
+            info = await twitch.get_user_info(session, state.cfg, state.cfg["broadcaster"]["access_token"])
+        if info and info.get("display_name"):
+            state.cfg["broadcaster"]["display_name"] = info["display_name"]
+            cfg_mod.save_config(state.cfg)
+    except Exception as e:  # noqa: BLE001
+        log.debug("Anzeigename nicht nachgeladen: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging_setup.set_loop(asyncio.get_running_loop())
     logging_setup.set_verbose(bool(state.cfg.get("verbose_log")))
     log.info("Tally-Dashboard bereit auf http://%s:%d", cfg_mod.WEB_HOST, cfg_mod.WEB_PORT)
+    state.bot.resume_session()  # Neustart mitten im Stream: Session weiterführen
     # Bot automatisch starten, wenn gewünscht und alles eingerichtet ist.
     if state.cfg.get("autostart_bot") and cfg_mod.is_setup_complete(state.cfg):
         try:
@@ -150,6 +177,7 @@ async def lifespan(app: FastAPI):
     state.community.start()       # Live-Ansagen der PSN-Community
     state.databackup.start()      # automatische Datensicherung
     state.gamesync.start()        # Beta: Vote-Liste automatisch mit dem Sheet abgleichen (wenn eingeschaltet)
+    name_task = asyncio.create_task(_fill_display_name())  # noqa: F841 (läuft einmal kurz im Hintergrund)
     yield
     await state.gamesync.stop()
     await state.community.stop()
@@ -163,7 +191,7 @@ async def lifespan(app: FastAPI):
     state.tracker.stop()
     await state.updates.stop()
     await state.bot.stop()
-    state.bot.history.end()  # laufende Session im Verlauf abschließen
+    state.bot.history.end(final=False)  # abschließen; ein baldiger Neustart setzt sie fort
     await state.databackup.stop()   # zuletzt: sichert beim Beenden, wenn gewünscht
 
 
@@ -1149,6 +1177,54 @@ async def discord_post(payload: dict):
         return await state.discord.post_summary(payload.get("session") or None)
     except discord_mod.DiscordError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+
+
+# --- Dashboard: Sessionverlauf -------------------------------------------
+TIMELINE_COMPARE = 5   # so viele frühere Sessions bilden die Vergleichslinie
+
+
+def _timeline_slots(sess: dict, step: int) -> list[list[int]]:
+    """[[Abschnitt seit Session-Beginn, Votes, Einlösungen], ...] aufsteigend."""
+    base = int(float(sess.get("started_at") or 0) // step * step)
+    out = []
+    for key, (points, count) in (sess.get("timeline") or {}).items():
+        out.append([max(0, (int(key) - base) // step), int(points), int(count)])
+    return sorted(out)
+
+
+@app.get("/api/dashboard/timeline")
+async def dashboard_timeline():
+    from ..bot import TIMELINE_STEP as step
+    h = state.bot.history
+    live = h.current_id is not None
+    cur = h.get(h.current_id) if live else (h.get(h.sessions[-1]["id"]) if h.sessions else None)
+    if live and cur is not None:
+        cur = dict(cur, timeline=state.bot.stats.get("timeline") or cur.get("timeline") or {})
+    prev = [x for x in reversed(h.sessions)
+            if x.get("timeline") and (cur is None or x["id"] != cur["id"])][:TIMELINE_COMPARE]
+    # Vergleich: Ø Votes je Abschnitt über die früheren Sessions, die so lange liefen
+    sums: dict[int, list[int]] = {}
+    for x in prev:
+        slots = _timeline_slots(x, step)
+        last = max((i for i, _, _ in slots), default=-1)
+        per = {i: p for i, p, _ in slots}
+        for i in range(last + 1):
+            acc = sums.setdefault(i, [0, 0])
+            acc[0] += per.get(i, 0)
+            acc[1] += 1
+    compare = [[i, round(t / n, 1)] for i, (t, n) in sorted(sums.items())]
+    return {
+        "step": step,
+        "live": live,
+        "now": time.time(),
+        "session": None if cur is None else {
+            "id": cur["id"], "started_at": cur.get("started_at"), "ended_at": cur.get("ended_at"),
+            "points": cur.get("points", 0), "votes": cur.get("votes", 0),
+            "slots": _timeline_slots(cur, step),
+        },
+        "compare": {"sessions": len(prev), "slots": compare,
+                    "avg_points": round(sum(x.get("points", 0) for x in prev) / len(prev)) if prev else 0},
+    }
 
 
 @app.get("/api/sessions")

@@ -24,6 +24,9 @@ import aiohttp
 from . import advent, ai, alerts, birthdays, config as cfg_mod, matching, suggestions, trophyhour, twitch
 from .commands import ChatCommands
 from .history import SESSION_GAP, SessionHistory
+
+# Sessionverlauf fürs Dashboard: Votes je Abschnitt von fünf Minuten.
+TIMELINE_STEP = 300
 from .unmatched import UnmatchedStore
 from .logging_setup import get_logger
 from .sheets import GoogleSheets, is_valid_game_name as is_valid_name
@@ -150,6 +153,7 @@ class VoteBot:
             "votes_by_reward": {},
             "votes_by_game": {},  # Session: Summe der Vote-Gewichte pro Spiel
             "voters": {},         # Session: pro User {count, weight, games:{game:weight}}
+            "timeline": {},       # Session: je 5 Minuten (Unix-Zeit des Abschnitts) [Votes, Einlösungen]
         }
 
     async def _start_ranks(self) -> dict | None:
@@ -163,6 +167,36 @@ class VoteBot:
             log.warning("Stand zu Session-Beginn nicht lesbar (Aufsteiger fehlen dann): %s", e)
             return None
 
+    def resume_session(self) -> bool:
+        """Beim Start von Tally: eine kurz zuvor unterbrochene Session mit allen
+        Zahlen fortsetzen (Neustart mitten im Stream)."""
+        s = self.history.resume()
+        if s is None:
+            return False
+        self.stats["votes_processed"] = int(s.get("votes", 0))
+        self.stats["votes_by_game"] = dict(s.get("by_game") or {})
+        self.stats["votes_by_reward"] = dict(s.get("by_reward") or {})
+        self.stats["voters"] = {u: dict(v, games=dict(v.get("games") or {}))
+                                for u, v in (s.get("resume_voters") or {}).items()}
+        self.stats["timeline"] = {k: list(v) for k, v in (s.get("timeline") or {}).items()}
+        return True
+
+    # --- Session folgt dem Stream (Stream-Wächter) ----------------------------
+    def stream_started(self, started_at: float) -> None:
+        """Stream ist live: stammt die offene Session aus einem früheren Stream
+        (letzter Vote vor diesem Streambeginn), beginnt mit dem nächsten Vote
+        eine neue. Greift auch, wenn Tally beim letzten Streamende nicht lief."""
+        cur = self.history._current()
+        if cur is not None and float(cur.get("last_vote_at") or 0) < started_at - 60:
+            log.info("Neuer Stream - die Session vom letzten Stream wird abgeschlossen.")
+            self.reset_session_stats()
+
+    def stream_ended(self) -> None:
+        """Stream ist vorbei (nach der Wartezeit des Stream-Wächters): Session schließen."""
+        if self.history.current_id is not None:
+            log.info("Stream beendet - Session abgeschlossen.")
+            self.reset_session_stats()
+
     def reset_session_stats(self) -> None:
         """Setzt die Session-Statistiken zurück (z. B. zu Stream-Beginn). Die
         bisherige Session wird im Verlauf abgeschlossen."""
@@ -172,6 +206,7 @@ class VoteBot:
         self.stats["votes_by_reward"] = {}
         self.stats["votes_by_game"] = {}
         self.stats["voters"] = {}
+        self.stats["timeline"] = {}
         self.recent_votes = []
         log.info("Session-Statistiken zurückgesetzt.")
 
@@ -1110,11 +1145,20 @@ class VoteBot:
         except Exception as e:  # noqa: BLE001
             log.error("Chat-Hinweis zum fehlgeschlagenen Vote fehlgeschlagen: %s", e)
 
-    def _count_vote(self, user: str, game: str, weight: int, label: str, sign: int) -> None:
+    def _count_vote(self, user: str, game: str, weight: int, label: str, sign: int,
+                    at: float | None = None) -> None:
         """Vote in der Session-Statistik zählen (``sign`` +1) oder wieder
-        herausnehmen (``sign`` -1, beim Rückgängigmachen)."""
+        herausnehmen (``sign`` -1, beim Rückgängigmachen). ``at`` = Zeitpunkt
+        des Votes (fürs Rückgängigmachen: der Abschnitt, in dem er gezählt wurde)."""
         st = self.stats
         st["votes_processed"] = max(0, st["votes_processed"] + sign)
+        tl = st.setdefault("timeline", {})
+        slot = str(int((at or time.time()) // TIMELINE_STEP * TIMELINE_STEP))
+        cell = tl.setdefault(slot, [0, 0])
+        cell[0] += sign * weight
+        cell[1] += sign
+        if cell[0] <= 0 and cell[1] <= 0:
+            tl.pop(slot, None)
 
         def bump(table: dict, key: str, amount: int) -> None:
             table[key] = table.get(key, 0) + amount
@@ -1178,7 +1222,7 @@ class VoteBot:
         if removed is None:
             entry["undone"] = False
             raise ValueError(f'"{entry["game"]}" steht nicht mehr im Sheet.')
-        self._count_vote(str(entry["user"]), entry["game"], weight, entry["reward"], -1)
+        self._count_vote(str(entry["user"]), entry["game"], weight, entry["reward"], -1, at=entry.get("ts"))
         bday = entry.get("birthday")
         if bday and not rebook_to:
             # Ganz zurückgenommen: Das Geburtstagskind kann die Votes neu bekommen.
@@ -1189,7 +1233,7 @@ class VoteBot:
             if added is None:
                 raise ValueError(f'"{rebook_to}" steht nicht mehr im Sheet. Der Vote wurde nur zurückgenommen.')
             entry["moved_to"] = rebook_to
-            self._count_vote(str(entry["user"]), rebook_to, weight, entry["reward"], +1)
+            self._count_vote(str(entry["user"]), rebook_to, weight, entry["reward"], +1, at=entry.get("ts"))
             result.update(moved_to=rebook_to, rank=added["rank"], total=added["new_votes"])
             log.info("Vote von %s umgebucht: %s -> %s (%d Punkte).", entry["user"], entry["game"], rebook_to, weight)
         else:
@@ -1206,6 +1250,8 @@ class VoteBot:
             "sheets_ready": self.sheets.ready,
             "queue_size": self.queue.qsize(),
             "stats": dict(self.stats),
+            "session_started": (self.history.get(self.history.current_id) or {}).get("started_at")
+                               if self.history.current_id else None,
             "recent_votes": list(self.recent_votes),
             "games_count": len(self.sheets.games_list),
             "unmatched_count": len(self.unmatched),

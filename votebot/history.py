@@ -1,10 +1,11 @@
 """Session-Verlauf: jede Stream-Session mit Votes, Votern und Spielen.
 
 Eine Session entspricht der Session-Statistik im Dashboard. Sie beginnt mit
-dem ersten Vote nach dem Start von Tally oder nach "Reset" und endet bei
-"Reset", beim Beenden von Tally oder automatisch, wenn ``SESSION_GAP``
-Sekunden lang kein Vote kam (dann beginnt mit dem nächsten Vote eine neue,
-z. B. am nächsten Streamtag). Gespeichert wird nach jedem Vote, damit auch
+dem ersten Vote und endet mit dem Stream: Ist der Streamer-Account verbunden,
+schließt Tally sie nach dem Streamende (bzw. beim nächsten Streamstart, falls
+Tally beim Ende nicht lief). Außerdem bei "Reset" und als Rückfall, wenn
+``SESSION_GAP`` Sekunden lang kein Vote kam. Ein Neustart von Tally mitten im
+Stream setzt die Session fort (``resume``). Gespeichert wird nach jedem Vote, damit auch
 ein Absturz nichts verliert. Sessions ohne Votes werden nicht gespeichert.
 """
 from __future__ import annotations
@@ -80,6 +81,8 @@ class SessionHistory:
             cur = {"id": uuid.uuid4().hex[:10], "started_at": now, "ended_at": None}
             if start_ranks:
                 cur["start_ranks"] = dict(start_ranks)
+            for old in self.sessions:
+                old.pop("resume_voters", None)
             self.sessions.append(cur)
             self.sessions = self.sessions[-MAX_SESSIONS:]
             self.current_id = cur["id"]
@@ -92,6 +95,10 @@ class SessionHistory:
             "voters": len(voters),
             "by_game": dict(stats.get("votes_by_game", {})),
             "by_reward": dict(stats.get("votes_by_reward", {})),
+            "timeline": {k: list(v) for k, v in (stats.get("timeline") or {}).items()},
+            # Vollständige Voter-Statistik, damit ein Neustart die Session fortsetzen
+            # kann. Nur die laufende Session trägt sie (beim Schließen entfernt).
+            "resume_voters": {u: dict(v, games=dict(v.get("games") or {})) for u, v in voters.items()},
             "top_voters": [{"user": u, "count": v.get("count", 0), "weight": v.get("weight", 0)}
                            for u, v in top],
         })
@@ -101,14 +108,32 @@ class SessionHistory:
             self.current_id = None
         self._save()
 
-    def end(self, now: float | None = None) -> None:
-        """Schließt die laufende Session (Reset, Beenden, lange Pause)."""
+    def end(self, now: float | None = None, final: bool = True) -> None:
+        """Schließt die laufende Session. ``final=False`` (Tally wird beendet):
+        ein Neustart innerhalb von ``SESSION_GAP`` darf sie fortsetzen."""
         cur = self._current()
         if cur is not None:
             cur["ended_at"] = cur.get("last_vote_at") or now or time.time()
+            if final:
+                cur["closed"] = True
+                cur.pop("resume_voters", None)
             self._save()
             log.info("Session beendet: %d Votes, %d Voter.", cur.get("votes", 0), cur.get("voters", 0))
         self.current_id = None
+
+    def resume(self, now: float | None = None) -> dict | None:
+        """Nach dem Start von Tally: die letzte Session wieder öffnen, wenn sie
+        nicht per Reset geschlossen wurde und ihr letzter Vote weniger als
+        ``SESSION_GAP`` zurückliegt (Neustart mitten im Stream)."""
+        now = now or time.time()
+        last = self.sessions[-1] if self.sessions else None
+        if (last is None or last.get("closed") or "resume_voters" not in last
+                or now - float(last.get("last_vote_at") or 0) > SESSION_GAP):
+            return None
+        last["ended_at"] = None
+        self.current_id = last["id"]
+        log.info("Session fortgesetzt (Neustart): %d Votes, %d Voter.", last.get("votes", 0), last.get("voters", 0))
+        return last
 
     # --- Lesen/Löschen ------------------------------------------------------
     def summaries(self) -> list[dict]:

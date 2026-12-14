@@ -79,7 +79,7 @@
       <!-- ========== Dashboard ========== -->
       <section class="view" data-view="dashboard" data-title="Dashboard">
         <header class="view-head">
-          <div><h2>Dashboard</h2><p>Überblick über alle Votes aus dem Google Sheet und die laufende Session.</p></div>
+          <div class="dash-hello"><div class="hello-top"><span class="hello-name hidden" id="dash-name"></span><span class="live-badge hidden" id="dash-live"></span></div><h2 class="dash-greet" id="dash-greet">Willkommen zurück!</h2></div>
           <div class="head-actions">
             <button class="refresh-btn reset-btn" onclick="resetStats()" title="Session-Statistiken zurücksetzen (z. B. zu Stream-Beginn)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4.5h4.5"/></svg><span>Session zurücksetzen</span></button>
           </div>
@@ -89,12 +89,23 @@
           <div class="grow"><strong>Deine Spieleliste ist leer.</strong> Solange keine Spiele drinstehen, kann Tally keinen Vote zuordnen und erstattet jede Einlösung. Trag Spiele in Spalte B deines Google Sheets ein, füge sie unter <a href="#games/add">Spiele → Neues Spiel</a> hinzu oder übernimm deine bestehende Liste unter <a href="#gamelist/import">Vote-Liste</a>.</div>
         </div>
 
-        <div class="kpis">
-          <div class="kpi"><div class="k">Votes gesamt</div><div class="v" id="st-total">0</div></div>
-          <div class="kpi"><div class="k">Votes · Session</div><div class="v" id="st-votes">0</div></div>
-          <div class="kpi"><div class="k">Voter · Session</div><div class="v" id="st-voters">0</div></div>
-          <div class="kpi"><div class="k">Spiele</div><div class="v" id="st-games">0</div></div>
-        </div>
+        <section class="panel hero" id="dash-hero">
+          <div class="hero-main">
+            <div class="hero-state" id="hero-state"><span class="hero-dot"></span><span id="hero-state-txt">Keine laufende Session</span></div>
+            <div class="hero-num" id="st-votes">0</div>
+            <div class="hero-cap">Votes in dieser Session <span class="lg-badge hidden" id="hero-cmp"></span></div>
+            <div class="hero-stats">
+              <div><b id="st-redeems">0</b><span>Einlösungen</span></div>
+              <div><b id="st-voters">0</b><span>Voter</span></div>
+              <div><b id="st-total">0</b><span>Votes gesamt</span></div>
+              <div><b id="st-games">0</b><span>Spiele</span></div>
+            </div>
+          </div>
+          <div class="hero-chart">
+            <div class="hero-chart-head"><span id="line-sub">Votes je 5 Minuten</span><div class="line-legend" id="line-legend"></div></div>
+            <div class="line-chart" id="chart-line"></div>
+          </div>
+        </section>
 
         <div class="dash">
           <section class="panel d-top">
@@ -114,6 +125,15 @@
             <div class="panel-pad">
               <div class="chart" id="chart-session"></div>
               <div class="chart-foot" id="foot-session"></div>
+            </div>
+          </section>
+          <section class="panel d-rec">
+            <header class="panel-head">
+              <div><h3>Letzte Votes</h3><p>Die neuesten Einlösungen dieser Session.</p></div>
+              <a class="panel-link" href="#votes/recent">Alle</a>
+            </header>
+            <div class="panel-pad">
+              <div class="dash-recent" id="dash-recent"></div>
             </div>
           </section>
           <section class="panel d-dis">
@@ -754,7 +774,7 @@
               </div>
               <div class="tr-now-bar">
                 <span class="tr-now-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10 9l5 3-5 3z"/></svg></span>
-                <div class="grow" id="tr-now-txt">Läuft das Spiel schon? Während des Streams erkennt Tally PS4- und PS5-Spiele von selbst.</div>
+                <div class="grow"><b>Spiel erkennen</b><span id="tr-now-txt">Läuft das Spiel schon? Während des Streams erkennt Tally PS4- und PS5-Spiele von selbst.</span></div>
                 <button class="small secondary" id="btn-tr-now" onclick="trackerNowPlaying()">Jetzt prüfen</button>
               </div>
               <div class="msg panel-msg" id="msg-tr-now"></div>
@@ -762,21 +782,6 @@
               <div class="msg panel-msg" id="msg-tr-titles"></div>
               <div class="panel-body scroll tall" id="tr-titles"></div>
             </section>
-
-            <div class="th-side">
-              <section class="panel">
-                <header class="panel-head">
-                  <div><h3>Liste per ID</h3><p>Für Spiele, die noch nicht in deiner Liste stehen (z. B. ein PS3-Spiel vor dem ersten Sync). Die ID beginnt mit NPWR und steht u. a. bei PSNProfiles in der Adresse der Trophäenliste.</p></div>
-                </header>
-                <div class="panel-form">
-                  <div><label class="first" for="tr-id">Trophäenlisten-ID</label><input type="text" id="tr-id" maxlength="20" placeholder="NPWR12345_00"></div>
-                  <div><label class="first" for="tr-id-plat">Plattform</label>
-                    <select id="tr-id-plat"><option value="PS5">PS5</option><option value="PS4" selected>PS4</option><option value="PS3">PS3</option><option value="PSVITA">PS Vita</option></select></div>
-                  <div class="panel-form-act"><button class="secondary" onclick="trackerSelectById()">Übernehmen</button></div>
-                </div>
-                <div class="msg panel-msg" id="msg-tr-id"></div>
-              </section>
-            </div>
           </div>
         </div>
 
@@ -1562,11 +1567,22 @@
       <section class="view" data-view="history" data-title="Verlauf" hidden>
         <header class="view-head">
           <div><h2>Verlauf</h2><p>Alle bisherigen Stream-Sessions mit Votes, Votern und den beliebtesten Spielen.</p></div>
-          <div class="head-actions"><span class="muted" id="his-sub"></span></div>
+          <div class="head-actions">
+            <div class="chip-toggle" id="his-range" role="group" aria-label="Zeitraum">
+              <button type="button" data-r="30">30 Tage</button>
+              <button type="button" data-r="90">3 Monate</button>
+              <button type="button" data-r="365">12 Monate</button>
+              <button type="button" data-r="all">Alles</button>
+            </div>
+          </div>
         </header>
-        <div class="surface pad"><div class="his-chart" id="his-chart"></div></div>
+        <div class="surface pad">
+          <div class="his-chart-head"><span id="his-sub"></span></div>
+          <div class="his-chart" id="his-chart"></div>
+        </div>
         <h3 class="sec-title hidden" id="his-list-title">Sessions</h3>
-        <div class="surface hidden" id="his-list-wrap"><div class="his-list" id="his-list"></div></div>
+        <div class="surface hidden" id="his-list-wrap"><div class="his-list" id="his-list"></div>
+          <div class="his-more hidden" id="his-more"><button type="button" class="small ghost" id="btn-his-more"></button></div></div>
       </section>
 
       <!-- ========== Einstellungen ========== -->

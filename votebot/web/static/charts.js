@@ -86,65 +86,178 @@ function renderFoot(el, items) {
     `<div class="cf"><b title="${escC(v)}">${escC(v)}</b><span>${escC(k)}</span></div>`).join("");
 }
 
+// --- Leer-Grafiken: ein angedeutetes Diagramm in Kachelgröße statt eines Symbols.
+// kind: line | bars | donut | table | columns. Die Formen liegen als silbrige
+// Schemen da, ein Lichtstreif zieht langsam darüber (ein Platzhalter, der auf
+// Daten wartet). Ohne Text: der Hinweis steht nur für Screenreader im aria-label.
+function emptyArt(kind, title, text) {
+  const u = "ea" + Math.random().toString(36).slice(2, 7);
+  const defs = `<defs>
+    <linearGradient id="${u}-g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d6c6"/><stop offset=".3" stop-color="#4a9eff"/><stop offset=".55" stop-color="#8b7bff"/><stop offset=".8" stop-color="#e46fd1"/><stop offset="1" stop-color="#ff9a63"/></linearGradient>
+    <linearGradient id="${u}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b7bff" stop-opacity=".2"/><stop offset="1" stop-color="#8b7bff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="${u}-s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="ea-s1"/><stop offset="1" class="ea-s2"/></linearGradient>
+    <linearGradient id="${u}-w" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <mask id="${u}-m" maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="200"><rect width="400" height="200" fill="#fff" fill-opacity=".4"/><rect class="ea-sweep" x="-180" y="0" width="180" height="200" fill="url(#${u}-w)"/></mask>
+  </defs>`;
+  const grid = () => [40, 80, 120, 160].map(y => `<line x1="0" x2="400" y1="${y}" y2="${y}" class="ea-grid"/>`).join("");
+  let art = "";
+  if (kind === "line") {
+    const pts = [[0, 150], [40, 128], [80, 138], [120, 96], [160, 108], [200, 70], [240, 88], [280, 52], [320, 66], [360, 34], [400, 44]];
+    const d = _smoothPath(pts, 200);
+    const cols = pts.map(([x, y]) => `<rect x="${Math.min(382, Math.max(0, x - 9))}" y="${y + 16}" width="18" height="${184 - y}" rx="4" fill="url(#${u}-s)"/>`).join("");
+    art = `${grid()}${cols}<path d="${d}L400,200L0,200Z" fill="url(#${u}-a)"/>
+      <path d="${d}" fill="none" stroke="url(#${u}-g)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 9" opacity=".6"/>
+      <path d="${d}" fill="none" stroke="url(#${u}-g)" stroke-width="3.5" stroke-linecap="round" mask="url(#${u}-m)"/>`;
+  } else if (kind === "bars" || kind === "table") {
+    const rows = [.92, .7, .55, .42, .3, .2];
+    art = rows.map((w, i) => {
+      const y = 8 + i * 32;
+      if (kind === "table") return `<rect x="0" y="${y + 4}" width="16" height="10" rx="5" fill="url(#${u}-s)"/>
+        <rect x="30" y="${y + 4}" width="${110 + w * 90}" height="10" rx="5" fill="url(#${u}-s)"/>
+        <rect x="${330 - w * 40}" y="${y + 4}" width="${70 + w * 40}" height="10" rx="5" fill="url(#${u}-g)" opacity=".45" mask="url(#${u}-m)"/>
+        <line x1="0" x2="400" y1="${y + 26}" y2="${y + 26}" class="ea-grid"/>`;
+      return `<rect x="0" y="${y}" width="${110 + w * 70}" height="8" rx="4" fill="url(#${u}-s)"/>
+        <rect x="370" y="${y}" width="30" height="8" rx="4" fill="url(#${u}-s)"/>
+        <rect x="0" y="${y + 15}" width="400" height="5" rx="2.5" class="ea-track"/>
+        <rect x="0" y="${y + 15}" width="${400 * w}" height="5" rx="2.5" fill="url(#${u}-g)" opacity=".55" mask="url(#${u}-m)"/>`;
+    }).join("");
+  } else if (kind === "donut") {
+    const C = 2 * Math.PI * 80;
+    art = `<circle cx="200" cy="100" r="80" fill="none" class="ea-ring" stroke-width="26"/>
+      ${[[.45, 0], [.3, .465], [.205, .78]].map(([f, o]) => `<circle cx="200" cy="100" r="80" fill="none" stroke="url(#${u}-g)" stroke-width="26" stroke-dasharray="${(f * C).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-o * C).toFixed(1)}" transform="rotate(-90 200 100)" opacity=".5" mask="url(#${u}-m)"/>`).join("")}
+      <circle cx="200" cy="100" r="56" fill="url(#${u}-s)"/>`;
+  } else if (kind === "columns") {
+    const hs = [.35, .55, .42, .7, .5, .82, .62, .9, .48, .66, .76, .58];
+    art = grid() + hs.map((h, i) => {
+      const x = 6 + i * 33.4, hh = h * 160;
+      return `<rect x="${x}" y="${196 - hh}" width="22" height="${hh}" rx="5" fill="url(#${u}-s)"/>
+        <rect x="${x}" y="${196 - hh}" width="22" height="${hh}" rx="5" fill="url(#${u}-g)" opacity=".4" mask="url(#${u}-m)"/>`;
+    }).join("");
+  }
+  return `<div class="empty ea ea-${kind}">
+    <svg class="ea-art" viewBox="0 0 400 200" preserveAspectRatio="${kind === "donut" ? "xMidYMid meet" : "none"}" role="img" aria-label="${escC(title)}">${defs}${art}</svg></div>`;
+}
+
+// --- Animationen ------------------------------------------------------------
+// Jedes Diagramm baut sich beim ersten Zeichnen auf (Klasse .intro). Spätere
+// Updates (neue Votes) gleiten nur weich zum neuen Stand. replayCharts() lässt
+// das Intro erneut laufen, z. B. beim Öffnen des Dashboards.
+const _reduceMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+function _intro(el) { const f = !el._introDone; el._introDone = true; return f && !_reduceMotion(); }
+function replayCharts(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-chart]").forEach(el => {
+    if (typeof el._redraw !== "function") return;
+    el._introDone = false;
+    el._prevW = null;
+    el._redraw();
+  });
+}
+// Zahl weich hochzählen (für Kennzahlen und die Zahl im Ring)
+function countTo(el, to, ms = 900) {
+  if (!el) return;
+  to = Number(to) || 0;
+  const fmt = (v) => Math.round(v).toLocaleString("de-DE");
+  // Gleiches Ziel wie die laufende Animation: weiterlaufen lassen
+  if (el._countRaf && el._countVal === to) return;
+  // Neues Ziel mitten in einer Animation: vom gerade angezeigten Wert aus weiter
+  const from = el._countRaf ? (el._countNow || 0) : (el._countVal == null ? 0 : el._countVal);
+  el._countVal = to;
+  cancelAnimationFrame(el._countRaf);
+  el._countRaf = 0;
+  if (from === to || _reduceMotion()) { el.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    el._countNow = from + (to - from) * e;
+    el.textContent = fmt(el._countNow);
+    el._countRaf = k < 1 ? requestAnimationFrame(step) : 0;
+  };
+  el._countRaf = requestAnimationFrame(step);
+}
+
 // --- generischer horizontaler Balken-Chart (Name + Wert oben, Balken darunter) ---
+// Futuristisch wie die Linie: schmale Spur mit feinen Skalenstrichen, der Balken
+// zeigt den Regenbogen-Verlauf bis zu seiner Länge und endet in einem leuchtenden
+// Punkt in genau der Farbe an dieser Stelle. Neue Werte gleiten weich hin.
 function renderBars(el, items, opts = {}) {
+  el.dataset.chart = "bars";
+  el._redraw = () => renderBars(el, items, opts);
   const count = opts.count || 10;
   const emptyText = opts.empty || "Noch keine Daten.";
   if (!items || !items.length) {
     el.classList.remove("bars");
-    el.innerHTML = `<div class="empty">${escC(emptyText)}</div>`;
+    el.innerHTML = emptyArt("bars", emptyText, opts.emptyHint || "");
+    el._prevW = {};
     return;
   }
+  const intro = _intro(el);
+  const prev = el._prevW || {};
   const data = items.slice(0, count);
   const max = Math.max(...data.map(d => d.votes), 1);
   el.classList.add("bars");
   el.innerHTML = "";
+  const next = {};
+  const fills = [];
   data.forEach((d, i) => {
     const row = document.createElement("div");
-    row.className = "hbar-row";
+    row.className = "hbar-row" + (intro ? " intro" : "");
+    row.style.setProperty("--i", i);
     const pct = Math.max((d.votes / max) * 100, 2);
+    next[d.name] = pct;
     const rank = i + 1;
-    // Plätze 1-4 in den Trophäen-Metallen, alle weiteren silbrig-weiß (CSS).
-    const tier = TROPHIES[i] ? TROPHIES[i].key : "rest";
+    const from = prev[d.name] != null ? prev[d.name] : 0;
+    // Platz als schräge Plakette („01“), passend zu den Segmenten; 1-3 farbig
     row.innerHTML = `
-      <span class="hbar-label" title="${escC(d.name)}">${rankMark(rank)}${escC(d.name)}</span>
-      <span class="hbar-val">${d.votes}</span>
-      <div class="hbar-track"><div class="hbar-fill m-${tier}" style="width:${pct}%"></div></div>`;
+      <span class="hb-rank${rank <= 3 ? ` top t${rank}` : ""}"><span>${String(rank).padStart(2, "0")}</span></span>
+      <span class="hbar-label" title="${escC(d.name)}">${escC(d.name)}</span>
+      <span class="hbar-val">${Number(d.votes).toLocaleString("de-DE")}</span>
+      <div class="hbar-track"><div class="hbar-fill" style="width:${from}%;--c:${rainbowAt(pct / 100)};--gw:${(10000 / pct).toFixed(1)}%"></div></div>`;
+    fills.push([row.querySelector(".hbar-fill"), pct, from, i]);
     row.addEventListener("mousemove", (ev) => showTip(ev, `<b>#${rank} ${escC(d.name)}</b><br>${d.votes} ${opts.unit || "Votes"}`));
     row.addEventListener("mouseleave", hideTip);
     el.appendChild(row);
   });
+  el._prevW = next;
+  // Im nächsten Frame auf die Zielbreite setzen: die CSS-Transition lässt sie wachsen
+  requestAnimationFrame(() => requestAnimationFrame(() => fills.forEach(([f, pct, from, i]) => {
+    if (intro) f.style.transitionDelay = `${120 + i * 60}ms`;
+    if (from !== pct) f.style.width = pct + "%";
+  })));
+  if (_reduceMotion()) fills.forEach(([f, pct]) => { f.style.transition = "none"; f.style.width = pct + "%"; });
 }
 
 // Top-Spiele (Gesamt, aus dem Sheet)
 function renderTopGames(el, standings) {
   renderBars(el, (standings || []).map(s => ({ name: s.name, votes: s.votes })),
-    { count: 10, empty: "Noch keine Votes im Sheet." });
+    { count: 10, empty: "Noch keine Votes im Sheet.", emptyHint: "Sobald Spiele Votes haben, steht hier die Rangliste." });
 }
 
 // Meistgevotete Spiele dieser Session/Stream (aus bot.stats.votes_by_game)
 function renderSessionTop(el, byGame) {
   const items = Object.entries(byGame || {}).map(([name, votes]) => ({ name, votes }))
     .sort((a, b) => b.votes - a.votes);
-  renderBars(el, items, { count: 10, empty: "Noch keine Votes in dieser Session." });
+  renderBars(el, items, { count: 10, empty: "Noch keine Votes in dieser Session.", emptyHint: "Die meistgevoteten Spiele des Streams erscheinen hier." });
 }
 
 // Voter dieser Session: wer hat wie oft für welche Spiele gevotet
 function renderVoters(el, voters) {
+  el.dataset.chart = "voters";
+  el._redraw = () => renderVoters(el, voters);
   const rows = Object.entries(voters || {}).map(([user, v]) => ({
     user, count: v.count || 0, weight: v.weight || 0, games: v.games || {},
   })).sort((a, b) => b.weight - a.weight);
 
   if (!rows.length) {
-    el.innerHTML = '<div class="empty">Noch keine Voter in dieser Session.</div>';
+    el.innerHTML = emptyArt("table", "Noch keine Voter in dieser Session.", "Wer einlöst, landet hier mit Votes und Spielen.");
     return;
   }
 
   const body = rows.map((r, i) => {
     const games = Object.entries(r.games).sort((a, b) => b[1] - a[1])
       .map(([g, w]) => `<span class="gchip">${escC(g)} <b>${w}</b></span>`).join(" ");
-    return `<tr>
-      <td>${rankMark(i + 1)}</td>
+    return `<tr style="--i:${i}">
+      <td><span class="hb-rank sm${i < 3 ? ` top t${i + 1}` : ""}"><span>${String(i + 1).padStart(2, "0")}</span></span></td>
       <td class="vuser">${escC(r.user)}</td>
       <td style="text-align:right">${r.count}</td>
       <td style="text-align:right">${r.weight}</td>
@@ -152,7 +265,7 @@ function renderVoters(el, voters) {
     </tr>`;
   }).join("");
 
-  el.innerHTML = `<table>
+  el.innerHTML = `<table class="${_intro(el) ? "intro" : ""}">
     <tr><th>#</th><th>User</th><th style="text-align:right">Votes</th><th style="text-align:right">Gewicht</th><th>Spiele</th></tr>
     ${body}
   </table>`;
@@ -185,14 +298,19 @@ function centerDonutText(svg, cx, fs) {
 }
 
 function renderRewardDonut(el, byReward) {
+  el.dataset.chart = "donut";
+  el._redraw = () => renderRewardDonut(el, byReward);
   const entries = Object.entries(byReward || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const total = entries.reduce((s, [, v]) => s + v, 0);
   if (!total) {
     el.classList.remove("donut");
-    el.innerHTML = '<div class="empty">Noch keine Votes in dieser Session.</div>';
+    el.innerHTML = emptyArt("donut", "Noch keine Votes in dieser Session.", "Hier siehst du, welche Belohnungen eingelöst werden.");
     return;
   }
   el.classList.add("donut");
+  const intro = _intro(el);
+  const prevTotal = intro ? 0 : (el._donutTotal || 0);
+  el._donutTotal = total;
 
   // Ring: außen 124, innen 90 -> 34 breit. Flächen mit geraden Kanten.
   const size = 260, cx = size / 2, ro = 124, ri = 90, rm = (ro + ri) / 2;
@@ -267,22 +385,25 @@ function renderRewardDonut(el, byReward) {
     const grad = a.css;
     return `<div class="li" data-i="${i}">
        <div class="lrow">
-         ${TROPHIES[i] ? rankMark(i + 1) : `<span class="sw" style="background:${grad}"></span>`}
+         <span class="hb-rank sm${i < 3 ? ` top t${i + 1}` : ""}"><span>${String(i + 1).padStart(2, "0")}</span></span>
          <span class="ln" title="${escC(a.name)}">${escC(a.name)}</span>
          <span class="lv">${a.val}</span>
          <span class="lp">${a.pct}</span>
        </div>
-       <div class="lbar"><span style="width:${Math.max(a.frac * 100, 1.5)}%;background:${grad}"></span></div>
+       <div class="lbar"><span style="width:${Math.max(a.frac * 100, 1.5)}%;background:${grad};--c:${a.c1};--i:${i}"></span></div>
      </div>`;
   }).join("");
 
   el.innerHTML = `
-    <div class="donut-wrap">
+    <div class="donut-wrap${intro ? " intro" : ""}">
       <svg viewBox="0 0 ${size} ${size}" role="img" aria-label="Vote-Verteilung nach Belohnung">
         <defs>
-          <linearGradient id="dn-num" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0.1" stop-color="#ffffff"/><stop offset="0.55" stop-color="#dfe5ee"/><stop offset="1" stop-color="#97a2b6"/>
+          <linearGradient id="dn-num" x1="0" y1="0" x2="1" y2="0.35">
+            <stop offset="0" stop-color="#4ee6d6"/><stop offset=".3" stop-color="#5fb0ff"/><stop offset=".55" stop-color="#9d8bff"/><stop offset=".8" stop-color="#f582e0"/><stop offset="1" stop-color="#ffaa74"/>
           </linearGradient>
+          <mask id="dn-mask" maskUnits="userSpaceOnUse" x="-60" y="-60" width="${size + 120}" height="${size + 120}">
+            <circle class="dn-sweep" cx="${cx}" cy="${cx}" r="${rm - 4}" fill="none" stroke="#fff" stroke-width="${ro - ri + 60}" pathLength="1" transform="rotate(-90 ${cx} ${cx})"/>
+          </mask>
           <linearGradient id="dn-well" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stop-color="#05070c" stop-opacity="0.62"/>
             <stop offset="1" stop-color="#05070c" stop-opacity="0.30"/>
@@ -301,20 +422,25 @@ function renderRewardDonut(el, byReward) {
         </defs>
         <!-- Mitte: dunkle, eingelassene Mulde; darum eine feine Linie in den Segmentfarben -->
         <circle cx="${cx}" cy="${cx}" r="${re - 7}" fill="url(#dn-well)" stroke="url(#dn-wellrim)" stroke-width="1.2"/>
-        <g class="echo" fill="none" stroke-width="2.5" stroke-linecap="round">${arcs.map((a, i) => `<g data-i="${i}">${a.echo}</g>`).join("")}</g>
+        <!-- feiner Skalenring außen, dreht sich langsam (HUD) -->
+        <circle class="dn-hud" cx="${cx}" cy="${cx}" r="${ro + 4}" fill="none" stroke-width="3" pathLength="120" stroke-dasharray="0.25 0.75"/>
+        <g class="echo"${intro ? ' mask="url(#dn-mask)"' : ""} fill="none" stroke-width="2.5" stroke-linecap="round">${arcs.map((a, i) => `<g data-i="${i}">${a.echo}</g>`).join("")}</g>
         <!-- Spur des Rings -->
         <circle cx="${cx}" cy="${cx}" r="${rm}" fill="none" stroke="rgba(0,0,0,0.30)" stroke-width="${ro - ri}"/>
-        <g class="segs">${segs}</g>
+        <g class="segs"${intro ? ' mask="url(#dn-mask)"' : ""}>${segs}</g>
         <!-- Glanz: oben etwas heller, unten etwas dunkler -->
         <circle cx="${cx}" cy="${cx}" r="${rm}" fill="none" stroke="url(#dn-gloss)" stroke-width="${ro - ri}" pointer-events="none"/>
         <text class="dn-num" x="${cx - NUM_LS / 2}" y="${cx}" text-anchor="middle"
-          fill="url(#dn-num)" font-size="${fs}">${total}</text>
+          fill="url(#dn-num)" font-size="${fs}">${prevTotal}</text>
         <text class="dn-cap" x="${cx + CAP_LS / 2}" y="${cx}" text-anchor="middle">VOTES</text>
       </svg>
       <div class="legend">${legend}</div>
     </div>`;
 
   centerDonutText(el.querySelector(".donut-wrap svg"), cx, fs);
+  const num = el.querySelector(".dn-num");
+  num._countVal = prevTotal;
+  countTo(num, total, intro ? 1100 : 600);
 
   // Segment und Legendenzeile heben sich gegenseitig hervor.
   const wrap = el.querySelector(".donut-wrap");
@@ -337,55 +463,275 @@ function renderRewardDonut(el, byReward) {
 // Platin hervorgehoben. Säulen höchstens 24px breit, oben 4px gerundet, am
 // Boden gerade. Werte stehen nur an der höchsten und der jüngsten Säule,
 // alle anderen im Tooltip.
-function renderSessionChart(el, sessions, onPick) {
-  const data = (sessions || []).slice(0, 12).reverse();
+// --- Verlauf: Votes je Session als Linie (wie der Sessionverlauf im Dashboard) ---
+// Weiche Linie im Regenbogen-Verlauf mit Fläche und dezenten Säulen, dazu der
+// Durchschnitt als gestrichelte Linie. Klick auf einen Punkt öffnet die Session.
+let _sesObs = null;
+function renderSessionChart(el, sessions, onPick, emptyMsg = null) {
+  const key = JSON.stringify([sessions, emptyMsg]);
+  if (el._sesKey === key && el.firstChild) { el._ses.onPick = onPick; return; }
+  el._sesKey = key;
+  el._ses = { data: (sessions || []).slice().reverse(), onPick, emptyMsg };
+  el.dataset.chart = "sessions";
+  el._redraw = () => _drawSessions(el);
+  if (!_sesObs) _sesObs = new ResizeObserver(entries => entries.forEach(e => _redrawOnResize(e.target, _drawSessions)));
+  if (!el._observed) { _sesObs.observe(el); el._observed = true; }
+  _drawSessions(el);
+}
+
+function _drawSessions(el) {
+  const { data, onPick, emptyMsg } = el._ses || { data: [] };
+  el._drawnW = Math.round(el.clientWidth);
   if (!data.length) {
-    el.innerHTML = '<div class="empty">Noch keine Sessions. Der Verlauf beginnt mit dem ersten Vote.</div>';
+    el.innerHTML = emptyArt("line", ...(emptyMsg || ["Noch keine Sessions.", "Der Verlauf beginnt mit dem ersten Vote."]));
     return;
   }
-  const W = 640, H = 210, padL = 36, padR = 8, padT = 22, padB = 26;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-  const maxV = Math.max(...data.map(s => s.points), 1);
-  // runde Achsenteilung: 1, 2, 5 × 10^n, drei Linien
-  const raw = maxV / 3, mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = [1, 2, 5, 10].map(m => m * mag).find(s => s >= raw);
-  const top = step * 3;
-  const band = plotW / data.length, bw = Math.min(24, band * 0.6), r = Math.min(4, bw / 2);
-  const y = (v) => padT + plotH - (v / top) * plotH;
-  const fmt = (n) => Number(n).toLocaleString("de-DE");
-  const day = (ts) => new Date(ts * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
-  const maxIdx = data.reduce((bi, s, i) => s.points > data[bi].points ? i : bi, 0), lastIdx = data.length - 1;
+  const intro = _intro(el);
+  const W = Math.max(280, Math.round(el.clientWidth)), H = 250;
+  const padL = 40, padR = 14, padT = 22, padB = 28;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const n = data.length;
+  const vals = data.map(s => Number(s.points) || 0);
+  const avg = vals.reduce((a, b) => a + b, 0) / n;
+  const maxV = Math.max(4, ...vals);
+  const raw = maxV / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const tick = [1, 2, 2.5, 5, 10].map(f => f * mag).find(t => t >= raw);
+  const top = tick * 4;
+  // Bei nur einer Session steht der Punkt in der Mitte
+  const x = (i) => n === 1 ? padL + pw / 2 : padL + 12 + (i / (n - 1)) * (pw - 24);
+  const y = (v) => padT + ph - (v / top) * ph;
+  const fmt = (v) => Number(Math.round(v)).toLocaleString("de-DE");
+  // Über mehr als ein Jahr hinweg braucht die Achse das Jahr
+  const spanDays = n > 1 ? (data[n - 1].started_at - data[0].started_at) / 86400 : 0;
+  const day = (ts) => new Date(ts * 1000).toLocaleDateString("de-DE", spanDays > 300
+    ? { month: "short", year: "2-digit" } : { day: "2-digit", month: "2-digit" });
+  const uid = "hs" + Math.random().toString(36).slice(2, 7);
+  const maxIdx = vals.indexOf(Math.max(...vals)), lastIdx = n - 1;
 
   let grid = "";
-  for (let k = 0; k <= 3; k++) {
-    const v = step * k, yy = y(v).toFixed(1);
-    grid += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" class="hc-grid${k ? "" : " base"}"/>
-      <text x="${padL - 6}" y="${yy}" class="hc-tick" text-anchor="end" dominant-baseline="central">${fmt(v)}</text>`;
+  for (let k = 0; k <= 4; k++) {
+    const yy = y(tick * k).toFixed(1);
+    grid += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" class="lc-grid${k ? "" : " base"}"/>
+      <text x="${padL - 8}" y="${yy}" class="lc-tick" text-anchor="end" dominant-baseline="central">${fmt(tick * k)}</text>`;
   }
-  let cols = "";
+  // Datumsachse: höchstens ~8 Beschriftungen, die letzte immer
+  const every = Math.max(1, Math.ceil(n / 8));
+  let xl = "";
   data.forEach((s, i) => {
-    const cx = padL + band * i + band / 2, x = cx - bw / 2, yTop = y(s.points), h = padT + plotH - yTop;
-    const hl = i === lastIdx;
-    // Säule: oben gerundet, unten gerade
-    const d = h <= r ? `M${x} ${padT + plotH}h${bw}v${-h}h${-bw}Z`
-      : `M${x} ${padT + plotH}V${yTop + r}Q${x} ${yTop} ${x + r} ${yTop}H${x + bw - r}Q${x + bw} ${yTop} ${x + bw} ${yTop + r}V${padT + plotH}Z`;
-    const label = (i === maxIdx || hl) ? `<text x="${cx}" y="${yTop - 6}" class="hc-val" text-anchor="middle">${fmt(s.points)}</text>` : "";
-    cols += `<g class="hc-col${hl ? " hl" : ""}" data-i="${i}">
-      <rect x="${cx - band / 2}" y="${padT}" width="${band}" height="${plotH + padB}" class="hc-hit"/>
-      <path d="${d}" fill="url(#${hl ? "hc-plat" : "hc-silver"})"/>${label}
-      <text x="${cx}" y="${H - 8}" class="hc-x" text-anchor="middle">${day(s.started_at)}</text></g>`;
+    if (i % every && i !== lastIdx) return;
+    if (i !== lastIdx && lastIdx - i < every) return;
+    xl += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="lc-tick" text-anchor="middle">${day(s.started_at)}</text>`;
   });
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="hc" role="img" aria-label="Votes je Session">
+  const pts = vals.map((v, i) => [x(i), y(v)]);
+  const line = n > 1 ? _smoothPath(pts, padT + ph) : "";
+  const area = n > 1 ? `${line}L${x(n - 1).toFixed(1)},${(padT + ph).toFixed(1)}L${x(0).toFixed(1)},${(padT + ph).toFixed(1)}Z` : "";
+  const step = n > 1 ? (pw - 24) / (n - 1) : pw;
+  const cw = Math.max(2, Math.min(30, step * .5));
+  // Viele Sessions: nur die wichtigen Punkte zeichnen, sonst wird die Linie zur Perlenkette
+  const dense = n > 40;
+  const cols = vals.map((v, i) => {
+    const h = Math.max(0, padT + ph - y(v));
+    return h > 0 ? `<rect class="lc-col${i === lastIdx && data[i].live ? " now" : ""}" style="--i:${i}" x="${(x(i) - cw / 2).toFixed(1)}" y="${(padT + ph - h).toFixed(1)}" width="${cw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(5, cw / 2).toFixed(1)}"/>` : "";
+  }).join("");
+  const label = (i, cls) => `<text x="${x(i).toFixed(1)}" y="${(y(vals[i]) - 12).toFixed(1)}" class="hs-val ${cls}" text-anchor="middle">${fmt(vals[i])}</text>`;
+  const avgY = y(avg).toFixed(1);
+  // Farbe der Verlaufslinie an einer x-Position (der Verlauf spannt vom ersten bis zum letzten Punkt)
+  const colAt = (px) => rainbowAt(n > 1 ? (px - x(0)) / (x(n - 1) - x(0)) : .5);
+
+  el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="lc hs${intro ? " intro" : ""}" style="--n:${n}" role="img" aria-label="Votes je Session">
     <defs>
-      <linearGradient id="hc-silver" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8d97a8"/><stop offset=".45" stop-color="#eef1f5"/><stop offset="1" stop-color="#a9b3c2"/></linearGradient>
-      <linearGradient id="hc-plat" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7fa3cf"/><stop offset=".45" stop-color="#eef6ff"/><stop offset="1" stop-color="#93b6dc"/></linearGradient>
-    </defs>${grid}${cols}</svg>`;
-  el.querySelectorAll(".hc-col").forEach(g => {
-    const s = data[Number(g.dataset.i)];
-    g.addEventListener("mousemove", (ev) => showTip(ev,
-      `<b>${escC(day(s.started_at))}${s.live ? " · läuft" : ""}</b><br>${fmt(s.points)} Votes · ${s.votes} Einlösungen · ${s.voters} Voter`
-      + (s.top_game ? `<br>Top: ${escC(s.top_game)}` : "")));
-    g.addEventListener("mouseleave", hideTip);
-    if (onPick) g.addEventListener("click", () => onPick(s.id));
+      <linearGradient id="${uid}-s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d6c6"/><stop offset=".3" stop-color="#4a9eff"/><stop offset=".55" stop-color="#8b7bff"/><stop offset=".8" stop-color="#e46fd1"/><stop offset="1" stop-color="#ff9a63"/></linearGradient>
+      <linearGradient id="${uid}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b7bff" stop-opacity=".32"/><stop offset="1" stop-color="#8b7bff" stop-opacity="0"/></linearGradient>
+    </defs>
+    ${grid}${cols}
+    <rect class="lc-band" y="${padT}" height="${ph}" width="0" x="0"/>
+    ${area ? `<path class="lc-area" d="${area}" fill="url(#${uid}-a)"/>` : ""}
+    ${n > 1 ? `<line x1="${padL}" x2="${W - padR}" y1="${avgY}" y2="${avgY}" class="lc-cmp"/>` : ""}
+    ${line ? `<path d="${line}" class="lc-line" pathLength="1" stroke="url(#${uid}-s)"/>` : ""}
+    ${pts.map(([px, py], i) => {
+      if (dense && i !== lastIdx && i !== maxIdx) return "";
+      // Einfarbig in der Linienfarbe an dieser Stelle, dunkler Ring trennt ihn von der Linie
+      const c = colAt(px), last = i === lastIdx;
+      return `${last ? `<circle class="hs-halo" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="11" fill="${c}"/>` : ""}
+        <circle class="hs-pt${last ? " last" : ""}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${last ? 7 : 5.5}" fill="${c}" style="--c:${c};--u:${n > 1 ? (i / (n - 1)).toFixed(3) : 1}"/>`;
+    }).join("")}
+    ${label(maxIdx, "max")}${maxIdx !== lastIdx ? label(lastIdx, "last") : ""}
+    <line class="lc-cursor" y1="${padT}" y2="${padT + ph}" x1="0" x2="0"/>
+    <circle class="lc-dot pt" r="7.5"/>
+    ${xl}
+    <rect class="lc-hit" x="${padL}" y="${padT}" width="${pw}" height="${ph + padB}" style="cursor:pointer"/>
+  </svg>`;
+  const svg = el.querySelector("svg"), band = svg.querySelector(".lc-band"), cur = svg.querySelector(".lc-cursor"), dot = svg.querySelector(".lc-dot");
+  const hit = svg.querySelector(".lc-hit");
+  const idxAt = (ev) => {
+    const r = svg.getBoundingClientRect();
+    return n === 1 ? 0 : Math.max(0, Math.min(n - 1, Math.round((ev.clientX - r.left - padL - 12) / step)));
+  };
+  hit.addEventListener("mousemove", (ev) => {
+    const i = idxAt(ev), s = data[i], xi = x(i);
+    svg.classList.add("hover");
+    const bx = Math.max(padL, xi - step / 2);
+    band.setAttribute("x", bx); band.setAttribute("width", Math.min(step, W - padR - bx));
+    cur.setAttribute("x1", xi); cur.setAttribute("x2", xi);
+    dot.setAttribute("cx", xi); dot.setAttribute("cy", y(vals[i]));
+    dot.style.fill = colAt(xi);
+    const diff = avg ? Math.round((vals[i] - avg) / avg * 100) : 0;
+    showTip(ev, `<b>${escC(new Date(s.started_at * 1000).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }))}${s.live ? " · läuft" : ""}</b><br>`
+      + `${fmt(s.points)} Votes · ${s.votes} Einlösungen · ${s.voters} Voter`
+      + (n > 1 ? `<br><span class="lc-tip-cmp">${diff >= 0 ? "+" : "−"}${Math.abs(diff)} % zum Durchschnitt</span>` : "")
+      + (s.top_game ? `<br>Top: ${escC(s.top_game)}` : ""));
   });
+  hit.addEventListener("mouseleave", () => { svg.classList.remove("hover"); hideTip(); });
+  if (onPick) hit.addEventListener("click", (ev) => onPick(data[idxAt(ev)].id));
+}
+
+// --- Sessionverlauf: weiche Linie mit Fläche, dazu die Vergleichslinie -------
+// d = Antwort von /api/dashboard/timeline. Gezeichnet wird in der echten
+// Breite des Containers (neu bei Größenänderung), damit Schrift scharf bleibt.
+let _lineObs = null;
+// Nur bei echter Breitenänderung neu zeichnen. Der Beobachter meldet sich auch
+// direkt nach dem ersten Zeichnen; das würde das Intro sofort abbrechen.
+function _redrawOnResize(el, draw) {
+  const w = Math.round(el.clientWidth);
+  if (!w || w === el._drawnW) return;
+  draw(el);
+}
+function renderLineChart(el, d) {
+  // Gleiche Daten (nur die Uhrzeit ist weitergelaufen, aber noch im selben
+  // Abschnitt): nicht neu zeichnen, sonst bräche ein laufendes Intro ab.
+  const key = d ? JSON.stringify([d.session, d.compare, d.live, Math.floor(d.now / d.step)]) : "";
+  if (el._lineKey === key && el.firstChild) return;
+  el._lineKey = key;
+  el._lineData = d;
+  el.dataset.chart = "line";
+  el._redraw = () => _drawLine(el);
+  if (!_lineObs) _lineObs = new ResizeObserver(entries => entries.forEach(e => _redrawOnResize(e.target, _drawLine)));
+  if (!el._observed) { _lineObs.observe(el); el._observed = true; }
+  _drawLine(el);
+}
+
+// Weiche Kurve durch alle Punkte (Catmull-Rom als Bézier). k > 1 macht die
+// Bögen runder. yMax = Nulllinie: Die Kurve schwingt nie darunter (keine
+// „negativen Votes“), ebenso nie über den höchsten Punkt hinaus.
+function _smoothPath(pts, yMax = Infinity, k = 1.25) {
+  const n = pts.length;
+  if (n < 2) return n ? `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}` : "";
+  const yMin = Math.min(...pts.map(p => p[1]));
+  const cy = (v) => Math.max(yMin, Math.min(yMax, v));
+  let p = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n - 1, i + 2)];
+    // Steigung nie breiter als der Abschnitt selbst, sonst bilden sich Schlaufen
+    const span = p2[0] - p1[0];
+    const t1x = Math.min((p2[0] - p0[0]) * k / 6, span * .5), t2x = Math.min((p3[0] - p1[0]) * k / 6, span * .5);
+    const c1 = [p1[0] + t1x, cy(p1[1] + (p2[1] - p0[1]) * k / 6)];
+    const c2 = [p2[0] - t2x, cy(p2[1] - (p3[1] - p1[1]) * k / 6)];
+    p += `C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return p;
+}
+
+function _drawLine(el) {
+  const d = el._lineData;
+  el._drawnW = Math.round(el.clientWidth);
+  const W = Math.max(280, Math.round(el.clientWidth)), H = Math.max(180, Math.round(el.clientHeight) || 250);
+  const sess = d && d.session;
+  if (!sess || (!sess.slots.length && !d.compare.slots.length)) {
+    el.innerHTML = emptyArt("line", "Noch kein Verlauf", "Mit dem ersten Vote einer Session wächst hier die Kurve.");
+    return;
+  }
+  const intro = _intro(el);
+  // Länge: bis jetzt (läuft) bzw. bis zum letzten Vote; der Vergleich nur so weit.
+  const step = d.step;
+  const startSlot = Math.floor(sess.started_at / step);
+  const lastOwn = Math.max(0, ...sess.slots.map(s => s[0]));
+  let len = d.live ? Math.max(lastOwn, Math.floor(d.now / step) - startSlot) + 1 : lastOwn + 1;
+  if (!sess.slots.length) len = Math.max(len, d.compare.slots.length);
+  len = Math.max(len, 2);
+  // Lange Sessions zu 10- oder 15-Minuten-Abschnitten bündeln, damit die Linie ruhig bleibt.
+  const group = len > 72 ? 3 : len > 36 ? 2 : 1;
+  const n = Math.ceil(len / group);
+  const own = new Array(n).fill(0), cnt = new Array(n).fill(0), cmp = new Array(n).fill(null);
+  sess.slots.forEach(([i, p, c]) => { if (i < len) { own[Math.floor(i / group)] += p; cnt[Math.floor(i / group)] += c; } });
+  d.compare.slots.forEach(([i, p]) => { if (i < len) { const k = Math.floor(i / group); cmp[k] = (cmp[k] || 0) + p; } });
+  const hasCmp = d.compare.sessions > 0;
+
+  const padL = 34, padR = 6, padT = 12, padB = 26;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const maxV = Math.max(4, ...own, ...cmp.map(v => v || 0));
+  const raw = maxV / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const tick = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => s >= raw);
+  const top = tick * 4;
+  const x = (i) => padL + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
+  const y = (v) => padT + ph - (v / top) * ph;
+  const fmt = (v) => Number(Math.round(v)).toLocaleString("de-DE");
+  const clock = (k) => new Date((startSlot + k * group) * step * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+
+  let grid = "";
+  for (let k = 0; k <= 4; k++) {
+    const yy = y(tick * k).toFixed(1);
+    grid += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" class="lc-grid${k ? "" : " base"}"/>
+      <text x="${padL - 8}" y="${yy}" class="lc-tick" text-anchor="end" dominant-baseline="central">${fmt(tick * k)}</text>`;
+  }
+  const xt = Math.min(6, n);
+  let xl = "";
+  for (let k = 0; k < xt; k++) {
+    const i = Math.round(k * (n - 1) / Math.max(1, xt - 1));
+    xl += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="lc-tick" text-anchor="${k === 0 ? "start" : k === xt - 1 ? "end" : "middle"}">${clock(i)}</text>`;
+  }
+  const ownPts = own.map((v, i) => [x(i), y(v)]);
+  // Läuft die Session, ist der letzte Abschnitt noch nicht vorbei: gepunktet anhängen,
+  // sonst sähe es aus, als bräche die Kurve gerade ein.
+  const open = d.live && n > 2;
+  const line = _smoothPath(open ? ownPts.slice(0, n - 1) : ownPts, padT + ph);
+  const area = `${_smoothPath(ownPts, padT + ph)}L${x(n - 1).toFixed(1)},${(padT + ph).toFixed(1)}L${x(0).toFixed(1)},${(padT + ph).toFixed(1)}Z`;
+  const cmpPts = cmp.map((v, i) => v == null ? null : [x(i), y(v)]).filter(Boolean);
+  const cmpLine = hasCmp && cmpPts.length > 1 ? `<path d="${_smoothPath(cmpPts, padT + ph)}" class="lc-cmp"/>` : "";
+  const uid = "lc" + Math.random().toString(36).slice(2, 7);
+
+  el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="lc${intro ? " intro" : ""}" style="--n:${n}" role="img" aria-label="Votes je Abschnitt in dieser Session">
+    <defs>
+      <linearGradient id="${uid}-s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d6c6"/><stop offset=".3" stop-color="#4a9eff"/><stop offset=".55" stop-color="#8b7bff"/><stop offset=".8" stop-color="#e46fd1"/><stop offset="1" stop-color="#ff9a63"/></linearGradient>
+      <linearGradient id="${uid}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b7bff" stop-opacity=".32"/><stop offset="1" stop-color="#8b7bff" stop-opacity="0"/></linearGradient>
+    </defs>
+    ${grid}
+    ${own.map((v, i) => {
+      const cw = Math.max(3, Math.min(26, (n > 1 ? pw / (n - 1) : pw) * .56)), h = Math.max(0, padT + ph - y(v));
+      const xx = Math.min(Math.max(x(i) - cw / 2, padL), W - padR - cw);
+      return h > 0 ? `<rect class="lc-col${open && i === n - 1 ? " now" : ""}" style="--i:${i}" x="${xx.toFixed(1)}" y="${(padT + ph - h).toFixed(1)}" width="${cw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(5, cw / 2).toFixed(1)}"/>` : "";
+    }).join("")}
+    <rect class="lc-band" y="${padT}" height="${ph}" width="0" x="0"/>
+    <path class="lc-area" d="${area}" fill="url(#${uid}-a)"/>
+    ${cmpLine}
+    ${open ? `<path d="M${ownPts[n - 2][0].toFixed(1)},${ownPts[n - 2][1].toFixed(1)}L${ownPts[n - 1][0].toFixed(1)},${ownPts[n - 1][1].toFixed(1)}" class="lc-tail" stroke="#ff9a63"/>` : ""}
+    <path d="${line}" class="lc-line" pathLength="1" stroke="url(#${uid}-s)"/>
+    ${d.live ? (() => { const lp = ownPts[open ? n - 2 : n - 1], c = rainbowAt(open ? (n - 2) / (n - 1) : 1);
+      return `<circle class="hs-halo" cx="${lp[0].toFixed(1)}" cy="${lp[1].toFixed(1)}" r="11" fill="${c}"/>
+        <circle class="hs-pt last live" cx="${lp[0].toFixed(1)}" cy="${lp[1].toFixed(1)}" r="6" fill="${c}" style="--c:${c};--u:1"/>`; })() : ""}
+    <line class="lc-cursor" y1="${padT}" y2="${padT + ph}" x1="0" x2="0"/>
+    <circle class="lc-dot cmp" r="4"/><circle class="lc-dot pt" r="7"/>
+    ${xl}
+    <rect class="lc-hit" x="${padL}" y="${padT}" width="${pw}" height="${ph + padB}"/>
+  </svg>`;
+  const svg = el.querySelector("svg"), band = svg.querySelector(".lc-band"), cur = svg.querySelector(".lc-cursor");
+  const dot = svg.querySelector(".lc-dot:not(.cmp)"), dotC = svg.querySelector(".lc-dot.cmp");
+  const bw = n > 1 ? pw / (n - 1) : pw;
+  const hide = () => { svg.classList.remove("hover"); hideTip(); };
+  svg.querySelector(".lc-hit").addEventListener("mousemove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - r.left - padL) / (bw || 1))));
+    const xi = x(i);
+    svg.classList.add("hover");
+    band.setAttribute("x", Math.max(padL, xi - bw / 2)); band.setAttribute("width", Math.min(bw, W - padR - Math.max(padL, xi - bw / 2)));
+    cur.setAttribute("x1", xi); cur.setAttribute("x2", xi);
+    dot.setAttribute("cx", xi); dot.setAttribute("cy", y(own[i]));
+    dot.style.fill = rainbowAt(n > 1 ? i / (n - 1) : .5);
+    const hc = cmp[i] != null && hasCmp;
+    dotC.style.display = hc ? "" : "none";
+    if (hc) { dotC.setAttribute("cx", xi); dotC.setAttribute("cy", y(cmp[i])); }
+    const span = group * step / 60;
+    showTip(ev, `<b>${clock(i)}–${open && i === n - 1 ? "jetzt" : clock(i + 1)}</b><br>${fmt(own[i])} Votes · ${cnt[i]} Einlösung${cnt[i] === 1 ? "" : "en"}`
+      + (hc ? `<br><span class="lc-tip-cmp">Ø letzte Sessions: ${fmt(cmp[i])}</span>` : "") + (span !== 5 ? `<br><small>je ${span} Minuten</small>` : ""));
+  });
+  svg.querySelector(".lc-hit").addEventListener("mouseleave", hide);
 }

@@ -30,6 +30,17 @@ STOP_GRACE = 10 * 60    # so lange offline, bevor nach dem Streamende gestoppt w
 DEFAULTS = {"start": False, "stop": False}
 
 
+def _parse_ts(value) -> float | None:
+    """Twitch-Zeitstempel (``2026-12-14T18:02:11Z``) als Unix-Zeit."""
+    if not value:
+        return None
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 class StreamWatcher:
     def __init__(self, cfg: dict, bot, tracker) -> None:
         self.cfg = cfg
@@ -43,6 +54,7 @@ class StreamWatcher:
         self.live_started = 0.0             # Beginn des laufenden/letzten Streams
         self.ended_pending = False          # Streamende noch nicht gemeldet
         self.on_stream_end = None           # async (live_started) -> None, z. B. Discord-Zusammenfassung
+        self.on_stream_start = None         # (started_at) -> None, z. B. neue Vote-Session
         self.error = ""
         self._task: asyncio.Task | None = None
         self.session_factory = aiohttp.ClientSession
@@ -81,7 +93,8 @@ class StreamWatcher:
                     async with self.session_factory() as session:
                         stream = await twitch.get_stream(session, self.cfg)
                     self.error = ""
-                    await self.observe(stream is not None)
+                    await self.observe(stream is not None,
+                                       started_at=_parse_ts((stream or {}).get("started_at")))
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:  # noqa: BLE001
@@ -92,8 +105,9 @@ class StreamWatcher:
                 self.live = None   # nach dem Einschalten frisch beobachten
             await asyncio.sleep(CHECK_INTERVAL)
 
-    async def observe(self, live: bool, now: float | None = None) -> None:
-        """Neuen Stream-Status verarbeiten (eigene Methode, damit testbar)."""
+    async def observe(self, live: bool, now: float | None = None, started_at: float | None = None) -> None:
+        """Neuen Stream-Status verarbeiten (eigene Methode, damit testbar).
+        ``started_at`` = Streambeginn laut Twitch (fehlt er: jetzt)."""
         now = time.time() if now is None else now
         self.last_check = now
         was = self.live
@@ -104,8 +118,13 @@ class StreamWatcher:
             self.offline_since = 0.0
             self.ended_pending = False
             if was is not True:
-                self.live_started = now
+                self.live_started = started_at or now
                 log.info("Stream ist live.")
+                if self.on_stream_start:
+                    try:
+                        self.on_stream_start(self.live_started)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("Aktion bei Streamstart fehlgeschlagen: %s", e)
                 if self.conf["start"]:
                     await self._go_live()
                 self.tracker.presence_soon()   # gleich schauen, welches Spiel läuft

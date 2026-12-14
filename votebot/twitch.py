@@ -137,6 +137,7 @@ async def exchange_code(session: aiohttp.ClientSession, cfg: dict, account: str,
     if info:
         cfg[account]["user_id"] = info["id"]
         cfg[account]["login"] = info["login"]
+        cfg[account]["display_name"] = info.get("display_name") or info["login"]
 
     cfg_mod.save_config(cfg)
     _last_validated[account] = time.time()

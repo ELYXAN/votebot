@@ -1,7 +1,7 @@
 """Votebot - Twitch Channel Point Vote Tracker mit Web-Dashboard."""
 import os
 
-__version__ = "4.12.3"
+__version__ = "4.12.4"
 
 
 def _use_bundled_ca_certificates() -> None:

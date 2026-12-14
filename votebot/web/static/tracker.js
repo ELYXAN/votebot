@@ -398,14 +398,6 @@ $("tr-now").addEventListener("click", (ev) => {
   if (g && g.title) trackerSelect(g.title, btn);
 });
 
-async function trackerSelectById() {
-  const np_id = ($("tr-id").value || "").trim().toUpperCase();
-  const platform = $("tr-id-plat").value;
-  if (!/^NPWR\d{5}_\d{2}$/.test(np_id)) return showMsg("msg-tr-id", "Die ID hat die Form NPWR12345_00.", "err");
-  showMsg("msg-tr-id", "", "info");
-  await trackerSelect({ np_id, platform, service: platform === "PS5" ? "trophy2" : "trophy" });
-}
-
 // --- OBS-Overlay ----------------------------------------------------------------
 function overlayUrl(kind = "trophies") { return `${location.origin}/overlay/${kind}`; }
 function copyOverlayUrl(kind = "trophies") {

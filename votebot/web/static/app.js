@@ -98,7 +98,14 @@ function setText(id, value) {
 // dem Sheet (Gesamtwerte). Beide rufen renderKpis() auf, sobald sie Neues haben.
 const _kpi = { status: null, standings: null, sessionSeen: false };
 const fmtNum = (n) => Number(n || 0).toLocaleString("de-DE");
-function setKpi(id, value) { setText(id, fmtNum(value)); }
+// Kennzahlen zählen weich zum neuen Wert hoch (countTo in charts.js)
+function setKpi(id, value) { countTo($(id), value); }
+const HERO_NUMS = ["st-votes", "st-redeems", "st-voters", "st-total", "st-games"];
+// Beim Öffnen des Dashboards: Zahlen hochzählen und alle Diagramme neu aufbauen
+function replayDashboard() {
+  HERO_NUMS.forEach(id => { const el = $(id); const v = el._countVal || 0; el._countVal = 0; countTo(el, v); });
+  replayCharts(document.querySelector('.view[data-view="dashboard"]'));
+}
 
 function renderKpis() {
   const bot = (_kpi.status && _kpi.status.bot) || {};
@@ -121,13 +128,129 @@ function renderKpis() {
   } else {
     setKpi("st-games", bot.games_count || 0);
   }
-  // Alle Kacheln teilen sich eine Schriftgröße: sie richtet sich nach der
-  // längsten Zahl (style.css rechnet mit --kpi-chars). Der Tausenderpunkt ist
-  // schmal und zählt nur halb.
-  const kpis = document.querySelector(".kpis");
-  const width = (text) => text.replace(/\./g, "").length + (text.split(".").length - 1) * 0.5;
-  const chars = String(Math.max(3, ...[...kpis.querySelectorAll(".v")].map(v => width(v.textContent))));
-  if (kpis.style.getPropertyValue("--kpi-chars") !== chars) kpis.style.setProperty("--kpi-chars", chars);
+  setKpi("st-redeems", st.votes_processed || 0);
+  renderHeroState();
+  renderGreeting();
+}
+
+// --- Begrüßung oben im Dashboard -------------------------------------------
+// Wechselt bei jedem Öffnen ein wenig: passend zur Tageszeit, zum Wochentag und
+// dazu, ob gerade gestreamt wird. {n} = Anzeigename des Streamers.
+// Bewusst ganze Sätze: Die zweite Zeile soll immer länger sein als der Name darüber.
+const GREETINGS = {
+  morning: [
+    "Guten Morgen! Schön, dass du schon so früh vorbeischaust.",
+    "Früh dran heute – der Kaffee ist hoffentlich schon fertig.",
+    "Moin! Ein guter Moment, um alles für den nächsten Stream vorzubereiten.",
+    "Guten Morgen! Mal schauen, was sich seit dem letzten Stream getan hat.",
+  ],
+  day: [
+    "Hallo! Schön, dich zu sehen – hier ist dein aktueller Überblick.",
+    "Schönen Nachmittag! Zeit, schon mal einen Blick auf die Votes zu werfen.",
+    "Na, was steht heute an? Die Rangliste wartet schon auf dich.",
+    "Hey! Alles bereit für später, oder gibt’s noch etwas vorzubereiten?",
+  ],
+  evening: [
+    "Guten Abend! Perfekte Zeit für einen Stream voller Votes.",
+    "Bereit für den Stream? Der Chat ist bestimmt schon gespannt.",
+    "Schönen Abend! Mal sehen, welches Spiel heute die meisten Votes holt.",
+    "Der Abend gehört dir – Zeit für ein paar richtig gute Votes.",
+  ],
+  night: [
+    "Noch wach? Dann lass uns schauen, was die Votes heute gemacht haben.",
+    "Späte Runde heute? Die Nachtschicht hat oft die treuesten Zuschauer.",
+    "Nachtschicht! Ein letzter Blick auf die Rangliste vor dem Schlafen?",
+    "Noch eine Runde vor dem Schlafengehen? Tally ist jedenfalls noch wach.",
+  ],
+  any: [
+    "Willkommen zurück! Hier ist alles, was seit dem letzten Mal passiert ist.",
+    "Schön, dich zu sehen – lass uns schauen, wie die Votes stehen.",
+    "Los geht’s! Deine Community hat bestimmt schon fleißig gevotet.",
+    "Was zocken wir als Nächstes? Die Rangliste hat da so eine Idee.",
+    "Alles bereit – Tally zählt mit, sobald die ersten Votes reinkommen.",
+    "Auf geht’s! Mal sehen, welches Spiel sich heute nach oben kämpft.",
+  ],
+  live: [
+    "Viel Spaß beim Stream! Tally zählt jeden Vote live für dich mit.",
+    "Du bist live – der Chat wartet schon auf die ersten Votes.",
+    "Gute Votes heute! Behalte hier im Blick, wer gerade aufholt.",
+    "Lass die Votes rollen! Jede Einlösung erscheint hier sofort.",
+  ],
+  friday: ["Schönen Freitag! Der perfekte Abend für einen langen Stream."],
+  weekend: ["Schönes Wochenende! Endlich Zeit für eine ausgiebige Session."],
+};
+let _greetPick = null;
+function pickGreeting(live) {
+  const now = new Date(), h = now.getHours(), wd = now.getDay();
+  const part = h >= 5 && h < 11 ? "morning" : h >= 11 && h < 17 ? "day" : h >= 17 && h < 23 ? "evening" : "night";
+  let pool = live ? [...GREETINGS.live, ...GREETINGS.live, ...GREETINGS.any]
+    : [...GREETINGS[part], ...GREETINGS[part], ...GREETINGS.any];
+  if (!live && wd === 5) pool = pool.concat(GREETINGS.friday);
+  if (!live && (wd === 6 || wd === 0)) pool = pool.concat(GREETINGS.weekend);
+  // nicht zweimal hintereinander dieselbe
+  let last = "";
+  try { last = localStorage.getItem("tally-greet") || ""; } catch (e) { /* egal */ }
+  const choices = pool.filter(g => g !== last);
+  const g = choices[Math.floor(Math.random() * choices.length)] || pool[0];
+  try { localStorage.setItem("tally-greet", g); } catch (e) { /* egal */ }
+  return g;
+}
+// Kopf des Dashboards: Streamer-Name (groß, kursiv, Verlauf) mit Live-Anzeige,
+// darunter die wechselnde Begrüßung.
+function renderGreeting(fresh = false) {
+  const s = _kpi.status;
+  if (!s) return;
+  const sa = s.stream_auto || {};
+  const live = sa.live === true;
+  if (fresh || !_greetPick || _greetPick.live !== live) _greetPick = { live, text: pickGreeting(live) };
+  setText("dash-greet", _greetPick.text);
+  const name = (s.broadcaster && (s.broadcaster.display_name || s.broadcaster.login)) || "";
+  setText("dash-name", name);
+  $("dash-name").classList.toggle("hidden", !name);
+  // Live-Anzeige: Twitch wird jede Minute gefragt (auch ohne Auto-Start)
+  const b = $("dash-live");
+  const known = sa.live === true || sa.live === false;
+  b.classList.toggle("hidden", !known && !sa.error);
+  let cls = "live-badge", txt = "", tip = "";
+  if (live) {
+    const min = sa.since ? Math.max(0, Math.round((Date.now() / 1000 - sa.since) / 60)) : null;
+    cls += " on";
+    txt = "Live" + (min == null ? "" : ` · seit ${min < 60 ? `${min} Min.` : `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")} Std.`}`);
+    tip = "Dein Stream ist gerade live auf Twitch.";
+  } else if (sa.live === false) {
+    txt = "Offline"; tip = "Dein Stream ist gerade nicht live.";
+  } else if (sa.error) {
+    cls += " warn"; txt = "Status unbekannt"; tip = `Twitch nicht erreichbar: ${sa.error}`;
+  }
+  b.className = cls + (b.classList.contains("hidden") ? " hidden" : "");
+  b.title = tip;
+  // Sendesignal: Punkt in der Mitte, links und rechts je zwei Funkbögen
+  const sig = `<svg class="lb-sig" viewBox="0 0 32 20" aria-hidden="true">
+    <path class="w2" d="M6 3.5a9.5 9.5 0 0 0 0 13"/><path class="w1" d="M10 6.5a5 5 0 0 0 0 7"/>
+    <circle class="core" cx="16" cy="10" r="3.2"/>
+    <path class="w1" d="M22 6.5a5 5 0 0 1 0 7"/><path class="w2" d="M26 3.5a9.5 9.5 0 0 1 0 13"/></svg>`;
+  const [main, rest] = txt.split(" · ");
+  const html = `${sig}<b>${esc(main)}</b>${rest ? `<span class="lb-time">${esc(rest)}</span>` : ""}`;
+  if (b.dataset.html !== html) { b.innerHTML = html; b.dataset.html = html; }
+}
+
+// Kopfzeile der Hero-Kachel: läuft gerade eine Session, und seit wann?
+let _tlData = null;
+function renderHeroState() {
+  const bot = (_kpi.status && _kpi.status.bot) || {};
+  const since = bot.session_started;
+  const live = !!since;
+  const hero = $("dash-hero");
+  hero.classList.toggle("is-live", live && !!bot.running);
+  let txt = "Keine laufende Session";
+  if (live) {
+    const min = Math.max(0, Math.round((Date.now() / 1000 - since) / 60));
+    txt = `${bot.running ? "Live · " : ""}Session seit ${min < 60 ? `${min} Min.` : `${Math.floor(min / 60)} Std. ${String(min % 60).padStart(2, "0")} Min.`}`;
+  } else if (_tlData && _tlData.session) {
+    const d = new Date(_tlData.session.started_at * 1000);
+    txt = `Letzte Session · ${d.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" })}`;
+  }
+  setText("hero-state-txt", txt);
 }
 
 function applyStatus(s) {
@@ -159,7 +282,7 @@ function applyStatus(s) {
   renderEvent();
 
   // Letzte Votes und Session-Verlauf nachziehen, wenn sich etwas tut.
-  if (changed("recent", bot.recent_votes)) renderRecent(bot.recent_votes || []);
+  if (changed("recent", bot.recent_votes)) { renderRecent(bot.recent_votes || []); renderDashRecent(bot.recent_votes || []); }
   const stx = bot.stats || {};
   if (changed("his-trigger", [stx.votes_processed, Object.values(stx.votes_by_game || {}).reduce((a, b) => a + b, 0)])) loadSessions();
 
@@ -184,6 +307,7 @@ function applyStatus(s) {
     // schon aktualisiert, der Abruf löst also keinen Sheets-Zugriff aus.
     if (_kpi.sessionSeen) loadStandings();
     _kpi.sessionSeen = true;
+    loadTimeline();
     renderSessionTop($("chart-session"), byGame);
     const sesGames = Object.keys(byGame).length;
     renderFoot($("foot-session"), sesGames ? [
@@ -263,6 +387,61 @@ async function toggleBot() {
   } catch (e) { showAlert(e.message, running ? "Bot konnte nicht gestoppt werden" : "Bot konnte nicht starten"); }
   _toggleBusy = false;
   btn.disabled = false;
+}
+
+// --- Sessionverlauf (Liniendiagramm) ---
+let _tlBusy = false;
+async function loadTimeline() {
+  if (_tlBusy) return;
+  _tlBusy = true;
+  try {
+    const d = await api("/api/dashboard/timeline");
+    renderLineChart($("chart-line"), d);
+    renderLineLegend(d);
+  } catch (e) { /* Verlauf ist Zusatz */ }
+  _tlBusy = false;
+}
+// Läuft eine Session, wächst die Zeitachse auch ohne neue Votes weiter.
+setInterval(() => { if (!document.hidden && !$("chart-line").closest(".view").hidden) loadTimeline(); }, 60000);
+
+function renderLineLegend(d) {
+  _tlData = d;
+  const s = d.session, c = d.compare;
+  const step = Math.round(d.step / 60);
+  setText("line-sub", `Votes je ${step} Minuten`);
+  const badge = $("hero-cmp");
+  // Vergleich nur, solange die laufende Session gemeint ist (sonst passt die große Zahl nicht dazu)
+  if (s && d.live && c.sessions && c.avg_points) {
+    const pct = Math.round((s.points - c.avg_points) / c.avg_points * 100);
+    badge.className = `lg-badge ${pct >= 0 ? "up" : "down"}`;
+    badge.textContent = `${pct >= 0 ? "+" : "−"}${Math.abs(pct)} %`;
+    badge.title = `Im Vergleich zum Durchschnitt der letzten ${c.sessions === 1 ? "Session" : `${c.sessions} Sessions`} (${fmtNum(c.avg_points)} Votes)`;
+  } else badge.className = "lg-badge hidden";
+  $("line-legend").innerHTML = !s ? "" :
+    `<span class="lg-item"><span class="lg-key own"></span>${d.live ? "Diese Session" : "Letzte Session"}</span>`
+    + (c.sessions ? `<span class="lg-item"><span class="lg-key cmp"></span>Ø ${c.sessions === 1 ? "letzte Session" : `letzte ${c.sessions} Sessions`}</span>` : "");
+  renderHeroState();
+}
+
+// --- Letzte Votes (kompakt fürs Dashboard) ---
+function renderDashRecent(votes) {
+  const list = votes.filter(v => !v.undone).slice(0, 8);
+  const el = $("dash-recent");
+  el.dataset.chart = "recent";
+  el._redraw = () => renderDashRecent(votes);
+  const intro = _intro(el);
+  // Neuer Vote oben: die Zeile gleitet herein und leuchtet kurz auf
+  const fresh = !intro && list.length && el._topId && list[0].id !== el._topId;
+  el._topId = list.length ? list[0].id : null;
+  if (!list.length) { el.innerHTML = emptyArt("table", "Noch keine Votes in dieser Session.", "Jede Einlösung erscheint hier sofort mit Uhrzeit."); return; }
+  el.classList.toggle("intro", intro);
+  el.innerHTML = list.map((v, i) => {
+    const w = Number(v.weight || v.added || 0);
+    const tier = w >= 25 ? "hi" : w >= 10 ? "mid" : "lo";
+    return `<div class="dr-row${fresh && i === 0 ? " fresh" : ""}" style="--i:${i}"><span class="dr-time">${esc(String(v.time || "").slice(0, 5))}</span>
+      <span class="dr-text"><b>${esc(v.user)}</b> <span class="dr-for">für</span> ${esc(v.game)}</span>
+      <span class="dr-pts ${tier}">+${fmtNum(w)}</span></div>`;
+  }).join("");
 }
 
 // --- Top-Spiele-Chart (Gesamt, aus dem Sheet) ---
@@ -590,17 +769,49 @@ function fmtDuration(a, b) {
   return min < 60 ? `${min} Min.` : `${Math.floor(min / 60)} Std. ${String(min % 60).padStart(2, "0")} Min.`;
 }
 
+// Zeitraum im Verlauf: 30 Tage, 3 Monate, 12 Monate oder alles (bleibt gespeichert)
+const HIS_RANGES = { 30: "in den letzten 30 Tagen", 90: "in den letzten 3 Monaten", 365: "in den letzten 12 Monaten", all: "insgesamt" };
+const HIS_SHORT = 12;
+let _hisRange = (() => { try { return localStorage.getItem("tally-his-range") || "90"; } catch (e) { return "90"; } })();
+if (!(_hisRange in HIS_RANGES)) _hisRange = "90";
+let _hisAll = false;
+$("his-range").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-r]");
+  if (!b || b.dataset.r === _hisRange) return;
+  _hisRange = b.dataset.r;
+  _hisAll = false;
+  try { localStorage.setItem("tally-his-range", _hisRange); } catch (e) { /* egal */ }
+  renderSessions();
+});
+$("btn-his-more").addEventListener("click", () => { _hisAll = !_hisAll; renderSessions(); });
+
+function sessionsInRange() {
+  if (_hisRange === "all") return _sessions;
+  const from = Date.now() / 1000 - Number(_hisRange) * 86400;
+  // Die laufende Session gehört immer dazu
+  return _sessions.filter(x => x.live || (x.started_at || 0) >= from);
+}
+
 function renderSessions() {
-  const s = _sessions;
+  $("his-range").querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.r === _hisRange));
+  const s = sessionsInRange();
+  const range = HIS_RANGES[_hisRange];
   if (s.length) {
     const avg = Math.round(s.reduce((a, x) => a + x.points, 0) / s.length);
-    setText("his-sub", `${s.length} Session${s.length === 1 ? "" : "s"} · Ø ${fmtNum(avg)} Votes`);
-  } else setText("his-sub", "");
-  renderSessionChart($("his-chart"), s, (id) => toggleSession(id));
+    const sum = s.reduce((a, x) => a + x.points, 0);
+    $("his-sub").innerHTML = `<b>${fmtNum(s.length)}</b> Session${s.length === 1 ? "" : "s"} ${esc(range)} · <b>${fmtNum(sum)}</b> Votes · Ø <b>${fmtNum(avg)}</b> je Session`;
+  } else {
+    $("his-sub").textContent = _sessions.length ? `Keine Sessions ${range}.` : "";
+  }
+  renderSessionChart($("his-chart"), s, (id) => toggleSession(id), _sessions.length && !s.length
+    ? ["Keine Sessions in diesem Zeitraum.", "Wähle oben einen längeren Zeitraum."] : null);
   // Ohne Sessions zeigt das Diagramm schon den leeren Zustand: Liste samt Überschrift ausblenden
   $("his-list-title").classList.toggle("hidden", !s.length);
   $("his-list-wrap").classList.toggle("hidden", !s.length);
-  $("his-list").innerHTML = s.slice(0, 12).map(x => {
+  const more = s.length > HIS_SHORT;
+  $("his-more").classList.toggle("hidden", !more);
+  if (more) setText("btn-his-more", _hisAll ? "Weniger anzeigen" : `Alle ${fmtNum(s.length)} Sessions anzeigen`);
+  $("his-list").innerHTML = (_hisAll ? s : s.slice(0, HIS_SHORT)).map(x => {
     const d = new Date(x.started_at * 1000);
     const date = d.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
     const t0 = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
@@ -1338,6 +1549,8 @@ function showView(hash) {
   document.querySelector(`#sidenav a[data-view="${name}"]`).scrollIntoView({ block: "nearest", inline: "nearest" });
   // Daten, die nur in diesem Bereich zu sehen sind, frisch holen
   if (name === "trophy") loadTrophy();
+  if (name === "dashboard") { renderGreeting(true); replayDashboard(); }  // neue Begrüßung, Diagramme bauen sich auf
+  if (name === "history") replayCharts(document.querySelector('.view[data-view="history"]'));
   trackerViewChanged(name, pane);
   deathsViewChanged(name, pane);
   voteAlertsViewChanged(name, pane);
@@ -1403,6 +1616,7 @@ document.addEventListener("click", async (ev) => {
 // --- Start ---
 connectWS();
 loadStandings();
+loadTimeline();
 loadUnmatched();
 loadSessions();
 loadBackups();

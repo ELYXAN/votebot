@@ -473,6 +473,8 @@ def public_state(cfg: dict) -> dict:
         },
         "broadcaster": {
             "login": cfg.get("broadcaster", {}).get("login", ""),
+            "display_name": cfg.get("broadcaster", {}).get("display_name", "")
+                            or cfg.get("broadcaster", {}).get("login", ""),
             "user_id": cfg.get("broadcaster", {}).get("user_id", ""),
             "linked": is_broadcaster_linked(cfg),
         },
