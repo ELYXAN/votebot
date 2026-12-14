@@ -411,6 +411,179 @@
         </div>
       </section>
 
+      <!-- ========== Vote-Liste (Beta) ========== -->
+      <section class="view" data-view="gamelist" data-title="Vote-Liste (Beta)" hidden>
+        <header class="view-head">
+          <div><h2>Vote-Liste <span class="beta-tag">Beta</span></h2><p>Tallys eigene Spieleliste, unabhängig vom Aufbau deines Google-Sheets. Noch experimentell.</p></div>
+        </header>
+
+        <section class="panel gl-mode" id="gl-mode">
+          <div class="gl-mode-text">
+            <h3>Votes zählen</h3>
+            <p id="gl-mode-desc"></p>
+          </div>
+          <div class="gl-src-tabs gl-mode-switch" role="radiogroup" aria-label="Wo Votes gezählt werden">
+            <button type="button" data-mode="sheet" role="radio">Im Google-Sheet</button>
+            <button type="button" data-mode="tally" role="radio">In Tallys Liste</button>
+          </div>
+        </section>
+
+        <div class="seg" data-view="gamelist" role="tablist">
+          <button data-pane="list" role="tab">Liste <span class="seg-n" id="gl-count"></span></button>
+          <button data-pane="import" role="tab">Übernehmen</button>
+          <button data-pane="sheet" role="tab">Google Sheet</button>
+        </div>
+
+        <!-- Liste -->
+        <div class="pane" data-pane="list">
+          <section class="panel">
+            <header class="panel-head">
+              <div><h3>Spieleliste</h3><p id="gl-sub"></p></div>
+              <button class="small" id="gl-add" type="button">Spiel hinzufügen</button>
+            </header>
+            <div class="panel-tool gl-tool">
+              <input type="search" id="gl-search" placeholder="Spiel suchen …" aria-label="Spiel suchen">
+              <select id="gl-plat" aria-label="Nach Plattform filtern"><option value="">Alle Plattformen</option></select>
+            </div>
+            <div class="panel-body" id="gl-list"></div>
+          </section>
+        </div>
+
+        <!-- Übernehmen -->
+        <div class="pane" data-pane="import" hidden>
+          <p class="pane-desc">Tally liest deine bestehende Liste ein, erkennt die Spalten und bringt alles in ein einheitliches Format: Votes als Zahlen, Plattformen wie „PS4/5“ als PS4 und PS5, doppelte Spiele zusammengelegt. Du siehst vorher genau, was übernommen wird. Die Quelle selbst bleibt unverändert.</p>
+          <section class="panel">
+            <header class="panel-head"><div><h3>1. Quelle wählen</h3><p>Woher kommt deine Vote-Liste?</p></div></header>
+            <div class="panel-body gl-body gl-src">
+              <div class="gl-src-tabs" role="tablist">
+                <button type="button" data-src="google" class="active">Google Sheet</button>
+                <button type="button" data-src="file">Excel / CSV</button>
+                <button type="button" data-src="text">Text einfügen</button>
+              </div>
+              <div class="gl-src-pane" data-src="google">
+                <label class="first" for="gl-url">Link zur Google-Tabelle</label>
+                <div class="gl-row"><input type="text" id="gl-url" placeholder="Leer lassen = deine eingerichtete Tabelle"><button type="button" id="gl-read-google">Einlesen</button></div>
+                <p class="pane-desc">Die Tabelle muss für Tallys Dienstkonto freigegeben sein, wie bei der Einrichtung. Tally liest nur, es schreibt nichts hinein.</p>
+              </div>
+              <div class="gl-src-pane hidden" data-src="file">
+                <label class="gl-drop" id="gl-drop"><input type="file" id="gl-file" accept=".xlsx,.xlsm,.csv,.tsv,.txt"><b>Datei auswählen</b><span>oder hierher ziehen: .xlsx oder .csv</span></label>
+              </div>
+              <div class="gl-src-pane hidden" data-src="text">
+                <label class="first" for="gl-text">Liste einfügen</label>
+                <textarea id="gl-text" rows="8" placeholder="Aus einer Tabelle kopiert oder eine Zeile pro Spiel, z. B.&#10;12 Bloodborne&#10;Elden Ring - 7&#10;Astro Bot"></textarea>
+                <div class="form-actions"><button type="button" id="gl-read-text">Einlesen</button></div>
+              </div>
+              <div class="msg" id="msg-gl-src"></div>
+            </div>
+          </section>
+
+          <section class="panel hidden" id="gl-map-panel">
+            <header class="panel-head"><div><h3>2. Spalten zuordnen</h3><p id="gl-map-sub"></p></div></header>
+            <div class="panel-body gl-body">
+              <div class="gl-map-opts">
+                <div class="hidden" id="gl-sheet-wrap"><label class="first" for="gl-sheet">Tabellenblatt</label><select id="gl-sheet"></select></div>
+                <div><label class="first" for="gl-header">Kopfzeile</label><select id="gl-header"></select></div>
+              </div>
+              <div class="gl-table-wrap"><table class="gl-table" id="gl-table"></table></div>
+              <p class="pane-desc">Tally hat die Spalten selbst erkannt. Stimmt eine Zuordnung nicht, ändere sie oben in der Spalte. Unbekannte Spalten übernimmt Tally als Zusatzspalte unverändert.</p>
+            </div>
+          </section>
+
+          <section class="panel hidden" id="gl-res-panel">
+            <header class="panel-head"><div><h3>3. Ergebnis prüfen</h3><p>So sieht die Liste nach dem Übernehmen aus.</p></div></header>
+            <div class="panel-body gl-body">
+              <div class="gl-stats" id="gl-stats"></div>
+              <div id="gl-issues"></div>
+              <div class="gl-sample" id="gl-sample"></div>
+              <div class="form-actions"><button type="button" id="gl-import">Liste übernehmen</button></div>
+              <div class="msg" id="msg-gl-res"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Ausgabe ins Google Sheet -->
+        <div class="pane" data-pane="sheet" hidden>
+          <p class="pane-desc">Tally schreibt seine Liste in ein Google-Sheet, das deine Zuschauer sehen. Änderungen an Plattform, Dauer, Besonderheiten und so weiter kannst du weiter im Sheet machen: Tally übernimmt sie beim Abgleich. Namen, Reihenfolge und Platz bestimmt Tally.</p>
+
+          <!-- Noch kein Ziel -->
+          <div class="hidden" id="glo-setup">
+            <div class="gl-src-tabs" role="tablist" id="glo-modes">
+              <button type="button" data-mode="layout" class="active">Bestehendes Blatt</button>
+              <button type="button" data-mode="template">Neue Tabelle nach Vorlage</button>
+            </div>
+            <section class="panel" data-mode="layout">
+              <header class="panel-head"><div><h3>In ein bestehendes Blatt schreiben</h3><p>Dein Layout bleibt: Tally hält sich an deine Spalten. Formeln in anderen Blättern, die dieses Blatt lesen, laufen weiter.</p></div></header>
+              <div class="panel-body gl-body">
+                <label class="first" for="glo-url">Link zur Google-Tabelle</label>
+                <div class="gl-row"><input type="text" id="glo-url" placeholder="Leer lassen = deine eingerichtete Tabelle"><button type="button" id="glo-read">Einlesen</button></div>
+                <div class="msg" id="msg-glo-read"></div>
+                <div class="hidden" id="glo-map">
+                  <div class="gl-map-opts">
+                    <div class="hidden" id="glo-sheet-wrap"><label class="first" for="glo-sheet">Tabellenblatt</label><select id="glo-sheet"></select></div>
+                    <div><label class="first" for="glo-header">Kopfzeile</label><select id="glo-header"></select></div>
+                  </div>
+                  <div class="gl-table-wrap"><table class="gl-table" id="glo-table"></table></div>
+                  <p class="pane-desc">Prüfe die Zuordnung: In diese Spalten schreibt Tally. Spalten auf „Ignorieren“ wandern unverändert mit ihrer Zeile mit.</p>
+                  <div class="form-actions"><button type="button" id="glo-save">Als Ziel festlegen</button></div>
+                  <div class="msg" id="msg-glo-save"></div>
+                </div>
+              </div>
+            </section>
+            <section class="panel hidden" data-mode="template">
+              <header class="panel-head"><div><h3>Neue Tabelle nach Tally-Vorlage</h3><p>Tally richtet ein fertig formatiertes Blatt „Vote-Liste“ ein: Platz, Cover, Spiel, Plattform, Votes und mehr. Ideal, wenn du noch keine Liste hast oder neu anfangen willst.</p></div></header>
+              <div class="panel-body gl-body">
+                <ol class="gl-steps">
+                  <li>Lege eine neue, leere Google-Tabelle an: <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a></li>
+                  <li>Gib sie über „Freigeben“ für diese Adresse als <b>Bearbeiter</b> frei:
+                    <div class="code gl-email"><span id="glo-email">…</span><button type="button" class="small ghost" id="glo-copy">Kopieren</button></div></li>
+                  <li>Füge hier den Link zur Tabelle ein:</li>
+                </ol>
+                <div class="gl-row"><input type="text" id="glo-turl" placeholder="https://docs.google.com/spreadsheets/d/…"><button type="button" id="glo-template">Vorlage einrichten</button></div>
+                <p class="pane-desc">Tally schreibt nur in eine leere Tabelle. Danach landet deine Liste sofort darin.</p>
+                <div class="msg" id="msg-glo-tpl"></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Ziel eingerichtet -->
+          <div class="hidden" id="glo-ready">
+            <div class="banner info hidden" id="glo-votesheet"><div class="grow" id="glo-votesheet-txt"></div></div>
+            <div class="th-layout">
+              <section class="panel">
+                <header class="panel-head">
+                  <div><h3>Ziel-Sheet</h3><p id="glo-title"></p></div>
+                  <button type="button" id="glo-sync">Jetzt abgleichen</button>
+                </header>
+                <div class="panel-body gl-body">
+                  <dl class="gl-facts" id="glo-facts"></dl>
+                  <div class="msg" id="msg-glo-sync"></div>
+                  <div id="glo-result"></div>
+                </div>
+              </section>
+              <div class="th-side">
+                <section class="panel">
+                  <header class="panel-head"><div><h3>Automatisch abgleichen</h3><p>Hält Sheet und Tally ohne Klick auf demselben Stand.</p></div></header>
+                  <div class="set-list flat">
+                    <label class="set-row">
+                      <span class="sr-text"><span class="sr-label">Automatisch</span><span class="sr-desc">Im Hintergrund abgleichen, auch während des Streams.</span></span>
+                      <span class="sr-ctrl"><input type="checkbox" role="switch" id="glo-auto"></span>
+                    </label>
+                    <div class="set-row">
+                      <div class="sr-text"><div class="sr-label">Alle</div><div class="sr-desc">Abstand zwischen zwei Abgleichen.</div></div>
+                      <div class="sr-ctrl"><select id="glo-every" aria-label="Abstand"></select></div>
+                    </div>
+                  </div>
+                </section>
+                <section class="panel">
+                  <header class="panel-head"><div><h3>Ziel ändern</h3><p>Trennt das Sheet von Tally. Sheet und Liste bleiben, wie sie sind.</p></div></header>
+                  <div class="panel-body gl-body"><button type="button" class="secondary danger-hover" id="glo-unlink">Ziel trennen</button></div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ========== Trophy Hour ========== -->
       <section class="view" data-view="trophy" data-title="Trophy Hour" hidden>
         <header class="view-head">
@@ -1532,6 +1705,7 @@
   <script src="/static/special-votes.js"></script>
   <script src="/static/community.js"></script>
   <script src="/static/databackup.js"></script>
+  <script src="/static/gamelist.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

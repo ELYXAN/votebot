@@ -27,6 +27,7 @@ from .history import SESSION_GAP, SessionHistory
 from .unmatched import UnmatchedStore
 from .logging_setup import get_logger
 from .sheets import GoogleSheets, is_valid_game_name as is_valid_name
+from .votesource import VoteSource
 
 log = get_logger("votebot.bot")
 
@@ -114,7 +115,8 @@ def reward_weight(reward: dict, random_range: dict | None = None) -> int:
 class VoteBot:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
-        self.sheets = GoogleSheets()
+        # Vote-Liste: Google-Sheet oder (Beta) Tallys eigene Liste, siehe votesource.py
+        self.sheets = VoteSource(GoogleSheets())
         self.trophy = trophyhour.TrophyHour(self.sheets)
         self.suggestions = suggestions.SuggestionStore()
         self.birthdays = birthdays.BirthdayStore()

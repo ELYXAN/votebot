@@ -22,7 +22,7 @@ from .. import alerts as alerts_mod
 from .. import hotkeys as hotkeys_mod
 from .. import advent as advent_mod, birthdays as bday_mod
 from ..community import PSNCommunity
-from .. import databackup, lifecycle, logging_setup, psn, trophyhour, twitch
+from .. import databackup, gamelist, gamesync, lifecycle, logging_setup, psn, trophyhour, twitch
 from ..deaths import DeathCounter, PERMISSIONS as DEATH_PERMISSIONS, SNAPSHOT_WIDTH
 from ..obs import OBSError
 from ..livechat import ChatHub
@@ -32,6 +32,7 @@ from .. import suggestions as suggest_mod
 from ..bot import VoteBot
 from ..matching import best_match, normalize, suggestions
 from ..sheets import is_valid_game_name
+from .. import sheets as sheets_mod
 from ..updates import UpdateChecker
 from ..logging_setup import get_logger
 
@@ -70,6 +71,12 @@ class AppState:
         self.community = PSNCommunity(self.cfg, self.psn)
         # Datensicherung: alle Tally-Daten regelmäßig als ZIP in einen Ordner (z. B. OneDrive).
         self.databackup = databackup.DataBackup(self.cfg, cfg_mod.save_config)
+        # Beta: eigene Spieleliste (games.json), unabhängig vom Google-Sheet.
+        self.gamelist = gamelist.GameList()
+        self.gamelist_imports: dict[str, dict] = {}   # Token -> eingelesene Quelle (bis zum Übernehmen)
+        self.gamesync = gamesync.GameSync(self.cfg, self.gamelist, self.bot.sheets)
+        self.bot.sheets.gl = self.gamelist                  # Stufe 3: Votes wahlweise in Tallys Liste
+        self.bot.sheets.on_change = self.gamesync.changed
         self.community.say = self._announce
         self.community.stream_live = lambda: self.streamwatch.live
         self.community.bot_running = lambda: self.bot.running
@@ -130,7 +137,9 @@ async def lifespan(app: FastAPI):
     state.tracker.start_idle()    # Spiel erkennen, auch wenn noch keins gewählt ist
     state.community.start()       # Live-Ansagen der PSN-Community
     state.databackup.start()      # automatische Datensicherung
+    state.gamesync.start()        # Beta: Vote-Liste automatisch mit dem Sheet abgleichen (wenn eingeschaltet)
     yield
+    await state.gamesync.stop()
     await state.community.stop()
     await state.tracker.stop_idle()
     await state.psn.stop_keepalive()
@@ -1888,6 +1897,349 @@ async def databackup_upload(request: Request):
     if len(blob) > databackup.MAX_UPLOAD:
         return JSONResponse({"error": "Die Datei ist zu groß für eine Tally-Sicherung."}, status_code=400)
     return await _restore_and_restart(blob)
+
+
+# --- Beta: eigene Spieleliste -------------------------------------------------
+GAMELIST_IMPORTS_KEEP = 4
+
+
+def _gl_source(kind: str, label: str, rows: list[list], sheets: list[str], sheet: str = "", **extra) -> dict:
+    """Eingelesene Quelle merken und das Ergebnis der Erkennung zurückgeben."""
+    if not rows:
+        raise ValueError("In der Quelle steht nichts, das Tally lesen kann.")
+    token = secrets.token_hex(8)
+    imports = state.gamelist_imports
+    while len(imports) >= GAMELIST_IMPORTS_KEEP:
+        imports.pop(next(iter(imports)))
+    imports[token] = {"kind": kind, "label": label, "rows": rows, "sheets": sheets, "sheet": sheet, **extra}
+    layout = gamelist.guess_layout(rows)
+    return {"token": token, "kind": kind, "label": label, "sheets": sheets, "sheet": sheet,
+            "rows": rows[:60], "total_rows": len(rows), "width": max(len(r) for r in rows),
+            "header_row": layout["header_row"], "mapping": layout["mapping"],
+            "fields": [[k, v] for k, v in gamelist.FIELDS.items()]}
+
+
+def _gl_err(e: Exception, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": str(e)}, status_code=status)
+
+
+@app.get("/api/gamelist")
+async def gamelist_get():
+    out = state.gamelist.overview()
+    out["sheet_configured"] = bool((state.cfg.get("sheets") or {}).get("spreadsheet_id"))
+    out["fields"] = [[k, v] for k, v in gamelist.FIELDS.items()]
+    out["vote_mode"] = state.bot.sheets.mode
+    out["has_output"] = bool(state.gamesync.output)
+    out["played_count"] = len(state.gamelist.played)
+    return out
+
+
+@app.post("/api/gamelist/source/google")
+async def gamelist_source_google(payload: dict):
+    url = (payload.get("url") or "").strip()
+    try:
+        rows, sheets, label = await asyncio.to_thread(gamelist.read_google, state.cfg, url, payload.get("sheet"))
+        sheet = payload.get("sheet") if payload.get("sheet") in sheets else (sheets[0] if sheets else "")
+        return _gl_source("google", label, rows, sheets, sheet, url=url)
+    except ValueError as e:
+        return _gl_err(e)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Google-Tabelle für die Spieleliste nicht lesbar: %s", e)
+        return _gl_err(ValueError(f"Die Google-Tabelle konnte nicht gelesen werden: {e}"))
+
+
+@app.post("/api/gamelist/source/text")
+async def gamelist_source_text(payload: dict):
+    try:
+        return _gl_source("text", "Eingefügter Text", gamelist.parse_text(payload.get("text") or ""), [])
+    except ValueError as e:
+        return _gl_err(e)
+
+
+@app.post("/api/gamelist/source/file")
+async def gamelist_source_file(request: Request):
+    """Datei als Request-Body; ``?name=`` Dateiname, ``?sheet=`` Blatt (Excel).
+    Mit ``?token=`` statt Body: anderes Blatt der schon geladenen Datei."""
+    q = request.query_params
+    try:
+        old = state.gamelist_imports.get(q.get("token") or "")
+        if old and old.get("kind") == "file":
+            name, blob = old["name"], old["blob"]
+        else:
+            name, blob = q.get("name") or "", await request.body()
+        if not blob:
+            raise ValueError("Keine Datei erhalten.")
+        rows, sheets = await asyncio.to_thread(gamelist.parse_file, name, blob, q.get("sheet"))
+        sheet = q.get("sheet") if q.get("sheet") in sheets else (sheets[0] if sheets else "")
+        label = name + (f" › {sheet}" if sheet and len(sheets) > 1 else "")
+        return _gl_source("file", label, rows, sheets, sheet, name=name, blob=blob)
+    except ValueError as e:
+        return _gl_err(e)
+
+
+def _gl_normalize(payload: dict) -> tuple[dict, dict]:
+    src = state.gamelist_imports.get(payload.get("token") or "")
+    if not src:
+        raise LookupError("Die eingelesene Liste ist nicht mehr da. Bitte noch einmal einlesen.")
+    rows = src["rows"]
+    hr = payload.get("header_row")
+    hr = None if hr in (None, "", -1) else int(hr)
+    if hr is not None and not 0 <= hr < len(rows):
+        raise ValueError("Ungültige Kopfzeile.")
+    mapping = list(payload.get("mapping") or [])
+    width = max(len(r) for r in rows)
+    mapping = (mapping + ["skip"] * width)[:width]
+    return src, gamelist.normalize(rows, hr, mapping) | {"header_row": hr, "mapping": mapping}
+
+
+@app.post("/api/gamelist/preview")
+async def gamelist_preview(payload: dict):
+    try:
+        _src, res = _gl_normalize(payload)
+    except LookupError as e:
+        return _gl_err(e, 410)
+    except ValueError as e:
+        return _gl_err(e)
+    return {"stats": res["stats"], "issues": res["issues"][:80], "issue_count": len(res["issues"]),
+            "sample": gamelist.ranked(res["games"])[:25]}
+
+
+@app.post("/api/gamelist/import")
+async def gamelist_import(payload: dict):
+    try:
+        src, res = _gl_normalize(payload)
+    except LookupError as e:
+        return _gl_err(e, 410)
+    except ValueError as e:
+        return _gl_err(e)
+    if not res["games"]:
+        return _gl_err(ValueError("Die Liste enthält kein Spiel. Prüfe die Zuordnung der Spalten."))
+    source = {"kind": src["kind"], "label": src["label"], "header_row": res["header_row"], "mapping": res["mapping"]}
+    if src["kind"] == "google":
+        source["url"] = src.get("url") or ""
+        source["sheet"] = src.get("sheet") or ""
+    snap = await asyncio.to_thread(state.gamelist.replace, res["games"], source)
+    state.gamelist_imports.pop(payload.get("token"), None)
+    return {"ok": True, "games": len(res["games"]), "snapshot": snap}
+
+
+@app.post("/api/gamelist/games")
+async def gamelist_add(payload: dict):
+    try:
+        fields = {k: v for k, v in payload.items() if k not in ("name", "votes")}
+        g = state.gamelist.add_game(payload.get("name") or "", payload.get("votes") or 0, **fields)
+    except ValueError as e:
+        return _gl_err(e)
+    return {"ok": True, "game": g}
+
+
+@app.patch("/api/gamelist/games/{game_id}")
+async def gamelist_update(game_id: str, payload: dict):
+    try:
+        g = state.gamelist.update_game(game_id, payload)
+    except KeyError:
+        return _gl_err(ValueError("Dieses Spiel gibt es nicht mehr."), 404)
+    except ValueError as e:
+        return _gl_err(e)
+    return {"ok": True, "game": g}
+
+
+@app.delete("/api/gamelist/games/{game_id}")
+async def gamelist_delete(game_id: str):
+    try:
+        g = state.gamelist.remove_game(game_id)
+    except KeyError:
+        return _gl_err(ValueError("Dieses Spiel gibt es nicht mehr."), 404)
+    return {"ok": True, "name": g["name"]}
+
+
+# --- Beta, Stufe 3: Votes in Tallys eigener Liste zählen ---------------------------
+async def _vote_sheet_standings() -> list[dict] | None:
+    """Stand im Google-Sheet des Vote-Bots (``None`` ohne eingerichtetes Sheet)."""
+    if not (state.cfg.get("sheets") or {}).get("spreadsheet_id"):
+        return None
+    gs = state.bot.sheets.sheets
+    if not gs.ready:
+        await gs.connect(state.cfg)
+    return await gs.get_standings(fresh=True)
+
+
+def _vote_diff(standings: list[dict]) -> dict:
+    """Unterschiede zwischen Vote-Sheet und Tallys Liste (nach Namen)."""
+    sheet = {gamelist._key(r["name"]): r for r in standings}
+    tally = {gamelist._key(g["name"]): g for g in state.gamelist.games}
+    differ = [{"name": t["name"], "sheet_name": sheet[k]["name"], "sheet": sheet[k]["votes"],
+               "tally": int(t.get("votes") or 0)}
+              for k, t in tally.items() if k in sheet and sheet[k]["votes"] != int(t.get("votes") or 0)]
+    return {"differ": differ,
+            "only_sheet": [r["name"] for k, r in sheet.items() if k not in tally],
+            "only_tally": [t["name"] for k, t in tally.items() if k not in sheet]}
+
+
+@app.post("/api/gamelist/mode")
+async def gamelist_mode(payload: dict):
+    """Umschalten, wo Votes gezählt werden. ``dry``: nur berichten, was passiert."""
+    mode = payload.get("mode")
+    dry = bool(payload.get("dry"))
+    vs = state.bot.sheets
+    if mode not in ("sheet", "tally"):
+        return _gl_err(ValueError("Unbekannter Modus."))
+    if mode == vs.mode:
+        return {"ok": True, "mode": mode, "unchanged": True}
+    if mode == "tally" and not state.gamelist.games:
+        return _gl_err(ValueError("Tallys Liste ist noch leer. Übernimm zuerst deine Liste."))
+    out = state.gamesync.output
+    output_is_vote_sheet = bool(out) and state.gamesync.is_vote_sheet(out)
+    try:
+        standings = await _vote_sheet_standings()
+    except Exception as e:  # noqa: BLE001
+        if mode == "tally":
+            standings = None
+            log.warning("Vote-Sheet für den Umstieg nicht lesbar: %s", e)
+        else:
+            return _gl_err(ValueError(f"Das Vote-Sheet ist nicht erreichbar: {e}"))
+    diff = _vote_diff(standings) if standings is not None else None
+    report = {"mode": mode, "diff": diff, "has_output": bool(out), "output_is_vote_sheet": output_is_vote_sheet,
+              "sheet_configured": standings is not None}
+    if dry:
+        return {"ok": True, "dry": True, **report}
+
+    state.gamelist.snapshot("vor-umschalten")
+    if standings is not None:
+        try:
+            await vs.sheets.backup_now()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Vote-Sheet vor dem Umschalten nicht gesichert: %s", e)
+    if mode == "tally":
+        # Neuester Stand aus dem Vote-Sheet: Votes übernehmen, fehlende Spiele aufnehmen.
+        if diff:
+            by_name = {gamelist._key(g["name"]): g for g in state.gamelist.games}
+            for d in diff["differ"]:
+                g = by_name[gamelist._key(d["name"])]
+                state.gamelist.update_game(g["id"], {"votes": d["sheet"]})
+            for name in diff["only_sheet"]:
+                votes = next(r["votes"] for r in standings if r["name"] == name)
+                state.gamelist.add_game(name, votes)
+        with state.gamelist._lock:
+            state.gamelist.data["vote_mode"] = "tally"
+            state.gamelist._save()
+        log.info("Vote-Liste (Beta): Votes zählt jetzt Tally selbst (%d Spiele).", len(state.gamelist.games))
+        if out:
+            try:
+                await state.gamesync.run()
+            except Exception as e:  # noqa: BLE001
+                report["sync_error"] = str(e)
+    else:
+        if output_is_vote_sheet:
+            await state.gamesync.run()          # Tallys Votes ins Sheet, solange noch Tally zählt
+        elif diff:
+            # Vote-Sheet ist nicht das Ziel: Tallys Votes von Hand hinüberbringen
+            gs = vs.sheets
+            if diff["only_tally"]:
+                await gs.add_games([{"name": n} for n in diff["only_tally"]])
+            for d in diff["differ"]:
+                await gs.register_vote(d["sheet_name"], d["tally"] - d["sheet"])
+            for name in diff["only_tally"]:
+                v = int(next(g["votes"] for g in state.gamelist.games if g["name"] == name) or 0)
+                if v:
+                    await gs.register_vote(name, v)
+        with state.gamelist._lock:
+            state.gamelist.data["vote_mode"] = "sheet"
+            state.gamelist._save()
+        try:
+            await vs.sheets.update_games_cache()
+        except Exception:  # noqa: BLE001
+            pass
+        log.info("Vote-Liste (Beta): Votes zählt wieder das Google-Sheet.")
+    return {"ok": True, **report}
+
+
+# --- Beta, Stufe 2: Ausgabe ins Sheet ---------------------------------------------
+@app.get("/api/gamelist/output")
+async def gamelist_output():
+    out = state.gamesync.status()
+    out["service_email"] = sheets_mod.service_account_email(state.cfg) or ""
+    out["sheet_configured"] = bool((state.cfg.get("sheets") or {}).get("spreadsheet_id"))
+    return out
+
+
+@app.post("/api/gamelist/output/layout")
+async def gamelist_output_layout(payload: dict):
+    """Bestehendes Blatt als Ziel festlegen (mit der Zuordnung aus der Vorschau).
+    Schreibt noch nichts."""
+    src = state.gamelist_imports.get(payload.get("token") or "")
+    if not src or src.get("kind") != "google":
+        return _gl_err(ValueError("Das Blatt ist nicht mehr eingelesen. Bitte noch einmal einlesen."), 410)
+    try:
+        _src, res = _gl_normalize(payload)
+    except ValueError as e:
+        return _gl_err(e)
+    if res["header_row"] is None:
+        return _gl_err(ValueError("Für die Ausgabe braucht das Blatt eine Kopfzeile."))
+    url = src.get("url") or (state.cfg.get("sheets") or {}).get("spreadsheet_id", "")
+    sheet = src.get("sheet") or (src["sheets"][0] if src["sheets"] else "")
+    out = {"url": url, "spreadsheet_id": sheets_mod.extract_spreadsheet_id(url), "sheet": sheet,
+           "sheet_index": src["sheets"].index(sheet) if sheet in src["sheets"] else 0,
+           "title": src["label"], "mode": "layout", "header_row": res["header_row"], "mapping": res["mapping"],
+           "auto": False, "auto_minutes": 15}
+    state.gamesync.set_output(out)
+    log.info("Vote-Liste (Beta): Ziel-Sheet festgelegt: %s", src["label"])
+    return {"ok": True, **state.gamesync.status()}
+
+
+@app.post("/api/gamelist/output/template")
+async def gamelist_output_template(payload: dict):
+    url = (payload.get("url") or "").strip()
+    if not url:
+        return _gl_err(ValueError("Füge den Link zu deiner leeren Google-Tabelle ein."))
+    try:
+        out = await asyncio.to_thread(gamesync.setup_template, state.cfg, url)
+    except ValueError as e:
+        return _gl_err(e)
+    except Exception as e:  # noqa: BLE001
+        return _gl_err(ValueError(f"Die Vorlage konnte nicht eingerichtet werden: {e}"))
+    out.update({"sheet_index": 0, "title": f"{out['title']} › {out['sheet']}", "auto": False, "auto_minutes": 15})
+    state.gamesync.set_output(out)
+    log.info("Vote-Liste (Beta): Vorlage eingerichtet in „%s“.", out["title"])
+    try:
+        res = await state.gamesync.run()
+    except Exception as e:  # noqa: BLE001
+        return {"ok": True, "sync_error": str(e), **state.gamesync.status()}
+    return {"ok": True, "result": res, **state.gamesync.status()}
+
+
+@app.post("/api/gamelist/output/sync")
+async def gamelist_output_sync(payload: dict):
+    try:
+        res = await state.gamesync.run(dry=bool(payload.get("dry")))
+    except ValueError as e:
+        return _gl_err(e)
+    except Exception as e:  # noqa: BLE001
+        return _gl_err(ValueError(f"Abgleich fehlgeschlagen: {e}"))
+    return {"ok": True, "result": res, **state.gamesync.status()}
+
+
+@app.post("/api/gamelist/output/settings")
+async def gamelist_output_settings(payload: dict):
+    out = state.gamesync.output
+    if not out:
+        return _gl_err(ValueError("Es ist noch kein Ziel-Sheet eingerichtet."))
+    if "auto" in payload:
+        out["auto"] = bool(payload["auto"])
+    if "auto_minutes" in payload:
+        m = int(payload.get("auto_minutes") or 15)
+        if m not in gamesync.AUTO_MINUTES:
+            return _gl_err(ValueError("Ungültiger Abstand."))
+        out["auto_minutes"] = m
+    state.gamesync.set_output(out)
+    return {"ok": True, **state.gamesync.status()}
+
+
+@app.delete("/api/gamelist/output")
+async def gamelist_output_delete():
+    state.gamesync.set_output(None)
+    log.info("Vote-Liste (Beta): Ziel-Sheet getrennt.")
+    return {"ok": True, **state.gamesync.status()}
 
 
 @app.get("/api/log/settings")

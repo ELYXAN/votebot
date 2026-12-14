@@ -692,6 +692,96 @@ class GoogleSheets:
                 out[k] = row[i]
         return out
 
+    def _append_played_row(self, header: list, row: list, rank: int) -> str:
+        """Trägt ein gespieltes Spiel (Zeile ``row`` mit Kopfzeile ``header`` im
+        Aufbau des Vote-Blatts: Votes, Game, Zusatzspalten) ins Blatt für
+        gespielte Spiele ein. Läuft im Thread. Rückgabe: Name des Blatts."""
+        ws = self._played_ws(create=True)
+        values = ws.get_all_values()
+        h_idx, cols, played_header = self._played_layout(values)
+        if h_idx < 0:
+            # Neues/leeres Blatt: Kopfzeile aus Standard + Zusatzspalten der Daten.
+            pos = self._position_col(header)
+            extra = [str(h) for i, h in enumerate(header) if i >= 2 and i != pos and str(h).strip()]
+            played_header = PLAYED_HEADER + extra
+            ws.update(range_name="A1", values=[played_header])
+            values = [played_header]
+            h_idx, cols, played_header = self._played_layout(values)
+        data = self._data_by_kind(header, row)
+        existing = [r for r in values[h_idx + 1:] if len(r) > cols["game"] and str(r[cols["game"]]).strip()]
+        out = [""] * max(len(played_header), max(cols.values()) + 1)
+        fill = {"date": time.strftime("%d.%m.%Y"), "game": row[1], "votes": row[0], "rank": rank,
+                "number": len(existing) + 1}
+        for kind in ("platform", "duration", "difficulty", "notes", "followups", "guide"):
+            if kind in data:
+                fill[kind] = data[kind]
+        if data.get("cover"):
+            url = str(data["cover"]).replace('"', "%22")
+            fill["cover"] = f'=IMAGE("{url}")'
+        for kind, col in cols.items():
+            if kind in fill:
+                out[col] = fill[kind]
+        # Gleich benannte Zusatzspalten (z. B. "System" -> "System") direkt übernehmen.
+        by_name = {str(h).strip().casefold(): i for i, h in enumerate(header) if i >= 2}
+        for j, h in enumerate(played_header):
+            i = by_name.get(str(h).strip().casefold())
+            if i is not None and not out[j] and i < len(row):
+                out[j] = row[i]
+        # Nächste Zeile nach dem letzten Eintrag (nicht append: Titelzeilen/Formate).
+        last = h_idx
+        for i, r in enumerate(values):
+            if i > h_idx and len(r) > cols["game"] and str(r[cols["game"]]).strip():
+                last = i
+        target = last + 2  # 1-basiert, Zeile darunter
+        if target > ws.row_count:
+            ws.add_rows(target - ws.row_count + 20)
+        ws.update(range_name=f"A{target}", values=[out], value_input_option="USER_ENTERED")
+        return ws.title
+
+    async def append_played(self, header: list, row: list, rank: int) -> str:
+        """Nur den Eintrag in der Hall of Fame schreiben (Tally-Liste als Quelle)."""
+        async with self._lock:
+            title = await asyncio.to_thread(self._append_played_row, header, row, rank)
+        if row[1] not in self.played_names:
+            self.played_names.append(row[1])
+        return title
+
+    def _take_played_row(self, game: str) -> dict:
+        """Löscht den letzten Eintrag von ``game`` aus dem Blatt für gespielte
+        Spiele und liefert seine Werte je Bedeutung (votes, platform, cover, ...).
+        Läuft im Thread. Wirft ``ValueError``, wenn es ihn nicht gibt."""
+        ws = self._played_ws(create=False)
+        if ws is None:
+            raise ValueError("Es gibt noch kein Blatt für gespielte Spiele.")
+        values = ws.get_all_values()
+        formulas = ws.get("A1:ZZ", value_render_option="FORMULA")
+        h_idx, cols, _ph = self._played_layout(values)
+        if h_idx < 0:
+            raise ValueError("Im Blatt für gespielte Spiele fehlt die Spalte „Spiel“.")
+        g = cols["game"]
+        idx = max((i for i, r in enumerate(values) if i > h_idx and len(r) > g and r[g].strip() == game),
+                  default=None)
+        if idx is None:
+            raise ValueError(f'"{game}" steht nicht im Blatt „{ws.title}“.')
+        prow, frow = values[idx], (formulas[idx] if idx < len(formulas) else [])
+        out = {}
+        for kind, j in cols.items():
+            if j < len(prow) and str(prow[j]).strip():
+                out[kind] = prow[j]
+            if kind == "cover" and j < len(frow):
+                m = re.search(r'IMAGE\(\s*"([^"]+)"', str(frow[j]), re.I)
+                if m:
+                    out["cover"] = m.group(1)
+        out["votes"] = self._int(out.get("votes", 0))
+        ws.delete_rows(idx + 1)
+        return out
+
+    async def take_played(self, game: str) -> dict:
+        async with self._lock:
+            out = await asyncio.to_thread(self._take_played_row, game)
+        self.played_names = [n for n in self.played_names if n != game]
+        return out
+
     async def mark_played(self, game: str) -> dict:
         """Nimmt ``game`` aus der Abstimmung und trägt es ins Blatt für gespielte
         Spiele ein (Datum = heute). Vorher wird gesichert. Wirft ``ValueError``,
@@ -709,50 +799,11 @@ class GoogleSheets:
             archive[game] = {"header": [str(h) for h in header], "row": list(row), "at": time.time()}
             _save_archive(archive)
 
-            ws = self._played_ws(create=True)
-            values = ws.get_all_values()
-            h_idx, cols, played_header = self._played_layout(values)
-            if h_idx < 0:
-                # Neues/leeres Blatt: Kopfzeile aus Standard + Zusatzspalten der Daten.
-                pos = self._position_col(header)
-                extra = [str(h) for i, h in enumerate(header) if i >= 2 and i != pos and str(h).strip()]
-                played_header = PLAYED_HEADER + extra
-                ws.update(range_name="A1", values=[played_header])
-                values = [played_header]
-                h_idx, cols, played_header = self._played_layout(values)
-            data = self._data_by_kind(header, row)
-            existing = [r for r in values[h_idx + 1:] if len(r) > cols["game"] and str(r[cols["game"]]).strip()]
-            out = [""] * max(len(played_header), max(cols.values()) + 1)
-            fill = {"date": time.strftime("%d.%m.%Y"), "game": row[1], "votes": row[0], "rank": rank,
-                    "number": len(existing) + 1}
-            for kind in ("platform", "duration", "difficulty", "notes", "followups", "guide"):
-                if kind in data:
-                    fill[kind] = data[kind]
-            if data.get("cover"):
-                url = str(data["cover"]).replace('"', "%22")
-                fill["cover"] = f'=IMAGE("{url}")'
-            for kind, col in cols.items():
-                if kind in fill:
-                    out[col] = fill[kind]
-            # Gleich benannte Zusatzspalten (z. B. "System" -> "System") direkt übernehmen.
-            by_name = {str(h).strip().casefold(): i for i, h in enumerate(header) if i >= 2}
-            for j, h in enumerate(played_header):
-                i = by_name.get(str(h).strip().casefold())
-                if i is not None and not out[j] and i < len(row):
-                    out[j] = row[i]
-            # Nächste Zeile nach dem letzten Eintrag (nicht append: Titelzeilen/Formate).
-            last = h_idx
-            for i, r in enumerate(values):
-                if i > h_idx and len(r) > cols["game"] and str(r[cols["game"]]).strip():
-                    last = i
-            target = last + 2  # 1-basiert, Zeile darunter
-            if target > ws.row_count:
-                ws.add_rows(target - ws.row_count + 20)
-            ws.update(range_name=f"A{target}", values=[out], value_input_option="USER_ENTERED")
+            sheet_title = self._append_played_row(header, row, rank)
             self._write_table(header, new_sorted, clear_rows=used_rows - len(new_sorted))
             leader = new_sorted[0][1] if new_sorted else ""
             return ({"game": game, "votes": row[0], "rank": rank,
-                     "new_leader": leader if rank == 1 else "", "sheet": ws.title}, new_sorted)
+                     "new_leader": leader if rank == 1 else "", "sheet": sheet_title}, new_sorted)
 
         async with self._lock:
             result, new_sorted = await asyncio.to_thread(_do)
