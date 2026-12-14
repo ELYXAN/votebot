@@ -193,3 +193,19 @@ def test_ranked_ties_alphabetical():
 def test_backup_includes_gamelist():
     from votebot import databackup
     assert "games.json" in databackup.DATA_FILES and G.SNAP_DIR in databackup.DATA_DIRS
+
+
+def test_clear_list_keeps_backup_and_refuses_in_tally_mode(tmp_path):
+    import os
+    gl = G.GameList(str(tmp_path))
+    gl.replace(G.normalize([["Game", "Votes"], ["A", 1], ["B", 2]], 0, ["name", "votes"])["games"], {"kind": "text"})
+    gl.data["output"] = {"url": "x"}
+    gl.data["vote_mode"] = "tally"
+    with pytest.raises(ValueError, match="Im Google-Sheet"):
+        gl.clear()
+    assert len(gl.games) == 2
+    gl.data["vote_mode"] = "sheet"
+    snap = gl.clear()
+    assert gl.games == [] and not gl.data.get("output") and gl.data["source"] is None
+    assert snap and "vor-loeschen" in snap and os.path.exists(os.path.join(str(tmp_path), "gamelist_backups", snap))
+    assert G.GameList(str(tmp_path)).games == []          # auch auf der Platte leer

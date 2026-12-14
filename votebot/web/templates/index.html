@@ -439,7 +439,10 @@
           <section class="panel">
             <header class="panel-head">
               <div><h3>Spieleliste</h3><p id="gl-sub"></p></div>
-              <button class="small" id="gl-add" type="button">Spiel hinzufügen</button>
+              <div class="gl-head-actions">
+                <button class="small danger hidden" id="gl-clear" type="button">Liste löschen</button>
+                <button class="small" id="gl-add" type="button">Spiel hinzufügen</button>
+              </div>
             </header>
             <div class="panel-tool gl-tool">
               <input type="search" id="gl-search" placeholder="Spiel suchen …" aria-label="Spiel suchen">
@@ -455,7 +458,7 @@
           <section class="panel">
             <header class="panel-head"><div><h3>1. Quelle wählen</h3><p>Woher kommt deine Vote-Liste?</p></div></header>
             <div class="panel-body gl-body gl-src">
-              <div class="gl-src-tabs" role="tablist">
+              <div class="gl-src-tabs" role="tablist" id="gl-src-tabs">
                 <button type="button" data-src="google" class="active">Google Sheet</button>
                 <button type="button" data-src="file">Excel / CSV</button>
                 <button type="button" data-src="text">Text einfügen</button>

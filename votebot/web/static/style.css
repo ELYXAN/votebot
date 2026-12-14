@@ -2339,3 +2339,4 @@ iframe { color-scheme: normal; }
 .wz-beta small { display: block; color: var(--muted); font-size: .8rem; margin-top: .15rem; }
 .wz-beta .pill { flex: none; white-space: nowrap; }
 @media (max-width: 640px) { .wz-beta { flex-wrap: wrap; } }
+.gl-head-actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; justify-content: flex-end; }

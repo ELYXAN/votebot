@@ -35,6 +35,7 @@ function renderGamelist() {
   if (!d) return;
   renderGlMode();
   setText("gl-count", d.games.length ? glFmt(d.games.length) : "");
+  $("gl-clear").classList.toggle("hidden", !d.games.length && !d.has_output);
   const src = d.source;
   setText("gl-sub", src
     ? `${glFmt(d.games.length)} Spiele, ${glVotes(d.total_votes)}. Übernommen aus ${GL_KIND[src.kind] || src.kind}${src.label && src.kind !== "text" ? ` „${src.label}“` : ""} am ${glDate(src.imported_at)}.`
@@ -90,6 +91,25 @@ $("gl-list").addEventListener("click", (ev) => {
   if (row) openGameEditor(row.dataset.id);
 });
 $("gl-add").addEventListener("click", () => openGameEditor(null));
+
+$("gl-clear").addEventListener("click", async () => {
+  const d = _gl;
+  if (d.vote_mode === "tally") {
+    showAlert("Tally zählt die Votes gerade in dieser Liste. Schalte oben bei „Votes zählen“ zuerst auf „Im Google-Sheet“ zurück, dann kannst du die Liste löschen.", "Liste wird gerade benutzt");
+    return;
+  }
+  const parts = [`Tally verwirft seine Vote-Liste mit ${glN(d.games.length, "Spiel", "Spielen")}. Danach kannst du neu übernehmen oder von vorn anfangen.`];
+  if (d.has_output) parts.push("Die Verbindung zum Google-Sheet unter „Google Sheet“ wird getrennt. Dein Sheet selbst bleibt unverändert, es wird nichts daraus gelöscht.");
+  parts.push("Tally legt vorher eine Sicherung im Ordner „gamelist_backups“ an.");
+  const ok = await askConfirm({ title: "Vote-Liste löschen?", text: parts.join("\n\n"), ok: "Liste löschen", danger: true });
+  if (!ok) return;
+  try {
+    await api("/api/gamelist", "DELETE");
+    toast("Vote-Liste gelöscht.");
+    await loadGamelist();
+    if (typeof loadGlOutput === "function") loadGlOutput();
+  } catch (e) { showAlert(e.message, "Löschen fehlgeschlagen"); }
+});
 
 // --- Bearbeiten -----------------------------------------------------------------
 let _glDlg = null;
@@ -159,10 +179,10 @@ function openGameEditor(id) {
 }
 
 // --- Übernehmen: 1. Quelle ------------------------------------------------------
-document.querySelector(".gl-src-tabs").addEventListener("click", (ev) => {
+$("gl-src-tabs").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-src]");
   if (!b) return;
-  document.querySelectorAll(".gl-src-tabs button").forEach(x => x.classList.toggle("active", x === b));
+  $("gl-src-tabs").querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll(".gl-src-pane").forEach(p => p.classList.toggle("hidden", p.dataset.src !== b.dataset.src));
   showMsg("msg-gl-src", "");
 });
@@ -547,7 +567,7 @@ function glModeText(r) {
   return parts.join("\n\n");
 }
 
-document.querySelector(".gl-mode-switch").addEventListener("click", async (ev) => {
+$("gl-mode").querySelector(".gl-mode-switch").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button[data-mode]");
   if (!b || !_gl || b.dataset.mode === _gl.vote_mode) return;
   const mode = b.dataset.mode;

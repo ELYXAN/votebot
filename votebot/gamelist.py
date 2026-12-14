@@ -670,6 +670,20 @@ class GameList:
         log.info("Spieleliste übernommen: %d Spiele aus %s.", len(games), source.get("label") or source.get("kind"))
         return snap
 
+    def clear(self) -> str | None:
+        """Ganze Liste samt Sheet-Ziel und gemerkten gespielten Spielen verwerfen.
+        Vorher wird der Stand nach ``gamelist_backups/`` gesichert."""
+        with self._lock:
+            if (self.data.get("vote_mode") or "sheet") == "tally":
+                raise ValueError("Tally zählt die Votes gerade in dieser Liste. Schalte oben bei „Votes zählen“ "
+                                 "zuerst auf „Im Google-Sheet“ zurück.")
+            snap = self.snapshot("vor-loeschen")
+            n = len(self.games)
+            self.data = {"version": VERSION, "games": [], "source": None, "updated": 0}
+            self._save()
+        log.info("Spieleliste gelöscht (%d Spiele, Sicherung: %s).", n, snap or "keine")
+        return snap
+
     def update_game(self, game_id: str, fields: dict) -> dict:
         """Felder eines Spiels ändern. Wirft ``KeyError``/``ValueError``."""
         with self._lock:

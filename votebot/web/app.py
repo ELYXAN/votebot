@@ -2235,6 +2235,18 @@ async def gamelist_output_settings(payload: dict):
     return {"ok": True, **state.gamesync.status()}
 
 
+@app.delete("/api/gamelist")
+async def gamelist_clear():
+    """Liste löschen. Das Sheet bleibt unverändert, das Ziel wird nur getrennt."""
+    if state.gamesync.running:
+        return _gl_err(ValueError("Gerade läuft ein Abgleich mit dem Sheet. Versuch es gleich noch einmal."), 409)
+    try:
+        snap = state.gamelist.clear()
+    except ValueError as e:
+        return _gl_err(e, 409)
+    return {"ok": True, "backup": snap}
+
+
 @app.delete("/api/gamelist/output")
 async def gamelist_output_delete():
     state.gamesync.set_output(None)
