@@ -1,4 +1,4 @@
-"""Beta, Stufe 3: Votes wahlweise im Google-Sheet oder in Tallys eigener Liste."""
+"""Beta, Stufe 3: Votes wahlweise im Google Sheet oder in Tallys eigener Liste."""
 import pytest
 from conftest import run
 
@@ -7,7 +7,7 @@ from votebot.votesource import VoteSource
 
 
 class FakeGS:
-    """Was VoteSource vom Google-Sheet braucht."""
+    """Was VoteSource vom Google Sheet braucht."""
 
     def __init__(self, ready=True, standings=()):
         self.ready = ready

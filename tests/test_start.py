@@ -2,6 +2,7 @@
 import asyncio
 
 import gspread
+from votebot.sheets import GoogleError
 import pytest
 from conftest import run
 
@@ -109,14 +110,15 @@ def test_connect_retries_google_500(monkeypatch):
 def test_connect_gives_up_after_retries(monkeypatch):
     s = VoteBot({}).sheets
     attempts = _patch_connect(monkeypatch, s, [api_error(500)] * 3)
-    with pytest.raises(gspread.exceptions.APIError):
+    with pytest.raises(GoogleError, match="nicht erreichbar") as ei:
         run(s.connect(CFG))
+    assert isinstance(ei.value.original, gspread.exceptions.APIError)
     assert len(attempts) == 3
 
 
 def test_connect_does_not_retry_permission_error(monkeypatch):
     s = VoteBot({}).sheets
     attempts = _patch_connect(monkeypatch, s, [api_error(403)])
-    with pytest.raises(gspread.exceptions.APIError):
+    with pytest.raises(GoogleError, match="keinen Zugriff"):
         run(s.connect(CFG))
     assert len(attempts) == 1

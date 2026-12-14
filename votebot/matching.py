@@ -30,6 +30,28 @@ def normalize(text: str) -> str:
     return " ".join(_NON_WORD.sub(" ", text).replace("_", " ").split())
 
 
+_ROMAN = re.compile(r"^(?=[ivx]+$)(x{0,3})(ix|iv|v?i{0,3})$")
+_ROMAN_VAL = {"i": 1, "v": 5, "x": 10}
+
+
+def _roman_to_int(tok: str) -> int | None:
+    if not tok or not _ROMAN.match(tok):
+        return None
+    total, prev = 0, 0
+    for ch in reversed(tok):
+        v = _ROMAN_VAL[ch]
+        total += -v if v < prev else v
+        prev = max(prev, v)
+    return total or None
+
+
+def _arabic(text: str) -> str:
+    """Römische Zahlen als eigene Wörter in Ziffern: "hades ii" -> "hades 2",
+    "final fantasy vii" -> "final fantasy 7". Beide Seiten werden gleich
+    behandelt, damit "hades 2" auch "Hades II" findet."""
+    return " ".join(str(n) if (n := _roman_to_int(w)) else w for w in text.split())
+
+
 def _word_score(word: str, title_words: list[str]) -> float:
     """Beste Übereinstimmung eines Eingabeworts mit einem Wort des Titels."""
     if word in title_words:
@@ -43,7 +65,7 @@ def _word_score(word: str, title_words: list[str]) -> float:
 
 def score(user_input: str, title: str) -> float:
     """Ähnlichkeit 0-100 zwischen Eingabe und Spieltitel."""
-    q, t = normalize(user_input), normalize(title)
+    q, t = _arabic(normalize(user_input)), _arabic(normalize(title))
     if not q or not t:
         return 0.0
     # Ganzer Text gegen ganzen Titel: fängt Tippfehler und fehlende Leerzeichen ab.
@@ -75,6 +97,25 @@ def score(user_input: str, title: str) -> float:
     total = sum(len(w) for w in words)
     matched = sum(len(w) * _word_score(w, title_words) for w in words)
     return max(full, matched / total)
+
+
+def ambiguous(user_input: str, games: list[str], cutoff: float) -> list[str]:
+    """Mehrere Spiele passen gleich gut, z. B. "uncharted" bei "Uncharted 2" und
+    "Uncharted 4": Rückgabe dieser Spiele (ähnlichste zuerst, höchstens 3), sonst
+    ``[]``. Trifft die Eingabe einen Titel genau, ist sie eindeutig."""
+    q = _arabic(normalize(user_input))
+    if not q:
+        return []
+    scored = [(score(user_input, g), g) for g in dict.fromkeys(games)]
+    scored = [(s, g) for s, g in scored if s >= cutoff]
+    if len(scored) < 2:
+        return []
+    top = max(s for s, _ in scored)
+    tied = [g for s, g in scored if round(s, 1) >= round(top, 1)]
+    if len(tied) < 2 or any(_arabic(normalize(g)) == q for g in tied):
+        return []
+    tied.sort(key=lambda g: (-fuzz.ratio(q, _arabic(normalize(g))), g))
+    return tied[:3]
 
 
 def suggestions(user_input: str, games: list[str], limit: int = 2,

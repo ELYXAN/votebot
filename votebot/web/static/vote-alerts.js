@@ -82,7 +82,7 @@ function renderVoteAlerts() {
       <header class="panel-head"><div><h3>${title}</h3></div><span class="panel-count">${list.length}</span></header>
       <div class="va-group-body">${list.slice().sort((a, b) => order(a) - order(b)).map(row).join("")}</div>
     </section>`).join("")
-    : '<div class="surface"><div class="li-empty">Noch keine passende Belohnung angelegt. Das geht unter <a href="#settings/rewards">Einstellungen → Belohnungen</a>.</div></div>';
+    : '<div class="surface"><div class="li-empty">Noch keine passende Belohnung angelegt. Das geht nebenan im Tab <a href="#votes/rewards">Belohnungen</a>.</div></div>';
 }
 
 // Alle Einblendungen nacheinander zeigen (in Kategorie-Reihenfolge)

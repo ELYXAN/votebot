@@ -1,10 +1,10 @@
-"""Beta, Stufe 3: Woher kommt die Vote-Liste – Google-Sheet oder Tallys eigene Liste?
+"""Beta, Stufe 3: Woher kommt die Vote-Liste – Google Sheet oder Tallys eigene Liste?
 
 ``VoteSource`` steht im Bot an der Stelle von ``GoogleSheets`` (``bot.sheets``).
 Alles, was die Abstimmung betrifft (Spieleliste fürs Matching, Votes verbuchen,
 Rangliste, ``!info``, neue Spiele, „Spiel gespielt“), geht je nach Modus an
 
-* ``"sheet"`` (Standard): das Google-Sheet wie bisher, oder
+* ``"sheet"`` (Standard): das Google Sheet wie bisher, oder
 * ``"tally"``: Tallys eigene Liste (``GameList``). Das Sheet ist dann nur noch
   Anzeige und wird über ``GameSync`` kurz nach jeder Änderung nachgezogen.
 
@@ -13,6 +13,7 @@ reicht ``VoteSource`` unverändert an ``GoogleSheets`` weiter.
 """
 from __future__ import annotations
 
+import asyncio
 import time
 
 from . import gamelist as G
@@ -40,15 +41,18 @@ def as_sheet_row(g: dict) -> tuple[list, list]:
 
 
 class VoteSource:
-    _OWN = {"sheets", "gl", "on_change", "_mode_override"}
+    _OWN = {"sheets", "gl", "on_change", "_mode_override", "switch_lock"}
 
     def __init__(self, sheets, gl: G.GameList | None = None) -> None:
         object.__setattr__(self, "sheets", sheets)
         object.__setattr__(self, "gl", gl)
         object.__setattr__(self, "on_change", None)       # z. B. GameSync.changed
         object.__setattr__(self, "_mode_override", None)
+        # Schreibende Vote-Aufrufe und das Umschalten des Modus schließen sich aus:
+        # sonst landet ein Vote, der während des Umschaltens kommt, auf der falschen Seite.
+        object.__setattr__(self, "switch_lock", asyncio.Lock())
 
-    # Alles Unbekannte ans Google-Sheet weiterreichen
+    # Alles Unbekannte ans Google Sheet weiterreichen
     def __getattr__(self, name):
         return getattr(object.__getattribute__(self, "sheets"), name)
 
@@ -82,6 +86,37 @@ class VoteSource:
                 self.on_change()
             except Exception as e:  # noqa: BLE001
                 log.warning("Abgleich nach Änderung nicht angestoßen: %s", e)
+
+    # --- Sheet-Modus: Tallys Liste mitführen ---------------------------------------
+    # Zählt das Sheet, entfernt der Bot Spiele dort direkt (gespielt, Aufräumen). Steht
+    # das Spiel auch in Tallys Liste, muss es dort ebenso verschwinden, sonst schreibt
+    # der nächste Abgleich es als „fehlt im Sheet“ wieder hinein.
+    def _mirror_played(self, game: str) -> None:
+        if self.gl is None or not any(g["name"] == game for g in self.gl.games):
+            return
+        try:
+            self.gl.take_played(game)
+        except ValueError:
+            pass
+
+    def _mirror_restored(self, game: str) -> None:
+        if self.gl is None or not any(p["name"] == game for p in self.gl.played):
+            return
+        try:
+            self.gl.restore_played(game)
+        except ValueError:
+            pass
+
+    def _mirror_removed(self, names: list[str]) -> None:
+        if self.gl is None:
+            return
+        for name in names:
+            g = next((x for x in self.gl.games if x["name"] == name), None)
+            if g is not None:
+                try:
+                    self.gl.remove_game(g["id"])
+                except (KeyError, ValueError):
+                    pass
 
     # --- Verbindung --------------------------------------------------------------
     async def connect(self, cfg: dict) -> None:
@@ -149,7 +184,7 @@ class VoteSource:
                 for g in G.ranked(self.gl.games)]
 
     # --- Schreiben -----------------------------------------------------------------
-    async def register_vote(self, match: str, weight: int) -> dict | None:
+    async def _register_vote(self, match: str, weight: int) -> dict | None:
         if not self.tally:
             return await self.sheets.register_vote(match, weight)
         res = self.gl.vote(match, weight)
@@ -157,7 +192,7 @@ class VoteSource:
             self._changed()
         return res
 
-    async def add_games(self, games: list[dict]) -> dict:
+    async def _add_games(self, games: list[dict]) -> dict:
         if not self.tally:
             return await self.sheets.add_games(games)
         from .matching import normalize
@@ -186,14 +221,18 @@ class VoteSource:
             self._changed()
         return {"added": added, "existing": existing}
 
-    async def cleanup(self) -> dict:
+    async def _cleanup(self) -> dict:
         if not self.tally:
-            return await self.sheets.cleanup()
+            res = await self.sheets.cleanup()
+            self._mirror_removed(res.get("removed") or [])
+            return res
         return {"removed": []}
 
-    async def mark_played(self, game: str) -> dict:
+    async def _mark_played(self, game: str) -> dict:
         if not self.tally:
-            return await self.sheets.mark_played(game)
+            res = await self.sheets.mark_played(game)
+            self._mirror_played(game)
+            return res
         g, rank, leader = self.gl.take_played(game)
         sheet = ""
         if self.sheets.ready:
@@ -207,9 +246,11 @@ class VoteSource:
         return {"game": game, "votes": int(g.get("votes") or 0), "rank": rank,
                 "new_leader": leader if rank == 1 else "", "sheet": sheet}
 
-    async def restore_played(self, game: str) -> dict:
+    async def _restore_played(self, game: str) -> dict:
         if not self.tally:
-            return await self.sheets.restore_played(game)
+            res = await self.sheets.restore_played(game)
+            self._mirror_restored(game)
+            return res
         if any(G._key(g["name"]) == G._key(game) for g in self.gl.games):
             raise ValueError(f'"{game}" steht schon wieder in der Abstimmung.')
         fallback = None
@@ -223,3 +264,23 @@ class VoteSource:
         res = self.gl.restore_played(game, fallback)
         self._changed()
         return res
+
+    async def register_vote(self, match: str, weight: int) -> dict | None:
+        async with self.switch_lock:
+            return await self._register_vote(match, weight)
+
+    async def add_games(self, games: list[dict]) -> dict:
+        async with self.switch_lock:
+            return await self._add_games(games)
+
+    async def cleanup(self) -> dict:
+        async with self.switch_lock:
+            return await self._cleanup()
+
+    async def mark_played(self, game: str) -> dict:
+        async with self.switch_lock:
+            return await self._mark_played(game)
+
+    async def restore_played(self, game: str) -> dict:
+        async with self.switch_lock:
+            return await self._restore_played(game)

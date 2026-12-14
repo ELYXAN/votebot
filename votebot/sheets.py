@@ -36,6 +36,35 @@ def short_error(e: Exception) -> str:
         return f"Fehler {getattr(e, 'code', '?')}"
     return type(e).__name__
 
+def friendly_error(e: Exception, email: str | None = None) -> str:
+    """Verständlicher Satz für typische Google-Fehler (statt Python-Text mit Dateipfad)."""
+    import requests
+    text = str(e)
+    if isinstance(e, FileNotFoundError):
+        return "Für Google Sheets fehlt der Zugang (Schlüsseldatei). Richte ihn unter Einrichtung → Google Sheet ein."
+    if isinstance(e, gspread.exceptions.SpreadsheetNotFound) or (
+            isinstance(e, gspread.exceptions.APIError) and getattr(e, "code", None) == 404):
+        return "Das Google Sheet wurde nicht gefunden. Prüf den Link unter Einrichtung → Google Sheet."
+    if isinstance(e, PermissionError) or (
+            isinstance(e, gspread.exceptions.APIError) and getattr(e, "code", None) == 403):
+        who = f" mit {email}" if email else " mit der E-Mail des Dienstkontos"
+        return f"Tally hat keinen Zugriff auf das Google Sheet. Teile es als Bearbeiter{who}."
+    if "expected format" in text or "PEM" in text or "private_key" in text or type(e).__name__ == "MalformedError":
+        return ("Die Schlüsseldatei des Google-Dienstkontos ist ungültig. Lade sie unter Einrichtung → Google Sheet "
+                "neu hoch (JSON-Schlüssel aus der Google Cloud Console).")
+    if is_transient_error(e) or isinstance(e, (requests.ConnectionError, requests.Timeout, TimeoutError, OSError)):
+        return "Google Sheets ist gerade nicht erreichbar. Prüf die Internetverbindung, Tally versucht es später erneut."
+    return text or type(e).__name__
+
+
+class GoogleError(Exception):
+    """Google-Fehler mit verständlicher Meldung; ``original`` bleibt fürs Log erhalten."""
+
+    def __init__(self, message: str, original: Exception | None = None) -> None:
+        super().__init__(message)
+        self.original = original
+
+
 log = get_logger("votebot.sheets")
 
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
@@ -233,7 +262,8 @@ class GoogleSheets:
                 break
             except Exception as e:  # noqa: BLE001
                 if pause is None or not is_transient_error(e):
-                    raise
+                    log.debug("Google-Verbindung fehlgeschlagen: %r", e)
+                    raise GoogleError(friendly_error(e, service_account_email(cfg)), e) from e
                 log.warning("Google Sheets antwortet nicht (%s) - neuer Versuch %d in %.0f s.",
                             short_error(e), attempt + 1, pause)
                 await asyncio.sleep(pause)
@@ -979,11 +1009,13 @@ class GoogleSheets:
                 sid = extract_spreadsheet_id(cfg["sheets"]["spreadsheet_id"])
                 ss = client.open_by_key(sid)
                 ws = ss.get_worksheet(cfg["sheets"].get("worksheet_index", 0))
-                return ss.title, ws.title
+                names = [str(v).strip() for v in ws.col_values(2)[1:]]
+                return ss.title, ws.title, sum(1 for n in names if n)
 
-            title, ws_title = await asyncio.to_thread(_do)
-            return {"ok": True, "spreadsheet_title": title, "worksheet_title": ws_title,
+            title, ws_title, games = await asyncio.to_thread(_do)
+            return {"ok": True, "spreadsheet_title": title, "worksheet_title": ws_title, "games": games,
                     "service_account_email": service_account_email(cfg)}
         except Exception as e:
-            return {"ok": False, "error": str(e),
+            log.debug("Verbindungstest fehlgeschlagen: %r", e)
+            return {"ok": False, "error": friendly_error(e, service_account_email(cfg)),
                     "service_account_email": service_account_email(cfg)}

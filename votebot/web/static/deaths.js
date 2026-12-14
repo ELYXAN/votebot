@@ -475,6 +475,11 @@ const DC_HK_STATUS = {
 function renderDeathsControl(d) {
   const s = d.settings, hk = d.hotkeys || {};
   $("dc-hk-unsupported").classList.toggle("hidden", !!hk.supported);
+  // Ohne Tastenkürzel-Unterstützung (nicht Windows) nichts anbieten, was nicht wirkt
+  document.querySelectorAll("[data-hk], [data-hk-clear]").forEach(b => {
+    b.disabled = !hk.supported;
+    b.title = hk.supported ? (b.dataset.hkClear ? "Kürzel entfernen" : "") : "Nur in der Windows-Version";
+  });
   for (const name of ["add", "sub"]) {
     if (_dcCapture !== name) $(`dc-hk-${name}`).innerHTML = dcKeys(s.hotkeys[name]);
     const st = (hk.status || {})[name];

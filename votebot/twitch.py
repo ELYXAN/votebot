@@ -4,6 +4,9 @@ und Chat-Nachrichten. Alle Aufrufe nutzen die eine konfigurierte ``client_id``.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import secrets
 import time
 from collections import deque
 from datetime import datetime, timedelta
@@ -75,7 +78,18 @@ class TwitchError(Exception):
 
 # --- OAuth ---------------------------------------------------------------
 
-def build_auth_url(cfg: dict, account: str, state: str) -> str:
+def new_pkce_verifier() -> str:
+    """Zufälliger code_verifier (43–128 Zeichen aus A-Z a-z 0-9 - . _ ~)."""
+    return secrets.token_urlsafe(48)[:96]
+
+
+def pkce_challenge(verifier: str) -> str:
+    """S256: base64url(SHA-256(verifier)) ohne Padding."""
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def build_auth_url(cfg: dict, account: str, state: str, verifier: str = "") -> str:
     scopes = cfg[account]["scopes"]
     client_id = cfg["twitch"]["client_id"]
     redirect = cfg["redirect_uri"]
@@ -86,18 +100,27 @@ def build_auth_url(cfg: dict, account: str, state: str) -> str:
         f"&scope={scopes.replace(' ', '+')}"
         f"&state={state}"
         f"&force_verify=true"
+        + (f"&code_challenge={pkce_challenge(verifier)}&code_challenge_method=S256" if verifier else "")
     )
 
 
-async def exchange_code(session: aiohttp.ClientSession, cfg: dict, account: str, code: str) -> dict:
-    """Tauscht einen Authorization-Code gegen Tokens und speichert sie in cfg[account]."""
+async def exchange_code(session: aiohttp.ClientSession, cfg: dict, account: str, code: str,
+                        verifier: str = "") -> dict:
+    """Tauscht einen Authorization-Code gegen Tokens und speichert sie in cfg[account].
+
+    Öffentliche App: kein Secret, stattdessen der PKCE-code_verifier."""
     data = {
         "client_id": cfg["twitch"]["client_id"],
-        "client_secret": cfg["twitch"]["client_secret"],
         "code": code,
         "grant_type": "authorization_code",
         "redirect_uri": cfg["redirect_uri"],
     }
+    if cfg_mod.is_public_client(cfg):
+        data["code_verifier"] = verifier
+    else:
+        data["client_secret"] = cfg["twitch"]["client_secret"]
+        if verifier:
+            data["code_verifier"] = verifier
     async with session.post(TOKEN_URL, data=data) as resp:
         body = await resp.json()
         if resp.status != 200:
@@ -151,8 +174,9 @@ async def refresh_token(session: aiohttp.ClientSession, cfg: dict, account: str)
         "grant_type": "refresh_token",
         "refresh_token": rt,
         "client_id": cfg["twitch"]["client_id"],
-        "client_secret": cfg["twitch"]["client_secret"],
     }
+    if not cfg_mod.is_public_client(cfg):
+        data["client_secret"] = secret
     try:
         async with session.post(TOKEN_URL, data=data) as resp:
             text = await resp.text()
@@ -169,7 +193,7 @@ async def refresh_token(session: aiohttp.ClientSession, cfg: dict, account: str)
                 log.info("Token für %s erneuert.", account)
                 return True
             lowered = text.lower()
-            if "invalid client" in lowered:
+            if "invalid client" in lowered and not cfg_mod.is_public_client(cfg):
                 # "invalid client secret" (403) bzw. "invalid client" (400):
                 # Die App-Zugangsdaten stimmen nicht mehr, meist weil in der
                 # Twitch-Entwicklerkonsole ein neues Secret erzeugt wurde.
@@ -194,9 +218,11 @@ async def refresh_token(session: aiohttp.ClientSession, cfg: dict, account: str)
                 cfg[account]["token_expiry"] = ""
                 cfg_mod.save_config(cfg)
                 label = "Streamer" if account == "broadcaster" else "Chat-Bot"
+                why = (" Bei Tallys Twitch-App passiert das, wenn Tally länger als 30 Tage nicht lief."
+                       if cfg_mod.is_public_client(cfg) else "")
                 _set_problem(
                     account,
-                    f"Die Twitch-Anmeldung ({label}) ist abgelaufen oder wurde widerrufen.",
+                    f"Die Twitch-Anmeldung ({label}) ist abgelaufen oder wurde widerrufen.{why}",
                     "Einrichtung → Schritt „" + label + "“: Account neu anmelden.",
                 )
             else:
@@ -546,12 +572,28 @@ async def delete_custom_reward(session: aiohttp.ClientSession, cfg: dict, reward
 async def get_redemptions(
     session: aiohttp.ClientSession, cfg: dict, reward_id: str, status: str = "UNFULFILLED"
 ) -> list[dict]:
+    """Offene Einlösungen einer Belohnung. Twitch liefert höchstens 50 auf einmal,
+    die ältesten zuerst. Ist die Seite voll (Rückstau, z. B. nach einem Ausfall),
+    zusätzlich die 50 neuesten holen, damit neue Votes nicht unsichtbar bleiben."""
+    data = await _redemptions_page(session, cfg, reward_id, status, "OLDEST")
+    if len(data) >= REDEMPTIONS_PAGE:
+        seen = {d.get("id") for d in data}
+        data += [d for d in await _redemptions_page(session, cfg, reward_id, status, "NEWEST")
+                 if d.get("id") not in seen]
+    return data
+
+
+REDEMPTIONS_PAGE = 50
+
+
+async def _redemptions_page(session, cfg: dict, reward_id: str, status: str, sort: str) -> list[dict]:
     headers = _broadcaster_headers(cfg)
     params = {
         "broadcaster_id": cfg["broadcaster"]["user_id"],
         "reward_id": reward_id,
         "status": status,
-        "first": "50",
+        "sort": sort,
+        "first": str(REDEMPTIONS_PAGE),
     }
     async with session.get(
         f"{HELIX}/channel_points/custom_rewards/redemptions", headers=headers, params=params

@@ -35,7 +35,7 @@ function renderGamelist() {
   if (!d) return;
   renderGlMode();
   setText("gl-count", d.games.length ? glFmt(d.games.length) : "");
-  $("gl-clear").classList.toggle("hidden", !d.games.length && !d.has_output);
+  $("gl-danger").classList.toggle("hidden", !d.games.length && !d.has_output);
   const src = d.source;
   setText("gl-sub", src
     ? `${glFmt(d.games.length)} Spiele, ${glVotes(d.total_votes)}. Übernommen aus ${GL_KIND[src.kind] || src.kind}${src.label && src.kind !== "text" ? ` „${src.label}“` : ""} am ${glDate(src.imported_at)}.`
@@ -95,11 +95,11 @@ $("gl-add").addEventListener("click", () => openGameEditor(null));
 $("gl-clear").addEventListener("click", async () => {
   const d = _gl;
   if (d.vote_mode === "tally") {
-    showAlert("Tally zählt die Votes gerade in dieser Liste. Schalte oben bei „Votes zählen“ zuerst auf „Im Google-Sheet“ zurück, dann kannst du die Liste löschen.", "Liste wird gerade benutzt");
+    showAlert("Tally zählt die Votes gerade in dieser Liste. Schalte oben bei „Votes zählen“ zuerst auf „Im Google Sheet“ zurück, dann kannst du die Liste löschen.", "Liste wird gerade benutzt");
     return;
   }
   const parts = [`Tally verwirft seine Vote-Liste mit ${glN(d.games.length, "Spiel", "Spielen")}. Danach kannst du neu übernehmen oder von vorn anfangen.`];
-  if (d.has_output) parts.push("Die Verbindung zum Google-Sheet unter „Google Sheet“ wird getrennt. Dein Sheet selbst bleibt unverändert, es wird nichts daraus gelöscht.");
+  if (d.has_output) parts.push("Die Verbindung zum Google Sheet unter „Google Sheet“ wird getrennt. Dein Sheet selbst bleibt unverändert, es wird nichts daraus gelöscht.");
   parts.push("Tally legt vorher eine Sicherung im Ordner „gamelist_backups“ an.");
   const ok = await askConfirm({ title: "Vote-Liste löschen?", text: parts.join("\n\n"), ok: "Liste löschen", danger: true });
   if (!ok) return;
@@ -170,7 +170,7 @@ function openGameEditor(id) {
   dlg.querySelector("form").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.tagName === "INPUT") { ev.preventDefault(); save(); } });
   dlg.querySelector(".gl-del")?.addEventListener("click", async () => {
     dlg.close();
-    if (!await askConfirm({ title: `„${g.name}“ löschen?`, text: "Das Spiel verschwindet aus Tallys Liste. Dein Google-Sheet bleibt unverändert.", ok: "Löschen", danger: true })) return;
+    if (!await askConfirm({ title: `„${g.name}“ löschen?`, text: "Das Spiel verschwindet aus Tallys Liste. Dein Google Sheet bleibt unverändert.", ok: "Löschen", danger: true })) return;
     try { await api(`/api/gamelist/games/${encodeURIComponent(g.id)}`, "DELETE"); toast(`„${g.name}“ gelöscht.`); loadGamelist(); }
     catch (e) { showAlert(e.message, "Löschen fehlgeschlagen"); }
   });
@@ -538,16 +538,16 @@ function renderGlMode() {
   $("gl-mode").classList.toggle("on", tally);
   $("gl-mode-desc").textContent = tally
     ? (d.has_output
-      ? "Tally zählt die Votes selbst in dieser Liste und trägt sie wenige Sekunden später ins Google-Sheet ein. Das Sheet ist nur noch Anzeige für deine Zuschauer."
-      : "Tally zählt die Votes selbst in dieser Liste. Es ist kein Google-Sheet als Ausgabe eingerichtet, deine Zuschauer sehen den Stand also nur über Chat-Befehle und die OBS-Einblendung.")
-    : "Votes landen wie bisher direkt in deinem Google-Sheet. Diese Liste ändert sich im Stream nicht.";
+      ? "Tally zählt die Votes selbst in dieser Liste und trägt sie wenige Sekunden später ins Google Sheet ein. Das Sheet ist nur noch Anzeige für deine Zuschauer."
+      : "Tally zählt die Votes selbst in dieser Liste. Es ist kein Google Sheet als Ausgabe eingerichtet, deine Zuschauer sehen den Stand also nur über Chat-Befehle und die OBS-Einblendung.")
+    : "Votes landen wie bisher direkt in deinem Google Sheet. Diese Liste ändert sich im Stream nicht.";
 }
 
 function glModeText(r) {
   const parts = [];
   const d = r.diff;
   if (r.mode === "tally") {
-    parts.push("Ab sofort verbucht Tally jeden Vote in seiner eigenen Liste. Das Google-Sheet schreibt der Vote-Bot dann nicht mehr selbst.");
+    parts.push("Ab sofort verbucht Tally jeden Vote in seiner eigenen Liste. Das Google Sheet schreibt der Vote-Bot dann nicht mehr selbst.");
     if (d) {
       if (d.differ.length) parts.push(`Bei ${glN(d.differ.length, "Spiel", "Spielen")} sind die Votes im Sheet neuer. Tally übernimmt sie vorher, z. B. ${d.differ.slice(0, 3).map(x => `${x.name}: ${glFmt(x.tally)} → ${glFmt(x.sheet)}`).join(", ")}.`);
       if (d.only_sheet.length) parts.push(`Nur im Sheet und neu für Tally: ${d.only_sheet.slice(0, 5).join(", ")}${d.only_sheet.length > 5 ? ` und ${d.only_sheet.length - 5} weitere` : ""}.`);
@@ -555,10 +555,10 @@ function glModeText(r) {
     } else if (!r.sheet_configured) {
       parts.push("Es ist kein Vote-Sheet eingerichtet. Tally zählt mit dem Stand seiner Liste weiter.");
     }
-    parts.push(r.has_output ? "Danach schreibt Tally den Stand sofort ins eingerichtete Google-Sheet." :
-      "Hinweis: Es ist kein Google-Sheet als Ausgabe eingerichtet. Deine Zuschauer sehen neue Votes dann nicht im Sheet. Das richtest du unter „Google Sheet“ ein.");
+    parts.push(r.has_output ? "Danach schreibt Tally den Stand sofort ins eingerichtete Google Sheet." :
+      "Hinweis: Es ist kein Google Sheet als Ausgabe eingerichtet. Deine Zuschauer sehen neue Votes dann nicht im Sheet. Das richtest du unter „Google Sheet“ ein.");
   } else {
-    parts.push("Votes landen dann wieder direkt im Google-Sheet.");
+    parts.push("Votes landen dann wieder direkt im Google Sheet.");
     if (r.output_is_vote_sheet) parts.push("Vorher schreibt Tally seinen aktuellen Stand ein letztes Mal ins Sheet.");
     else if (d && (d.differ.length || d.only_tally.length))
       parts.push(`Tally überträgt seine Votes vorher ins Vote-Sheet: ${glN(d.differ.length, "Spiel", "Spiele")} mit geänderten Votes${d.only_tally.length ? `, ${glN(d.only_tally.length, "neues Spiel", "neue Spiele")}` : ""}.`);
@@ -575,11 +575,11 @@ $("gl-mode").querySelector(".gl-mode-switch").addEventListener("click", async (e
   btns.forEach(x => (x.disabled = true));
   try {
     const dry = await api("/api/gamelist/mode", "POST", { mode, dry: true });
-    const ok = await askConfirm({ title: mode === "tally" ? "Votes in Tallys Liste zählen?" : "Zurück zum Google-Sheet?",
+    const ok = await askConfirm({ title: mode === "tally" ? "Votes in Tallys Liste zählen?" : "Zurück zum Google Sheet?",
                                   text: glModeText(dry), ok: "Umschalten" });
     if (ok) {
       const r = await api("/api/gamelist/mode", "POST", { mode });
-      toast(mode === "tally" ? "Tally zählt die Votes jetzt selbst." : "Votes landen wieder im Google-Sheet.");
+      toast(mode === "tally" ? "Tally zählt die Votes jetzt selbst." : "Votes landen wieder im Google Sheet.");
       if (r.sync_error) showAlert(`Umgeschaltet, aber das Sheet konnte nicht aktualisiert werden: ${r.sync_error}`, "Abgleich fehlgeschlagen");
       await loadGamelist();
       if (_glo) loadGlOutput();

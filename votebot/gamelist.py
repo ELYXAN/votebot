@@ -1,10 +1,10 @@
 """Eigene Spieleliste von Tally (Beta).
 
-Bisher ist das Google-Sheet Datenspeicher und Anzeige zugleich. Diese Liste
+Bisher ist das Google Sheet Datenspeicher und Anzeige zugleich. Diese Liste
 liegt in Tallys Datenordner (``games.json``) und soll später die Hauptquelle
 werden; das Sheet wird dann nur noch daraus befüllt.
 
-Stufe 1 (dieses Modul): Liste aus einem Google-Sheet, einer Excel-/CSV-Datei
+Stufe 1 (dieses Modul): Liste aus einem Google Sheet, einer Excel-/CSV-Datei
 oder eingefügtem Text übernehmen. Der Ablauf:
 
 1. ``parse_*`` macht aus der Quelle eine rohe Tabelle (Liste von Zeilen).
@@ -346,7 +346,7 @@ def parse_text(text: str) -> list[list]:
 
 
 def read_google(cfg: dict, url: str = "", worksheet: str | None = None) -> tuple[list[list], list[str], str]:
-    """Liest ein Blatt einer Google-Tabelle (nur lesen, nie schreiben).
+    """Liest ein Blatt eines Google Sheets (nur lesen, nie schreiben).
     Ohne ``url`` die in Tally eingerichtete Tabelle. Rückgabe:
     (Tabelle, Blattnamen, Titel der Tabelle). Läuft blockierend (im Thread aufrufen).
 
@@ -358,7 +358,7 @@ def read_google(cfg: dict, url: str = "", worksheet: str | None = None) -> tuple
     from .sheets import SCOPES, extract_spreadsheet_id
     sid = extract_spreadsheet_id(url or (cfg.get("sheets") or {}).get("spreadsheet_id", ""))
     if not sid:
-        raise ValueError("Keine Google-Tabelle angegeben.")
+        raise ValueError("Kein Google Sheet angegeben.")
     path = cfg_mod.service_account_path(cfg)
     if not path or not os.path.isfile(path):
         raise ValueError("Für Google Sheets fehlt der Zugang (Einrichtung → Google Sheet).")
@@ -372,7 +372,7 @@ def read_google(cfg: dict, url: str = "", worksheet: str | None = None) -> tuple
                              "frei (Einrichtung → Google Sheet).") from e
         raise ValueError(f"Google Sheets: {e}") from e
     except gspread.exceptions.SpreadsheetNotFound as e:
-        raise ValueError("Diese Google-Tabelle gibt es nicht oder Tally hat keinen Zugriff.") from e
+        raise ValueError("Dieses Google Sheet gibt es nicht oder Tally hat keinen Zugriff.") from e
     sheets = ss.worksheets()
     names = [w.title for w in sheets]
     ws = next((w for w in sheets if w.title == worksheet), sheets[0])
@@ -588,6 +588,7 @@ class GameList:
         self.data_dir = data_dir
         self._lock = threading.Lock()
         self.data = self._load()
+        self.rev = 0        # zählt jede gespeicherte Änderung (Abgleich erkennt so Änderungen währenddessen)
 
     # Laden/Speichern
     def _load(self) -> dict:
@@ -603,6 +604,7 @@ class GameList:
         return {"version": VERSION, "games": [], "source": None, "updated": 0}
 
     def _save(self) -> None:
+        self.rev += 1
         self.data["updated"] = time.time()
         path = _path(self.data_dir)
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -676,7 +678,7 @@ class GameList:
         with self._lock:
             if (self.data.get("vote_mode") or "sheet") == "tally":
                 raise ValueError("Tally zählt die Votes gerade in dieser Liste. Schalte oben bei „Votes zählen“ "
-                                 "zuerst auf „Im Google-Sheet“ zurück.")
+                                 "zuerst auf „Im Google Sheet“ zurück.")
             snap = self.snapshot("vor-loeschen")
             n = len(self.games)
             self.data = {"version": VERSION, "games": [], "source": None, "updated": 0}

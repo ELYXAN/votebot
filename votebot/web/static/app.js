@@ -117,6 +117,7 @@ function renderKpis() {
     const voted = standings.filter(g => Number(g.votes) > 0);
     setKpi("st-total", voted.reduce((a, g) => a + Number(g.votes), 0));
     setKpi("st-games", standings.length);
+    $("dash-empty").classList.toggle("hidden", standings.length > 0);
   } else {
     setKpi("st-games", bot.games_count || 0);
   }
@@ -424,7 +425,10 @@ $("rec-list").addEventListener("click", async (ev) => {
         <button class="small" data-act="move-ok">Umbuchen</button>
         <button class="small ghost" data-act="move-cancel">Abbrechen</button></span>`;
   } else if (btn.dataset.act === "move-ok") {
+    if (btn.disabled) return;
+    item.querySelectorAll("button").forEach(b => (b.disabled = true));
     await undoVote(id, item.querySelector("select").value);
+    item.querySelectorAll("button").forEach(b => (b.disabled = false));
   } else if (btn.dataset.act === "move-cancel") {
     delete _lastData.recent;
     renderRecent((_kpi.status && _kpi.status.bot && _kpi.status.bot.recent_votes) || []);
@@ -478,7 +482,9 @@ function fillPlayedSelect() {
   const sig = st.map(s => s.name).join("|");
   if (sel.dataset.sig === sig) return;
   sel.dataset.sig = sig;
-  sel.innerHTML = st.map(s => `<option value="${esc(s.name)}">#${s.rank} · ${esc(s.name)}</option>`).join("");
+  sel.innerHTML = st.length
+    ? st.map(s => `<option value="${esc(s.name)}">#${s.rank} · ${esc(s.name)}</option>`).join("")
+    : '<option value="">Keine Spiele geladen</option>';
   if (cur && st.some(s => s.name === cur)) sel.value = cur;
   sel.dispatchEvent(new Event("change"));
 }
@@ -591,6 +597,9 @@ function renderSessions() {
     setText("his-sub", `${s.length} Session${s.length === 1 ? "" : "s"} · Ø ${fmtNum(avg)} Votes`);
   } else setText("his-sub", "");
   renderSessionChart($("his-chart"), s, (id) => toggleSession(id));
+  // Ohne Sessions zeigt das Diagramm schon den leeren Zustand: Liste samt Überschrift ausblenden
+  $("his-list-title").classList.toggle("hidden", !s.length);
+  $("his-list-wrap").classList.toggle("hidden", !s.length);
   $("his-list").innerHTML = s.slice(0, 12).map(x => {
     const d = new Date(x.started_at * 1000);
     const date = d.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
@@ -807,7 +816,7 @@ function renderUnmatched(data) {
   setText("unm-count", total ? String(total) : "");
   const list = $("unm-list");
   if (!groups.length) {
-    list.innerHTML = '<div class="empty">Alles erkannt. Hier landen Eingaben, zu denen kein Spiel passt.</div>';
+    list.innerHTML = '<div class="surface"><div class="empty">Alles erkannt. Hier landen Eingaben, zu denen kein Spiel passt.</div></div>';
   } else {
     list.innerHTML = groups.map(g => {
       const sugg = g.suggestions || [];
@@ -893,7 +902,7 @@ function renderRewards(rewards) {
       <span class="li-act"><span class="li-pill" title="${esc(limitText(r.limit))}">${esc(limitText(r.limit, true))}</span></span>
     </div>`).join("") : '<div class="li-empty">Noch keine Belohnung verknüpft.</div>';
   const wrap = $("reward-list");
-  if (!rewards.length) { wrap.innerHTML = '<p class="muted">Keine Belohnungen verknüpft.</p>'; return; }
+  if (!rewards.length) { wrap.innerHTML = '<div class="li-empty">Noch keine Belohnung verknüpft.</div>'; return; }
   wrap.innerHTML = "";
   rewards.forEach(r => {
     const div = document.createElement("div");
@@ -936,9 +945,8 @@ $("reward-list").addEventListener("change", (ev) => {
 });
 let _rewardsSyncing = false;
 
-// Neue Belohnung: dasselbe Formular unter Einstellungen und im Votes-Tab (common.js)
-mountRewardForm("rf-settings", () => renderForeignRewards("foreign-settings"));
-mountRewardForm("rf-votes", () => renderForeignRewards("foreign-votes"));
+// Neue Belohnung: Formular im Votes-Tab (common.js); Einstellungen verwalten nur die verknüpften
+mountRewardForm("rf-votes", () => { renderForeignRewards("foreign-votes"); renderForeignRewards("foreign-settings"); });
 renderForeignRewards("foreign-settings");
 renderForeignRewards("foreign-votes");
 
@@ -1044,7 +1052,13 @@ const thKey = (t) => (t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").tr
 
 async function loadTrophy(fresh = false) {
   try { _th = await api("/api/trophyhour" + (fresh ? "?fresh=1" : "")); }
-  catch (e) { return showMsg("msg-th", e.message, "err"); }
+  catch (e) {
+    // Panels nicht leer stehen lassen: kurzer Hinweis, die Meldung selbst steht im Formular
+    ["th-queue", "th-games", "th-episodes"].forEach(id => {
+      if (!$(id).innerHTML.trim()) $(id).innerHTML = '<div class="li-empty">Konnte gerade nicht geladen werden.</div>';
+    });
+    return showMsg("msg-th", e.message, "err");
+  }
   renderTrophy();
 }
 
@@ -1249,7 +1263,7 @@ function renderSuggestions() {
         <button class="small" data-act="approve">✓ Aufnehmen</button>
         <button class="small ghost" data-act="reject">✕ Ablehnen</button>
       </div>
-    </div>`).join("") : '<div class="empty">Keine offenen Vorschläge.</div>';
+    </div>`).join("") : '<div class="surface"><div class="empty">Keine offenen Vorschläge.</div></div>';
   const recent = _sug.recent || [];
   $("sug-recent-wrap").classList.toggle("hidden", !recent.length);
   $("sug-recent").innerHTML = recent.map(e => `

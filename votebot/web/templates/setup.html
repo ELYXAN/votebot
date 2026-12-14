@@ -25,7 +25,7 @@
   <main class="main setup-main">
   <div class="container">
     <header class="view-head">
-      <div><h2>Einrichtung</h2><p>In wenigen Schritten zum laufenden Vote-Bot. Alles hier kannst du später unter <a href="/#settings">Einstellungen</a> ändern.</p></div>
+      <div><h2>Einrichtung</h2><p>In wenigen Schritten zum laufenden Vote-Bot. Du kannst jeden Schritt später hier erneut öffnen; Belohnungen, AI und alles Weitere findest du danach auch im Dashboard unter Einstellungen.</p></div>
     </header>
     <div class="surface wz-restore hidden" id="wz-restore">
       <div><b>Tally schon einmal benutzt?</b><span>Mit einer Datensicherung (ZIP) holst du Einstellungen, PSN-Verknüpfungen, Archiv und alles andere zurück. Tally startet dafür kurz neu.</span></div>
@@ -38,16 +38,30 @@
     <section class="panel step" data-step="0">
       <header class="panel-head"><div><h3>Twitch-App anlegen</h3><p>Tally braucht eine eigene Twitch-Anwendung (einmalig, kostenlos). Damit bekommt der Bot Zugriff auf deine Kanalpunkte und den Chat.</p></div></header>
       <div class="wz-body">
+        <p class="wz-text">Dauert etwa fünf Minuten. Die Twitch-Seiten sind auf Englisch, deshalb stehen die Knopfnamen unten so, wie du sie dort siehst.</p>
         <ol class="wz-list">
-          <li>Öffne die <a href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener">Twitch Developer Console</a> und melde dich an.</li>
-          <li>Name frei wählbar, Kategorie z.&nbsp;B. „Application Integration“.</li>
-          <li>Trage als <b>OAuth Redirect URL</b> exakt diese Adresse ein:</li>
+          <li><b>Zwei-Faktor-Anmeldung einschalten</b>, falls noch nicht geschehen: Twitch verlangt sie für Entwickler-Apps. Das geht unter <a href="https://www.twitch.tv/settings/security" target="_blank" rel="noopener">Einstellungen → Sicherheit und Privatsphäre</a>.</li>
+          <li>Öffne <a href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener">dev.twitch.tv/console/apps/create</a> und melde dich mit deinem Twitch-Account an. Falls Twitch fragt: Bedingungen akzeptieren.</li>
+          <li><b>Name</b>: frei wählbar und auf ganz Twitch eindeutig, z.&nbsp;B. „Tally deinname“.</li>
+          <li><b>OAuth Redirect URLs</b>: diese Adresse einfügen und auf „Add“ klicken:</li>
         </ol>
         <div class="code">
           <span id="redirect-uri">http://localhost:17563/oauth/callback</span>
           <button class="small secondary" onclick="copyText('redirect-uri')">Kopieren</button>
         </div>
-        <p class="wz-text">Danach „Create“, dann bei der App auf „Manage“: Dort findest du die <b>Client-ID</b> und kannst ein <b>Client-Secret</b> erzeugen („New Secret“).</p>
+        <ol class="wz-list" start="5">
+          <li><b>Category</b>: „Application Integration“. <b>Client Type</b>: „Confidential“.</li>
+          <li>Captcha bestätigen, „Create“ klicken. In der Liste bei deiner App auf <b>„Manage“</b>.</li>
+          <li>Unten steht die <b>Client ID</b>: kopieren und hier einfügen. Darunter „New Secret“ klicken und das <b>Client Secret</b> ebenfalls hier einfügen. Twitch zeigt es nur einmal an.</li>
+        </ol>
+        <details class="wz-help">
+          <summary>Klappt nicht?</summary>
+          <ul>
+            <li><b>„Create“ bleibt grau oder meldet einen Fehler:</b> Meist fehlt die Zwei-Faktor-Anmeldung, oder der Name ist schon vergeben.</li>
+            <li><b>Später „redirect_mismatch“ beim Anmelden:</b> Die Adresse oben muss exakt so eingetragen sein, ohne Leerzeichen und mit <code>http</code>, nicht <code>https</code>.</li>
+            <li><b>Secret verloren:</b> Unter „Manage“ einfach „New Secret“ klicken und das neue hier eintragen. Das alte gilt dann nicht mehr.</li>
+          </ul>
+        </details>
         <div class="form-grid">
           <div><label class="first" for="client_id">Client-ID</label><input type="text" id="client_id" placeholder="z. B. abcd1234..."></div>
           <div><label class="first" for="client_secret">Client-Secret</label><input type="password" id="client_secret" placeholder="wird sicher lokal gespeichert"></div>
@@ -78,7 +92,7 @@
           <label class="wz-choice"><input type="radio" name="chatmode" value="bot" onchange="onChatMode()"><span><b>Über einen separaten Bot-Account</b><small>Nachrichten kommen von einem eigenen Account, z. B. „DeinKanalBot“.</small></span></label>
         </div>
         <div id="bot-login" class="mt hidden">
-          <p class="wz-text">Melde dich jetzt mit dem <b>Bot-Account</b> an, am besten in einem anderen Browser oder privaten Fenster, damit du nicht als Streamer eingeloggt bist.</p>
+          <p class="wz-text">Melde dich jetzt mit dem <b>Bot-Account</b> an. Bist du im Twitch-Fenster schon als Streamer angemeldet, klick dort auf <b>„Nicht du?“</b> und melde dich mit dem Bot-Account an. Danach bist du im Browser als Bot angemeldet; für deinen Streamer-Account meldest du dich auf twitch.tv einfach wieder um.</p>
           <div class="row">
             <button onclick="startOAuth('chat_bot')" class="secondary">Bot-Account anmelden</button>
             <span class="pill off" id="bot-status"><span class="dot off"></span> nicht verknüpft</span>
@@ -106,12 +120,12 @@
 
     <!-- Schritt: Google Sheets -->
     <section class="panel step hidden" data-step="4">
-      <header class="panel-head"><div><h3>Google Sheet verbinden</h3><p>Tally schreibt die Votes in deine eigene Google-Tabelle und liest von dort die Rangliste.</p></div></header>
+      <header class="panel-head"><div><h3>Google Sheet verbinden</h3><p>Tally schreibt die Votes in dein eigenes Google Sheet und liest von dort die Rangliste.</p></div></header>
       <div class="wz-body">
         <!-- Variante A: Service-Account wird mitgeliefert (End-User-Modus) -->
         <div id="sheet-bundled" class="hidden">
           <ol class="wz-list">
-            <li>Erstelle (oder öffne) ein <a href="https://sheets.new" target="_blank" rel="noopener">Google-Sheet</a>.</li>
+            <li>Erstelle (oder öffne) ein <a href="https://sheets.new" target="_blank" rel="noopener">Google Sheet</a>.</li>
             <li>Klick oben rechts auf <b>Freigeben</b> und teile es als <b>Bearbeiter</b> mit dieser E-Mail:</li>
           </ol>
           <div class="code">
@@ -123,10 +137,20 @@
 
         <!-- Variante B: eigener Service-Account (Entwickler / nicht gebündelt) -->
         <div id="sheet-upload">
-          <p class="wz-text">Dafür brauchst du eine kostenlose <b>Service-Account-JSON</b> aus der Google Cloud Console
-            (<a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Anleitung</a>:
-            Projekt anlegen → „Google Sheets API“ aktivieren → Dienstkonto → Schlüssel (JSON) erstellen).</p>
-          <label class="first">1) Service-Account-JSON hochladen</label>
+          <p class="wz-text">Tally schreibt über ein eigenes <b>Dienstkonto</b> in dein Sheet, eine Art Roboter-Google-Account. Dafür brauchst du einmalig eine Schlüsseldatei aus der Google Cloud Console. Das ist kostenlos und braucht keine Zahlungsdaten; es dauert etwa zehn Minuten.</p>
+          <details class="wz-help" open>
+            <summary>Schritt für Schritt</summary>
+            <ol>
+              <li>Öffne die <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a> mit deinem privaten Google-Account. Projektname z.&nbsp;B. „Tally“, dann „Erstellen“. Warte, bis oben links das neue Projekt ausgewählt ist.</li>
+              <li>Öffne die <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener">Google Sheets API</a> und klicke „Aktivieren“.</li>
+              <li>Öffne <a href="https://console.cloud.google.com/iam-admin/serviceaccounts/create" target="_blank" rel="noopener">Dienstkonto erstellen</a>. Name z.&nbsp;B. „tally“, dann „Erstellen und fortfahren“. Rollen und Zugriff brauchst du nicht: einfach „Fertig“.</li>
+              <li>Klicke in der Liste auf das neue Dienstkonto, oben auf den Tab <b>„Schlüssel“</b>, dann „Schlüssel hinzufügen“ → „Neuen Schlüssel erstellen“ → <b>JSON</b> → „Erstellen“. Die Datei landet in deinen Downloads.</li>
+              <li>Lade die Datei unten hoch. Danach zeigt Tally dir die E-Mail-Adresse, mit der du dein Sheet teilst.</li>
+            </ol>
+            <p><b>„Schlüsselerstellung ist deaktiviert“?</b> Das passiert bei Firmen- oder Schul-Accounts. Nutze einen privaten Google-Account.<br>
+            Die Schlüsseldatei ist wie ein Passwort: nicht weitergeben und nirgends hochladen außer hier.</p>
+          </details>
+          <label class="first">Schlüsseldatei hochladen</label>
           <label class="file-drop" id="sa-drop">
             <input type="file" id="sa-file" accept="application/json" onchange="onFilePicked()">
             <span class="fd-icon">📄</span>
@@ -144,17 +168,16 @@
 
         <label class="mt" for="spreadsheet_id">Google-Sheet-Link oder -ID</label>
         <input type="text" id="spreadsheet_id" placeholder="https://docs.google.com/spreadsheets/d/....">
-        <small class="note">Spalte A = Votes, Spalte B = Spielname. Leeres Blatt? Tally legt die Kopfzeile selbst an.</small>
+        <small class="note">Tally nutzt das <b>erste Tabellenblatt</b> der Mappe: Spalte A = Votes, Spalte B = Spielname. Weitere Spalten mit Überschriften wie „System“, „Dauer“ oder „Besonderheiten“ zeigt <code>!info</code> im Chat an. Tally sortiert die Zeilen nach Votes um, am besten nutzt du deshalb eine eigene Mappe oder eine Kopie. Leeres Blatt? Tally legt die Kopfzeile selbst an.</small>
         <div class="row mt">
-          <button onclick="saveSheet()" class="secondary">Speichern</button>
-          <button onclick="testSheet()">Verbindung testen</button>
+          <button onclick="saveSheet()">Speichern &amp; prüfen</button>
         </div>
         <div class="msg" id="msg-sheet"></div>
 
         <div class="wz-beta">
           <span class="beta-tag">Beta</span>
-          <div class="grow"><b>Deine Liste ist anders aufgebaut?</b><small>Mit der neuen Vote-Liste liest Tally deine bestehende Liste aus jedem Aufbau ein (auch Excel, CSV oder Text) oder legt eine fertige Tabelle nach Vorlage an. Noch experimentell, dein Sheet bleibt dabei unverändert.</small></div>
-          <a class="pill" href="/#gamelist/import">Vote-Liste ansehen →</a>
+          <div class="grow"><b>Deine Liste ist anders aufgebaut?</b><small>Verbinde hier erst einmal ein neues, leeres Google Sheet. Nach der Einrichtung liest Tally im Dashboard unter <b>Vote-Liste</b> deine bestehende Liste aus jedem Aufbau ein (auch Excel, CSV oder Text) und schreibt sie sauber in dieses Sheet. Noch experimentell, deine alte Liste bleibt dabei unverändert.</small></div>
+          <a class="pill hidden" id="wz-beta-link" href="/#gamelist/import">Vote-Liste öffnen →</a>
         </div>
 
         <div class="wz-extra hidden" id="th-sheet-box">
@@ -188,6 +211,7 @@
         <header class="panel-head"><div><h3>Fertig, dein Tally ist eingerichtet</h3><p>Starte den Bot im Dashboard oben rechts mit <b>Starten</b>, dann zählt Tally jede eingelöste Belohnung.</p></div></header>
         <div class="wz-body">
           <div class="wz-summary" id="final-summary"></div>
+          <p class="wz-text muted">Tipp: Unter <a href="/#settings/app">Einstellungen → App &amp; Updates</a> kann Tally den Bot automatisch starten, sobald du auf Twitch live gehst, und nach dem Stream wieder stoppen.</p>
           <div class="row mt"><button onclick="location.href='/'">Zum Dashboard →</button></div>
         </div>
       </section>

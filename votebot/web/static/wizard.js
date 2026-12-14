@@ -7,7 +7,7 @@ const STEP_HINT = {
   1: ["msg-broadcaster", "Bitte zuerst mit deinem Streamer-Account anmelden."],
   2: ["msg-chat", "Bitte Chat-Account festlegen (bzw. Bot-Account anmelden)."],
   3: ["msg-rewards", "Bitte lege mindestens eine Belohnung an."],
-  4: ["msg-sheet", "Bitte Google-Sheet verbinden (Link einfügen & speichern)."],
+  4: ["msg-sheet", "Bitte den Link deines Google Sheets einfügen und „Speichern & prüfen“ klicken. Weiter geht es, sobald die Verbindung klappt."],
 };
 
 let activeSteps = [0, 1, 2, 3, 4, 5, 6];
@@ -84,7 +84,9 @@ function applyPos() {
   const isLast = pos === activeSteps.length - 1;
   next.classList.toggle("hidden", isLast);
   const blocked = !OPTIONAL.has(dom) && !stepDone(dom);
-  next.disabled = blocked;
+  // Nicht deaktivieren: Ein Klick zeigt dann den Grund direkt im Schritt an.
+  next.classList.toggle("blocked", blocked);
+  next.setAttribute("aria-disabled", blocked ? "true" : "false");
   next.title = blocked ? (STEP_HINT[dom] ? STEP_HINT[dom][1] : "Bitte diesen Schritt abschließen.") : "";
   renderSteps();
   if (dom === 6) renderSummary();
@@ -150,7 +152,33 @@ async function refresh() {
   renderSteps();
   applyPos();
   $("to-dashboard").classList.toggle("hidden", !stateCache.status.complete);
+  $("wz-beta-link").classList.toggle("hidden", !stateCache.status.complete);
+  lockSidenav(!stateCache.status.complete);
 }
+
+// Vor dem Abschluss führt jeder Bereich des Dashboards nur zurück hierher:
+// Seitenleiste sichtbar sperren statt im Kreis zu schicken.
+function lockSidenav(locked) {
+  document.querySelectorAll("#sidenav a").forEach(a => {
+    if (a.dataset.view === "setup") return;
+    a.classList.toggle("nav-locked", locked);
+    if (locked && a.dataset.origTitle === undefined) {
+      a.dataset.origTitle = a.title || "";
+      a.setAttribute("aria-disabled", "true");
+      a.title = "Nach der Einrichtung verfügbar";
+    } else if (!locked && a.dataset.origTitle !== undefined) {
+      a.removeAttribute("aria-disabled");
+      a.title = a.dataset.origTitle;
+      delete a.dataset.origTitle;
+    }
+  });
+}
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("#sidenav a.nav-locked");
+  if (!a) return;
+  ev.preventDefault();
+  showAlert("Die Bereiche des Dashboards öffnen sich, sobald die Pflicht-Schritte der Einrichtung erledigt sind: Streamer-Login, mindestens eine Belohnung und ein Google Sheet.", "Erst die Einrichtung abschließen");
+});
 
 function updateOAuthStatus(linked, login, elId) {
   const el = $(elId);
@@ -216,8 +244,24 @@ async function refreshForeign() {
   renderPresets();
 }
 
+// Eingaben in den Vorlagen überstehen ein Neuzeichnen (z. B. nach „Eigene Belohnung anlegen“).
+function presetDraft() {
+  const d = {};
+  PRESETS.forEach(p => {
+    const cb = $(`pre-${p.id}`);
+    if (!cb || cb.disabled) return;
+    d[p.id] = { checked: cb.checked };
+    for (const k of ["title", "cost", "weight", "limit-stream", "limit-user"]) {
+      const el = $(`pre-${p.id}-${k}`);
+      if (el) d[p.id][k] = el.value;
+    }
+  });
+  return d;
+}
+
 function renderPresets() {
   const wrap = $("reward-presets");
+  const draft = wrap.children.length ? presetDraft() : {};
   const existing = new Set((stateCache.rewards || []).map(r => r.title.toLowerCase()));
   wrap.innerHTML = '<div class="pre-head"><span></span><span class="pre-fields"><span>Name auf Twitch</span><span>Kosten</span><span>Gewicht</span><span title="Wie oft pro Stream insgesamt einlösbar (leer = unbegrenzt)">Pro Stream</span><span title="Wie oft jeder Zuschauer pro Stream einlösen kann (leer = unbegrenzt)">Pro Zuschauer</span></span></div>';
   PRESETS.forEach(p => {
@@ -235,24 +279,62 @@ function renderPresets() {
       </div>
       <div class="pre-fields">
         <input type="text" id="pre-${p.id}-title" value="${esc(p.title)}" title="Name auf Twitch" aria-label="Name" ${already ? "disabled" : ""}>
-        <input type="number" id="pre-${p.id}-cost" value="${p.cost}" min="0" step="50" title="Kosten (Punkte)" aria-label="Kosten" ${already ? "disabled" : ""}>
+        <input type="number" id="pre-${p.id}-cost" value="${p.cost}" min="1" step="50" title="Kosten (Punkte)" aria-label="Kosten" ${already ? "disabled" : ""}>
         ${p.kind === "vote" ? `<input type="number" id="pre-${p.id}-weight" value="${p.weight}" min="1" title="Vote-Gewicht" aria-label="Gewicht" ${already ? "disabled" : ""}>` : '<span class="pre-none" aria-hidden="true">–</span>'}
         ${limitInputs(`pre-${p.id}-limit`, null, { labels: false, disabled: already }).join("")}
       </div>`;
     wrap.appendChild(div);
+    const d = draft[p.id];
+    if (d && !already) {
+      $(`pre-${p.id}`).checked = d.checked && !taken;
+      for (const [k, v] of Object.entries(d)) {
+        const el = k !== "checked" && $(`pre-${p.id}-${k}`);
+        if (el) el.value = v;
+      }
+    }
   });
+}
+
+// Ganze Zahl ab ``min`` oder null (leer zählt bei Grenzen als unbegrenzt, sonst als Fehler)
+function wholeNumber(el, min, emptyOk) {
+  const v = el.value.trim();
+  if (v === "") return emptyOk ? 0 : null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min ? n : null;
+}
+
+function checkPresets() {
+  document.querySelectorAll("#reward-presets .invalid").forEach(el => el.classList.remove("invalid"));
+  const problems = [];
+  for (const p of PRESETS) {
+    const cb = $(`pre-${p.id}`);
+    if (!cb || !cb.checked || cb.disabled) continue;
+    const name = $(`pre-${p.id}-title`).value.trim() || p.title;
+    const bad = (el, text) => { el.classList.add("invalid"); problems.push(`${name}: ${text}`); };
+    if (!$(`pre-${p.id}-title`).value.trim()) bad($(`pre-${p.id}-title`), "Name fehlt");
+    if (wholeNumber($(`pre-${p.id}-cost`), 1) === null) bad($(`pre-${p.id}-cost`), "Kosten müssen eine ganze Zahl ab 1 sein");
+    const w = $(`pre-${p.id}-weight`);
+    if (w && wholeNumber(w, 1) === null) bad(w, "Gewicht muss eine ganze Zahl ab 1 sein");
+    for (const k of ["stream", "user"]) {
+      const el = $(`pre-${p.id}-limit-${k}`);
+      if (el && wholeNumber(el, 1, true) === null) bad(el, "Grenzen müssen ganze Zahlen ab 1 sein (leer = unbegrenzt)");
+    }
+  }
+  return problems;
 }
 
 async function createPresetRewards() {
   const btn = $("btn-rewards");
+  const problems = checkPresets();
+  if (problems.length) return showMsg("msg-rewards", problems.join(" · "), "err");
   btn.disabled = true;
   let created = 0, errors = [];
   for (const p of PRESETS) {
     const cb = $(`pre-${p.id}`);
     if (!cb || !cb.checked || cb.disabled) continue;
-    const body = { title: $(`pre-${p.id}-title`).value.trim(), kind: p.kind, cost: Number($(`pre-${p.id}-cost`).value) || p.cost,
+    const body = { title: $(`pre-${p.id}-title`).value.trim(), kind: p.kind, cost: Number($(`pre-${p.id}-cost`).value),
                    limit: readLimit(`pre-${p.id}-limit`) };
-    if (p.kind === "vote") body.weight = Number($(`pre-${p.id}-weight`).value) || 1;
+    if (p.kind === "vote") body.weight = Number($(`pre-${p.id}-weight`).value);
     if (p.kind === "random") body.prompt = RANDOM_REWARD_PROMPT;
     if (p.kind === "trophy_hour") body.prompt = TROPHY_REWARD_PROMPT;
     if (SUGGEST_REWARD_PROMPT[p.kind]) body.prompt = SUGGEST_REWARD_PROMPT[p.kind];
@@ -312,17 +394,14 @@ async function uploadServiceAccount() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Upload fehlgeschlagen");
     $("sa-status").textContent = "✓ JSON gespeichert";
-    showMsg("sa-share", `Teile dein Google-Sheet mit dieser E-Mail (Bearbeiter): ${data.client_email}`, "info");
-  } catch (e) { showMsg("msg-sheet", e.message, "err"); }
-}
-
-async function saveSheet() {
-  try {
-    await api("/api/sheets/config", "POST", { spreadsheet_id: $("spreadsheet_id").value.trim() });
-    showMsg("msg-sheet", "Gespeichert.", "ok");
+    showMsg("msg-sheet", "");
+    showMsg("sa-share", `Teile dein Google Sheet mit dieser E-Mail (Bearbeiter): ${data.client_email}`, "info");
     await refresh();
   } catch (e) { showMsg("msg-sheet", e.message, "err"); }
 }
+
+// Speichern prüft gleich mit: Der Schritt gilt erst als erledigt, wenn Tally das Sheet erreicht.
+async function saveSheet() { return testSheet(); }
 
 async function testSheet() {
   showMsg("msg-sheet", "Teste Verbindung…", "info");
@@ -330,18 +409,21 @@ async function testSheet() {
     await api("/api/sheets/config", "POST", { spreadsheet_id: $("spreadsheet_id").value.trim() });
     const res = await fetch("/api/sheets/test", { method: "POST" });
     const data = await res.json();
-    if (data.ok) showMsg("msg-sheet", `✓ Verbunden mit "${data.spreadsheet_title}" (Blatt: ${data.worksheet_title}).`, "ok");
-    else {
-      let hint = data.error;
-      if (data.service_account_email) hint += ` – Sheet mit ${data.service_account_email} geteilt?`;
-      showMsg("msg-sheet", hint, "err");
-    }
+    if (data.ok && !data.games) {
+      showMsg("msg-sheet", `✓ Verbunden mit „${data.spreadsheet_title}“ (Blatt „${data.worksheet_title}“). Im Blatt stehen aber noch keine Spiele: Trag sie in Spalte B ein (Spalte A sind die Votes), sonst kann Tally keinen Vote zuordnen und erstattet jede Einlösung.`, "info");
+    } else if (data.ok) {
+      showMsg("msg-sheet", `✓ Verbunden mit „${data.spreadsheet_title}“ (Blatt „${data.worksheet_title}“), ${data.games} ${data.games === 1 ? "Spiel" : "Spiele"} gefunden.`, "ok");
+    } else showMsg("msg-sheet", data.error || "Die Verbindung hat nicht geklappt.", "err");
     await refresh();
   } catch (e) { showMsg("msg-sheet", e.message, "err"); }
 }
 
 // --- OpenAI ---
 async function saveOpenAI() {
+  if (!$("openai_key").value.trim() && !stateCache.openai.api_key_set) {
+    showMsg("msg-openai", "");
+    return nextStep();          // ohne Schlüssel: wie „Überspringen“
+  }
   try {
     await api("/api/openai", "POST", { api_key: $("openai_key").value.trim(), model: $("openai_model").value.trim() });
     showMsg("msg-openai", "Gespeichert.", "ok");
@@ -449,20 +531,23 @@ async function renderExtras() {
     </div>`).join("");
 }
 
-function renderCommands() {
-  const cmds = [
-    ["!top", "Die aktuelle Rangliste (z. B. <code>!top 5</code>)", "alle"],
-    ["!rang &lt;Spiel&gt;", "Platz eines Spiels und Abstand zum nächsten", "alle"],
-    ["!info &lt;Spiel&gt;", "Details zu einem Spiel aus dem Sheet", "alle"],
-    ["!votes", "Die eigenen Votes in dieser Session", "alle"],
-    ["!th", "Der eigene Platz in der Trophy-Hour-Warteschlange", "alle"],
-    ["!trophies", "Trophäen-Stand im aktuellen Spiel", "alle"],
-    ["!deaths", "Tode im aktuellen Spiel", "alle"],
-    ["!death", "Einen Tod zählen, <code>!death -1</code> zieht einen ab", "Mods, VIPs, Streamer"],
-    ["!tally", "Übersicht aller Befehle", "alle"],
-  ];
-  $("cmd-list").innerHTML = `<div class="wz-cmds">${cmds.map(([c, d, who]) =>
-    `<div class="wz-cmd"><code>${c}</code><span>${d}</span><small>${who}</small></div>`).join("")}</div>`;
+// Nur Befehle, auf die Tally gerade antwortet (wie !befehle im Chat)
+async function renderCommands() {
+  let groups = [];
+  try { groups = (await api("/api/commands/active")).groups; } catch (e) { /* Liste bleibt leer */ }
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const rows = [];
+  for (const g of groups) {
+    if (g.title === "PSN") {
+      rows.push([`!befehle psn`, `${g.items.length} PSN-Befehle für Zuschauer (Trophäen-Stände, Vergleiche …)`, "PSN-Community"]);
+      continue;
+    }
+    for (const it of g.items) rows.push([it.usage, cap(it.text), g.title]);
+  }
+  rows.push(["!befehle", "Übersicht aller Befehle, die gerade eingeschaltet sind", "Hilfe"]);
+  $("cmd-list").innerHTML = `<div class="wz-cmds">${rows.map(([c, d, area]) =>
+    `<div class="wz-cmd"><code>${esc(c)}</code><span>${esc(d)}</span><small>${esc(area)}</small></div>`).join("")}</div>
+    <p class="wz-text muted">Weitere Befehle kommen dazu, sobald du die passende Funktion einschaltest (z. B. Death Counter oder Trophy Hour).</p>`;
 }
 
 // --- Start ---

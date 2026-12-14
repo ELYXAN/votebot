@@ -148,7 +148,7 @@ function mountRewardForm(hostId, onCreated) {
       <div><label class="first" for="${p}-cost">Kosten (Kanalpunkte)</label><input type="number" id="${p}-cost" value="500" min="1" step="50"></div>
       <div id="${p}-weight-wrap"><label class="first" for="${p}-weight">Gewicht (zählt als … Votes)</label><input type="number" id="${p}-weight" value="5" min="1"></div>
       ${limitInputs(`${p}-limit`)}
-      <p class="pane-desc span-2 rf-limit-hint">Wie oft die Belohnung pro Stream eingelöst werden kann. Leer lassen = unbegrenzt. Twitch setzt die Grenze durch; du kannst sie später unter Einstellungen → Belohnungen ändern.</p>
+      <p class="pane-desc span-2 rf-limit-hint">Wie oft die Belohnung pro Stream eingelöst werden kann. Leer lassen = unbegrenzt. Twitch setzt die Grenze durch; ändern kannst du sie später jederzeit bei der verknüpften Belohnung.</p>
       <p class="pane-desc span-2 hidden" id="${p}-hint"></p>
       <div class="form-actions span-2"><button type="button" id="${p}-btn">Auf Twitch anlegen</button></div>
     </div>

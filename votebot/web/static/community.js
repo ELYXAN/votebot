@@ -93,7 +93,7 @@ function renderCommunity() {
   setText("pc-enabled-txt", s.enabled ? "Eingeschaltet" : "Ausgeschaltet");
   $("pc-nopsn").classList.toggle("hidden", d.psn_linked);
   setText("pc-count", d.links.length ? String(d.links.length) : "");
-  setText("pc-total", d.links.length ? `${pcFmt(d.links.length)} Zuschauer` : "");
+  setText("pc-total", "");   // die Zahl steht schon im Tab „Zuschauer“
 
   // Befehle + Live-Einstellungen
   renderCommunityCommands(d);
@@ -150,7 +150,7 @@ function renderCommunitySide(d) {
   $("pc-events").innerHTML = d.events.length
     ? d.events.slice(0, 8).map(e => `<div class="li pc-event"><span class="li-lead">${e.text.startsWith("🏆") ? "🏆" : e.text.startsWith("⭐") ? "⭐" : "🎉"}</span>
         <span class="li-main"><b title="${esc(e.text)}">${esc(e.text.replace(/^\S+\s/, ""))}</b><small>${pcAgo(e.ts)}</small></span><span></span></div>`).join("")
-    : '<div class="li-empty">Noch keine Ansagen in dieser Sitzung.</div>';
+    : '<div class="li-empty">Noch keine Ansagen in dieser Session.</div>';
   const a = d.archive;
   const loading = d.links.filter(l => l.archive && l.archive.titles_at && l.archive.done < l.archive.games).length;
   $("pc-arc-bar").style.width = (a.games ? Math.min(100, a.done / a.games * 100) : 0) + "%";

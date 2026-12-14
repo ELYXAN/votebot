@@ -115,7 +115,7 @@ def reward_weight(reward: dict, random_range: dict | None = None) -> int:
 class VoteBot:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
-        # Vote-Liste: Google-Sheet oder (Beta) Tallys eigene Liste, siehe votesource.py
+        # Vote-Liste: Google Sheet oder (Beta) Tallys eigene Liste, siehe votesource.py
         self.sheets = VoteSource(GoogleSheets())
         self.trophy = trophyhour.TrophyHour(self.sheets)
         self.suggestions = suggestions.SuggestionStore()
@@ -543,7 +543,8 @@ class VoteBot:
             return
 
         if not self.sheets.ready:
-            log.error("Sheet nicht verfügbar - Vote übersprungen.")
+            log.error("Spieleliste nicht verfügbar - Vote von %s nicht verbucht.", user)
+            await self._vote_failed(session, data, user, user_input, "")
             return
 
         weight = int(data.get("weight", 1))
@@ -552,21 +553,37 @@ class VoteBot:
         if time.time() - self.sheets.last_cache_update > self.sheets.cache_validity:
             await self.sheets.update_games_cache()
 
+        options = self._ambiguous(user_input)
+        if options:
+            # Mehrere Spiele passen gleich gut: nicht raten, sondern nachfragen.
+            await self._handle_unmatched(session, data, user, user_input, weight, options=options)
+            return
         match = self._fuzzy_match(user_input)
         if not match:
             await self._handle_unmatched(session, data, user, user_input, weight)
             return
 
-        result = await self.sheets.register_vote(match, weight)
-        if result is None:
-            # Spiel steht nicht mehr im Blatt (gelöscht/umbenannt, Cache war alt).
-            # Der Cache ist jetzt frisch: einmal neu zuordnen statt eine Zeile anzulegen.
-            log.warning("'%s' steht nicht mehr im Sheet - ordne '%s' neu zu.", match, user_input)
-            match = self._fuzzy_match(user_input)
-            result = await self.sheets.register_vote(match, weight) if match else None
+        try:
+            result = await self.sheets.register_vote(match, weight)
+            if result is None:
+                # Spiel steht nicht mehr im Blatt (gelöscht/umbenannt, Cache war alt).
+                # Der Cache ist jetzt frisch: einmal neu zuordnen statt eine Zeile anzulegen.
+                log.warning("'%s' steht nicht mehr im Sheet - ordne '%s' neu zu.", match, user_input)
+                match = self._fuzzy_match(user_input)
+                result = await self.sheets.register_vote(match, weight) if match else None
+        except Exception as e:  # noqa: BLE001
+            # Kein automatisches Wiederholen: Hat Google trotz Fehler geschrieben,
+            # würde der Vote sonst doppelt zählen.
+            log.error("Vote von %s für '%s' konnte nicht gespeichert werden: %s", user, match, e)
+            await self._vote_failed(session, data, user, user_input, match)
+            return
         if result is None:
             await self._handle_unmatched(session, data, user, user_input, weight)
             return
+        # Verbucht: Einlösung sofort dauerhaft merken. Scheitert danach das Abhaken
+        # bei Twitch, darf ein Neustart den Vote nicht ein zweites Mal zählen.
+        if vote_id and reward_id and kind != "manual":
+            save_processed_id(vote_id)
 
         label = data.get("reward_title") or ("Manuell" if kind == "manual" else "Vote")
         # Lange kein Vote (neuer Streamtag)? Dann beginnt eine neue Session.
@@ -586,7 +603,7 @@ class VoteBot:
             self._notify_vote(session, user, match, result, rolled=kind == "random",
                               boost=int(data.get("boost", 1)),
                               tag=f"🎄 {xmas['advent']}. Advent" if xmas else ""),
-            self._finish_redemption(session, kind, reward_id, vote_id),
+            self._finish_redemption(session, kind, reward_id, vote_id, remember=False),
             return_exceptions=True,
         )
         for step, outcome in zip(("Chat-Nachricht", "Abschluss der Einlösung"), outcomes):
@@ -689,10 +706,11 @@ class VoteBot:
             await self._say(f"↩️ {game} ist zurück in der Abstimmung (Platz #{result['rank']}).")
         return result
 
-    async def _handle_unmatched(self, session, data, user, user_input, weight) -> None:
+    async def _handle_unmatched(self, session, data, user, user_input, weight, options: list | None = None) -> None:
         """Kein Spiel gefunden: Einlösung stornieren (Punkte zurück, abschaltbar
         über ``refund_unmatched``), Eingabe für das Dashboard merken und im
-        Chat Bescheid geben, mit Vorschlag "Meintest du ...?"."""
+        Chat Bescheid geben, mit Vorschlag "Meintest du ...?". ``options``: die
+        Eingabe passt auf mehrere Spiele gleich gut (Rückfrage im Chat)."""
         kind, reward_id, vote_id = data["kind"], data.get("reward_id"), data["entry"].get("id")
         redeemed = kind != "manual" and bool(reward_id)
         refund = redeemed and self.cfg.get("refund_unmatched", True)
@@ -700,11 +718,27 @@ class VoteBot:
         refunded = refund and done
         self.unmatched.add(user_input, user if redeemed else "", data.get("reward_title", ""),
                            weight, refunded)
-        log.info("Kein passendes Spiel für '%s'%s - unter 'Nicht erkannt' gespeichert.",
-                 user_input, " (Punkte erstattet)" if refunded else "")
+        if options:
+            log.info("'%s' passt auf mehrere Spiele (%s)%s - nachgefragt, unter 'Nicht erkannt' gespeichert.",
+                     user_input, ", ".join(options), " (Punkte erstattet)" if refunded else "")
+        else:
+            log.info("Kein passendes Spiel für '%s'%s - unter 'Nicht erkannt' gespeichert.",
+                     user_input, " (Punkte erstattet)" if refunded else "")
         if not redeemed:
             return
         shown = user_input if len(user_input) <= 60 else user_input[:57] + "..."
+        if options:
+            which = " oder ".join(f"'{g}'" for g in options)
+            if refunded:
+                msg = (f"🤔 @{user} '{shown}' passt auf mehrere Spiele: {which}? Deine Kanalpunkte wurden "
+                       "erstattet, löse bitte noch einmal mit dem genauen Namen ein.")
+            else:
+                msg = f"🤔 @{user} '{shown}' passt auf mehrere Spiele: {which}? Der Streamer ordnet deinen Vote zu."
+            try:
+                await twitch.send_chat_message(session, self.cfg, msg)
+            except Exception as e:  # noqa: BLE001
+                log.error("Chat-Rückfrage zu mehrdeutigem Spiel fehlgeschlagen: %s", e)
+            return
         hint = matching.suggestions(user_input, self.sheets.games_list)
         maybe = (" Meintest du " + " oder ".join(f"'{g}'" for g in hint) + "?") if hint else ""
         cutoff = self.cfg.get("matching", {}).get("min_match_score", 80)
@@ -721,6 +755,18 @@ class VoteBot:
             await twitch.send_chat_message(session, self.cfg, msg)
         except Exception as e:  # noqa: BLE001
             log.error("Chat-Hinweis zu nicht erkanntem Spiel fehlgeschlagen: %s", e)
+
+    def _ambiguous(self, user_input: str) -> list[str]:
+        """Spiele, zwischen denen die Eingabe nicht unterscheidet (sonst ``[]``).
+        Eine im Dashboard gelernte Schreibweise ist immer eindeutig."""
+        games = self.sheets.games_list
+        if not games or not user_input:
+            return []
+        alias = self.cfg.get("aliases", {}).get(matching.normalize(user_input))
+        if alias and alias in games:
+            return []
+        cutoff = self.cfg.get("matching", {}).get("min_match_score", 80)
+        return matching.ambiguous(user_input, games, cutoff)
 
     def _fuzzy_match(self, user_input: str) -> str | None:
         games = self.sheets.games_list
@@ -791,6 +837,16 @@ class VoteBot:
     async def give_birthday(self, bid: str, game: str, today=None) -> dict:
         """Schreibt dem Geburtstagskind die Geburtstags-Votes für ``game`` gut
         (einmal pro Geburtstag). Wirft ``ValueError`` mit einer Meldung."""
+        busy = self.__dict__.setdefault("_birthday_busy", set())
+        if bid in busy:
+            raise ValueError("Die Geburtstags-Votes werden gerade schon gutgeschrieben.")
+        busy.add(bid)
+        try:
+            return await self._give_birthday(bid, game, today)
+        finally:
+            busy.discard(bid)
+
+    async def _give_birthday(self, bid: str, game: str, today=None) -> dict:
         conf = birthdays.settings(self.cfg)
         person = self.birthdays.get(bid)
         if person is None:
@@ -1005,18 +1061,41 @@ class VoteBot:
         except Exception as e:  # noqa: BLE001
             log.error("Chat-Nachricht fehlgeschlagen: %s", e)
 
-    async def _finish_redemption(self, session, kind, reward_id, vote_id, cancel: bool = False) -> bool:
+    async def _finish_redemption(self, session, kind, reward_id, vote_id, cancel: bool = False,
+                                 remember: bool = True) -> bool:
         """Schließt eine Einlösung ab: erledigt oder, mit ``cancel``, storniert
-        (Twitch erstattet dann die Kanalpunkte). True bei Erfolg."""
+        (Twitch erstattet dann die Kanalpunkte). True bei Erfolg. ``remember``:
+        ID danach dauerhaft merken (bei Votes passiert das schon beim Verbuchen)."""
         if kind == "manual" or not reward_id:
             return False
         if not await twitch.ensure_valid_token(session, self.cfg, "broadcaster"):
             return False
         update = twitch.cancel_redemption if cancel else twitch.fulfill_redemption
         if await update(session, self.cfg, reward_id, vote_id):
-            save_processed_id(vote_id)
+            if remember:
+                save_processed_id(vote_id)
             return True
+        log.warning("Einlösung %s konnte bei Twitch nicht %s werden.", vote_id, "storniert" if cancel else "abgehakt")
         return False
+
+    async def _vote_failed(self, session, data, user, user_input, match: str) -> None:
+        """Vote ließ sich nicht speichern (Google-Ausfall, Liste nicht bereit):
+        Kanalpunkte erstatten und im Chat Bescheid geben, statt still zu schweigen."""
+        kind, reward_id, vote_id = data["kind"], data.get("reward_id"), data["entry"].get("id")
+        if kind == "manual" or not reward_id:
+            return
+        refunded = await self._finish_redemption(session, kind, reward_id, vote_id, cancel=True)
+        game = f" für '{match}'" if match else ""
+        if refunded:
+            msg = (f"⚠️ @{user} dein Vote{game} konnte gerade nicht gespeichert werden, "
+                   "deine Kanalpunkte wurden erstattet. Versuch es gleich noch einmal.")
+        else:
+            msg = f"⚠️ @{user} dein Vote{game} konnte gerade nicht gespeichert werden, der Streamer schaut sich das an."
+            self.unmatched.add(user_input, user, data.get("reward_title", ""), int(data.get("weight", 1)), False)
+        try:
+            await twitch.send_chat_message(session, self.cfg, msg)
+        except Exception as e:  # noqa: BLE001
+            log.error("Chat-Hinweis zum fehlgeschlagenen Vote fehlgeschlagen: %s", e)
 
     def _count_vote(self, user: str, game: str, weight: int, label: str, sign: int) -> None:
         """Vote in der Session-Statistik zählen (``sign`` +1) oder wieder
@@ -1075,10 +1154,17 @@ class VoteBot:
         if weight <= 0:
             raise ValueError("Dieser Vote hat keine Punkte.")
 
-        removed = await self.sheets.register_vote(entry["game"], -weight)
-        if removed is None:
-            raise ValueError(f'"{entry["game"]}" steht nicht mehr im Sheet.')
+        # Vor dem ersten await sperren: Ein Doppelklick oder ein zweites Dashboard
+        # darf denselben Vote nicht zweimal abziehen.
         entry["undone"] = True
+        try:
+            removed = await self.sheets.register_vote(entry["game"], -weight)
+        except Exception:
+            entry["undone"] = False
+            raise
+        if removed is None:
+            entry["undone"] = False
+            raise ValueError(f'"{entry["game"]}" steht nicht mehr im Sheet.')
         self._count_vote(str(entry["user"]), entry["game"], weight, entry["reward"], -1)
         bday = entry.get("birthday")
         if bday and not rebook_to:

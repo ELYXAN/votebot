@@ -201,7 +201,7 @@ def test_clear_list_keeps_backup_and_refuses_in_tally_mode(tmp_path):
     gl.replace(G.normalize([["Game", "Votes"], ["A", 1], ["B", 2]], 0, ["name", "votes"])["games"], {"kind": "text"})
     gl.data["output"] = {"url": "x"}
     gl.data["vote_mode"] = "tally"
-    with pytest.raises(ValueError, match="Im Google-Sheet"):
+    with pytest.raises(ValueError, match="Im Google Sheet"):
         gl.clear()
     assert len(gl.games) == 2
     gl.data["vote_mode"] = "sheet"

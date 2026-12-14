@@ -80,6 +80,12 @@ class UnmatchedStore:
         self._save()
         return entry
 
+    def put_back(self, entries: list[dict]) -> None:
+        """Mit ``take`` entnommene Einträge zurücklegen (Nachtragen fehlgeschlagen)."""
+        if entries:
+            self.entries = (self.entries + list(entries))[-MAX_ENTRIES:]
+            self._save()
+
     def take(self, key: str) -> list[dict]:
         """Entfernt alle Einträge einer Schreibweise und gibt sie zurück."""
         taken = [e for e in self.entries if normalize(e["input"]) == key]

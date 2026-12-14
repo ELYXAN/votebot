@@ -1,4 +1,4 @@
-"""Beta, Stufe 2: Tallys eigene Spieleliste in ein Google-Sheet ausgeben.
+"""Beta, Stufe 2: Tallys eigene Spieleliste in ein Google Sheet ausgeben.
 
 Zwei Arten von Ziel:
 
@@ -45,6 +45,7 @@ TEMPLATE_WIDTHS = [62, 96, 300, 110, 84, 84, 110, 280, 220, 120]
 TEMPLATE_ROWS = 1000
 AUTO_MINUTES = (5, 15, 30, 60)
 LOOP_TICK = 5             # Sekunden
+SYNC_ATTEMPTS = 3         # erneute Durchläufe, wenn sich die Liste während des Schreibens ändert
 CHANGE_DELAY = 10         # Sekunden nach der ersten Änderung bis zum Abgleich (Tally-Modus)
 # Felder, die Sheet und Tally abgleichen (Votes und Name bestimmt Tally).
 DETAIL_FIELDS = ("platform", "duration", "notes", "difficulty", "followups", "cover", "guide")
@@ -105,6 +106,37 @@ def set_value(game: dict, key: str, value: str) -> None:
 
 
 # --- Abgleich planen (ohne Google, gut testbar) -------------------------------------
+def _detect_renames(games: list[dict], new_games: list[dict], sheet_rows: dict, gone: set,
+                    changes: list, take_votes: bool) -> None:
+    """Ein im Sheet umbenanntes Spiel sieht aus wie „neues Spiel“ plus „Spiel fehlt
+    im Sheet“. Ohne Erkennung stünde es danach doppelt da, mit doppelten Votes.
+    Paare: fehlendes Spiel (stand beim letzten Abgleich im Sheet) und neues Spiel
+    mit gleichen Votes; gibt es nur je eines, gilt das Paar auch so."""
+    missing = [g for g in games if g not in new_games and G._key(g["name"]) not in sheet_rows
+               and G._key(g["name"]) in gone]
+    if not missing or not new_games:
+        return
+    for ng in list(new_games):
+        same = [m for m in missing if int(m.get("votes") or 0) == int(ng.get("votes") or 0)]
+        if len(same) != 1:
+            same = missing if (len(missing) == 1 and len(new_games) == 1) else []
+        if len(same) != 1:
+            continue
+        m = same[0]
+        missing.remove(m)
+        old = m["name"]
+        m["name"] = ng["name"]
+        if take_votes:          # Sheet zählt: dessen Votes gelten
+            m["votes"] = int(ng.get("votes") or 0)
+        for key in ("platforms", "duration", "hours", "notes", "difficulty", "followups", "cover", "guide"):
+            if ng.get(key) and not m.get(key):
+                m[key] = ng[key]
+        m["updated"] = time.time()
+        games.remove(ng)
+        new_games.remove(ng)
+        changes.append({"name": m["name"], "field": "name", "from": old, "to": m["name"]})
+
+
 def plan(rows: list[list], formulas: list[list], header_row: int, mapping: list[str], games: list[dict],
          written: dict, take_votes: bool, written_names: list[str] | tuple = ()) -> dict:
     """Vergleicht Sheet und Tally und berechnet, was passiert.
@@ -184,6 +216,7 @@ def plan(rows: list[list], formulas: list[list], header_row: int, mapping: list[
                 changes.append({"name": g["name"], "field": key, "from": tv, "to": sv})
             elif sheet_changed and tally_changed:
                 conflicts.append({"name": g["name"], "field": key, "sheet": sv, "tally": tv})
+    _detect_renames(games, new_games, sheet_rows, gone, changes, take_votes)
     readded = [g["name"] for g in games if G._key(g["name"]) not in sheet_rows]
     return {"changes": changes, "conflicts": conflicts, "new_games": new_games, "votes": votes,
             "readded": readded, "removed": removed, "games": games, "sheet_rows": sheet_rows, "keys": keys}
@@ -260,11 +293,11 @@ def _open(cfg: dict, url: str):
     from .sheets import extract_spreadsheet_id
     sid = extract_spreadsheet_id(url)
     if not sid:
-        raise ValueError("Keine Google-Tabelle angegeben.")
+        raise ValueError("Kein Google Sheet angegeben.")
     try:
         return _client(cfg).open_by_key(sid)
     except gspread.exceptions.SpreadsheetNotFound as e:
-        raise ValueError("Diese Google-Tabelle gibt es nicht oder Tally hat keinen Zugriff.") from e
+        raise ValueError("Dieses Google Sheet gibt es nicht oder Tally hat keinen Zugriff.") from e
     except gspread.exceptions.APIError as e:
         if "403" in str(e) or "PERMISSION" in str(e).upper():
             raise ValueError("Tally hat keinen Zugriff auf diese Tabelle. Gib sie für die Dienstkonto-Adresse "
@@ -337,7 +370,7 @@ def setup_template(cfg: dict, url: str) -> dict:
         ws = sheets[0]
         first = ws.get("A1:Z20")
         if any(G._cell(c) for r in first for c in r):
-            raise ValueError("Die Tabelle ist nicht leer. Lege für die Vorlage eine neue, leere Google-Tabelle an "
+            raise ValueError("Die Tabelle ist nicht leer. Lege für die Vorlage ein neues, leeres Google Sheet an "
                              "und gib sie frei. So überschreibt Tally nichts von dir.")
     else:
         got = (ws.get("A1:Z1") or [[]])[0]
@@ -450,11 +483,18 @@ class GameSync:
                 take_votes = self.is_vote_sheet(out) and not self.tally_mode
                 started = time.time()
                 vote_lock = self.vote_sheets._lock if (take_votes and self.vote_sheets) else None
-                if vote_lock:
-                    async with vote_lock:
+                for _attempt in range(SYNC_ATTEMPTS):
+                    if vote_lock:
+                        async with vote_lock:
+                            res = await self._run(out, dry, take_votes)
+                    else:
                         res = await self._run(out, dry, take_votes)
+                    if not res.get("stale"):
+                        break
+                    out = self.output or out
                 else:
-                    res = await self._run(out, dry, take_votes)
+                    # Liste ändert sich ständig (Vote-Schub): bald noch einmal versuchen
+                    self._dirty = time.time()
                 self.error = ""
                 if not dry and self._dirty and self._dirty <= started:
                     self._dirty = 0.0
@@ -474,6 +514,8 @@ class GameSync:
         width = max([len(mapping)] + [len(r) for r in rows[hr:hr + 1]])
         mapping = (mapping + ["skip"] * width)[:width]
         header = rows[hr] if hr < len(rows) else []
+        rev = self.gl.rev   # Stand, auf dem der Plan beruht (kein await bis zum plan-Aufruf)
+        planned = [G._key(g["name"]) for g in self.gl.games]
         p = plan(rows, formulas, hr, mapping, self.gl.games, out.get("written") or {}, take_votes,
                  out.get("written_names") or ())
         out_rows, fcols = build_rows(p["games"], mapping, header, p["sheet_rows"],
@@ -487,7 +529,22 @@ class GameSync:
         if not out.get("last_sync"):
             self._backup_sheet(out, rows)
         await asyncio.to_thread(write_sheet, ws, hr, out_rows, fcols, old_count, width)
-        # Tallys Liste auf den abgeglichenen Stand bringen und merken, was geschrieben wurde
+        # Tallys Liste auf den abgeglichenen Stand bringen und merken, was geschrieben wurde.
+        # Hat sich die Liste während des Schreibens geändert (Vote, Bearbeitung, gespielt),
+        # wäre der Plan veraltet: nichts übernehmen, ``written`` bleibt alt, damit der
+        # nächste Durchlauf Sheet- und Tally-Änderungen wieder richtig erkennt.
+        with self.gl._lock:
+            if self.gl.rev != rev:
+                summary["stale"] = True
+                # Diese Spiele aus Tally stehen jetzt im Sheet. Verschwinden sie inzwischen
+                # aus Tally (gespielt, gelöscht), muss der nächste Durchlauf sie entfernen.
+                o = self.gl.data.get("output") or {}
+                o["written_names"] = sorted(set(o.get("written_names") or ()) | set(planned))
+                self.gl.data["output"] = o
+                self.gl._save()
+        if summary.get("stale"):
+            log.info("Vote-Liste hat sich während des Abgleichs geändert - gleiche erneut ab.")
+            return summary
         with self.gl._lock:
             touched = {c["name"] for c in p["changes"]} | {v["name"] for v in p["votes"]}
             for g in p["games"]:

@@ -42,6 +42,17 @@ WEB_HOST = "localhost"
 WEB_PORT = 17563
 REDIRECT_URI = f"http://{WEB_HOST}:{WEB_PORT}/oauth/callback"
 
+# Tallys eigene Twitch-App mit Client-Typ „Public“. Damit braucht niemand eine
+# eigene App in der Twitch-Entwicklerkonsole. Die Client-ID ist laut Twitch
+# öffentlich („can be embedded in a web page's source“), ein Secret gibt es für
+# diesen Typ nicht: Die Anmeldung läuft per PKCE. Leer = noch nicht registriert,
+# dann bleibt es beim Entwickler-Modus. TALLY_TWITCH_CLIENT_ID überschreibt (Tests).
+PUBLIC_TWITCH_CLIENT_ID = ""
+
+
+def public_client_id() -> str:
+    return (os.environ.get("TALLY_TWITCH_CLIENT_ID") or PUBLIC_TWITCH_CLIENT_ID).strip()
+
 # Scopes pro Account-Typ.
 # Der Broadcaster kann (im Standardmodus) auch den Chat bedienen, daher braucht
 # sein Token zusätzlich die Chat-Schreib-Scopes.
@@ -51,7 +62,7 @@ CHAT_BOT_SCOPES = "user:write:chat user:read:chat user:bot chat:edit"
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "schema_version": SCHEMA_VERSION,
-    "twitch": {"client_id": "", "client_secret": ""},
+    "twitch": {"client_id": "", "client_secret": "", "client_type": ""},
     "redirect_uri": REDIRECT_URI,
     "broadcaster": {
         "login": "",
@@ -180,6 +191,8 @@ def app_mode() -> str:
     wurde, sonst 'developer'."""
     bundle = load_bundle()
     if bundle and bundle.get("twitch", {}).get("client_id"):
+        return "enduser"
+    if public_client_id():
         return "enduser"
     return "developer"
 
@@ -312,15 +325,35 @@ def load_config() -> dict:
 
 
 def _apply_bundle(cfg: dict) -> None:
-    """Im End-User-Modus die mitgelieferten Twitch-Zugangsdaten übernehmen."""
+    """Im End-User-Modus die mitgelieferten Twitch-Zugangsdaten übernehmen.
+
+    Reihenfolge: mitgelieferte Bundle-Datei, sonst Tallys öffentliche App.
+    Wer schon eine eigene App mit Secret eingetragen hat, behält sie."""
     bundle = load_bundle()
-    if not bundle:
-        return
-    tw = bundle.get("twitch", {})
+    tw = (bundle or {}).get("twitch", {})
     if tw.get("client_id"):
         cfg["twitch"]["client_id"] = tw["client_id"]
-    if tw.get("client_secret"):
-        cfg["twitch"]["client_secret"] = tw["client_secret"]
+        if tw.get("client_secret"):
+            cfg["twitch"]["client_secret"] = tw["client_secret"]
+        cfg["twitch"]["client_type"] = "confidential" if cfg["twitch"].get("client_secret") else "public"
+        return
+    public = public_client_id()
+    if public and not cfg["twitch"].get("client_secret"):
+        if cfg["twitch"].get("client_id") not in ("", public):
+            # Eigene App ohne Secret (halb eingerichtet): Tallys App übernimmt.
+            for acc in ("broadcaster", "chat_bot"):
+                for f in ("access_token", "refresh_token", "token_expiry"):
+                    cfg.get(acc, {})[f] = ""
+        cfg["twitch"]["client_id"] = public
+        cfg["twitch"]["client_type"] = "public"
+    elif cfg["twitch"].get("client_secret"):
+        cfg["twitch"]["client_type"] = "confidential"
+
+
+def is_public_client(cfg: dict) -> bool:
+    """Tallys öffentliche App: kein Secret, Anmeldung per PKCE, Refresh-Tokens
+    laufen laut Twitch nach 30 Tagen ab."""
+    return cfg.get("twitch", {}).get("client_type") == "public"
 
 
 def save_config(cfg: dict) -> None:
@@ -344,7 +377,7 @@ def service_account_path(cfg: dict) -> str:
 
 def is_twitch_app_configured(cfg: dict) -> bool:
     t = cfg.get("twitch", {})
-    return bool(t.get("client_id") and t.get("client_secret"))
+    return bool(t.get("client_id") and (t.get("client_secret") or t.get("client_type") == "public"))
 
 
 def is_broadcaster_linked(cfg: dict) -> bool:
@@ -382,12 +415,21 @@ def is_sheets_configured(cfg: dict) -> bool:
     return bool(s.get("spreadsheet_id") and os.path.exists(service_account_path(cfg)))
 
 
+def is_sheets_verified(cfg: dict) -> bool:
+    """Eingerichtet und mit dieser ID schon einmal erfolgreich getestet. Ältere
+    Einrichtungen ohne Vermerk gelten als geprüft (sie liefen ja schon)."""
+    s = cfg.get("sheets", {})
+    if not is_sheets_configured(cfg):
+        return False
+    return s.get("verified_id", s.get("spreadsheet_id")) == s.get("spreadsheet_id")
+
+
 def is_setup_complete(cfg: dict) -> bool:
     """Minimal lauffähig: App + Broadcaster + mind. ein Reward + Sheets."""
     return (
         is_twitch_app_configured(cfg)
         and is_broadcaster_linked(cfg)
-        and is_sheets_configured(cfg)
+        and is_sheets_verified(cfg)
         and len(cfg.get("rewards", [])) > 0
     )
 
@@ -401,7 +443,8 @@ def setup_status(cfg: dict) -> dict:
         "chat_scope": chat_scope_ok(cfg),
         "chat_read_scope": chat_read_scope_ok(cfg),
         "rewards": len(cfg.get("rewards", [])) > 0,
-        "sheets": is_sheets_configured(cfg),
+        "sheets": is_sheets_verified(cfg),
+        "sheets_saved": is_sheets_configured(cfg),
         "openai": bool(cfg.get("openai", {}).get("api_key")),
         "complete": is_setup_complete(cfg),
     }
@@ -425,6 +468,7 @@ def public_state(cfg: dict) -> dict:
         "twitch": {
             "client_id": cfg.get("twitch", {}).get("client_id", ""),
             "client_secret_set": bool(cfg.get("twitch", {}).get("client_secret")),
+            "public": is_public_client(cfg),
         },
         "broadcaster": {
             "login": cfg.get("broadcaster", {}).get("login", ""),

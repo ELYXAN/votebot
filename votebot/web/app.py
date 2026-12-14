@@ -71,7 +71,7 @@ class AppState:
         self.community = PSNCommunity(self.cfg, self.psn)
         # Datensicherung: alle Tally-Daten regelmäßig als ZIP in einen Ordner (z. B. OneDrive).
         self.databackup = databackup.DataBackup(self.cfg, cfg_mod.save_config)
-        # Beta: eigene Spieleliste (games.json), unabhängig vom Google-Sheet.
+        # Beta: eigene Spieleliste (games.json), unabhängig vom Google Sheet.
         self.gamelist = gamelist.GameList()
         self.gamelist_imports: dict[str, dict] = {}   # Token -> eingelesene Quelle (bis zum Übernehmen)
         self.gamesync = gamesync.GameSync(self.cfg, self.gamelist, self.bot.sheets)
@@ -319,8 +319,10 @@ async def oauth_start(account: str = "broadcaster"):
     if not cfg_mod.is_twitch_app_configured(state.cfg):
         return JSONResponse({"error": "Bitte zuerst die Twitch-App eintragen."}, status_code=400)
     st = secrets.token_urlsafe(24)
-    state.oauth_pending[st] = {"account": account, "ts": time.time()}
-    url = twitch.build_auth_url(state.cfg, account, st)
+    # PKCE nur für Tallys öffentliche App (ohne Secret); eigene Apps wie bisher.
+    verifier = twitch.new_pkce_verifier() if cfg_mod.is_public_client(state.cfg) else ""
+    state.oauth_pending[st] = {"account": account, "ts": time.time(), "verifier": verifier}
+    url = twitch.build_auth_url(state.cfg, account, st, verifier)
     return {"url": url}
 
 
@@ -340,7 +342,7 @@ async def oauth_callback(request: Request):
     account = pending["account"]
     try:
         async with aiohttp.ClientSession() as session:
-            await twitch.exchange_code(session, state.cfg, account, code)
+            await twitch.exchange_code(session, state.cfg, account, code, pending.get("verifier", ""))
     except Exception as e:  # noqa: BLE001
         log.error("OAuth-Austausch fehlgeschlagen: %s", e)
         return _callback_html(False, f"Login fehlgeschlagen: {e}")
@@ -405,7 +407,16 @@ def _reward_entry(reward_id: str, title: str, payload: dict) -> dict:
     entry["limit"] = twitch.normalize_limit(payload.get("limit"))
     if kind == "vote":
         try:
-            entry["weight"] = max(1, int(payload.get("weight", 1)))
+            try:
+                w = payload.get("weight", 1)
+                if isinstance(w, float) and not w.is_integer():
+                    raise ValueError
+                w = int(w)
+            except (TypeError, ValueError):
+                w = 0
+            if w < 1:
+                raise ValueError(f"„{title}“: Das Gewicht muss eine ganze Zahl ab 1 sein.")
+            entry["weight"] = w
         except (TypeError, ValueError) as e:
             raise ValueError("Gewicht muss eine ganze Zahl sein.") from e
     return entry
@@ -426,9 +437,17 @@ def _random_range(lo, hi) -> dict:
 @app.post("/api/rewards/create")
 async def rewards_create(payload: dict):
     title = (payload.get("title") or "").strip()
-    cost = int(payload.get("cost", 100))
+    try:
+        cost = payload.get("cost", 100)
+        if isinstance(cost, float) and not cost.is_integer():
+            raise ValueError
+        cost = int(cost)
+    except (TypeError, ValueError):
+        cost = 0
     if not title:
-        return JSONResponse({"error": "Titel erforderlich."}, status_code=400)
+        return JSONResponse({"error": "Bitte einen Namen für die Belohnung eingeben."}, status_code=400)
+    if cost < 1:
+        return JSONResponse({"error": f"„{title}“: Die Kosten müssen eine ganze Zahl ab 1 sein."}, status_code=400)
     try:
         _reward_entry("", title, payload)  # Eingaben prüfen, bevor Twitch angefragt wird
     except ValueError as e:
@@ -519,10 +538,16 @@ async def sheets_upload(file: UploadFile):
         import json as _json
 
         data = _json.loads(content)
-        if data.get("type") != "service_account" or "client_email" not in data:
-            return JSONResponse({"error": "Das ist keine Service-Account-JSON."}, status_code=400)
     except Exception:
-        return JSONResponse({"error": "Datei ist kein gültiges JSON."}, status_code=400)
+        return JSONResponse({"error": "Die Datei ist keine gültige JSON-Datei."}, status_code=400)
+    if not isinstance(data, dict) or data.get("type") != "service_account" or "client_email" not in data:
+        return JSONResponse({"error": "Das ist keine Schlüsseldatei eines Dienstkontos. In der Google Cloud Console "
+                                      "unter Dienstkonto → Schlüssel → „Schlüssel hinzufügen“ → JSON erzeugen."},
+                            status_code=400)
+    missing = [k for k in ("private_key", "token_uri") if not data.get(k)]
+    if missing or "BEGIN PRIVATE KEY" not in str(data.get("private_key", "")):
+        return JSONResponse({"error": "Der Schlüsseldatei fehlt der private Schlüssel. Lade die komplette JSON-Datei "
+                                      "hoch, so wie Google sie heruntergeladen hat."}, status_code=400)
 
     with open(cfg_mod.service_account_path(state.cfg), "wb") as f:
         f.write(content)
@@ -535,6 +560,14 @@ async def sheets_config(payload: dict):
     from ..sheets import extract_spreadsheet_id
 
     sid = extract_spreadsheet_id(payload.get("spreadsheet_id", ""))
+    if not sid:
+        return JSONResponse({"error": "Bitte den Link deines Google Sheets einfügen."}, status_code=400)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,}", sid):
+        return JSONResponse({"error": "Das sieht nicht nach einem Google-Sheet-Link aus. Kopier die Adresse aus der "
+                                      "Adresszeile, sie beginnt mit https://docs.google.com/spreadsheets/d/…"},
+                            status_code=400)
+    if sid != state.cfg["sheets"].get("spreadsheet_id"):
+        state.cfg["sheets"]["verified_id"] = ""      # neue ID: erst nach erfolgreichem Test „erledigt“
     state.cfg["sheets"]["spreadsheet_id"] = sid
     if "worksheet_index" in payload:
         state.cfg["sheets"]["worksheet_index"] = int(payload.get("worksheet_index", 0))
@@ -542,9 +575,27 @@ async def sheets_config(payload: dict):
     return {"ok": True, "spreadsheet_id": sid}
 
 
+@app.get("/api/commands/active")
+async def commands_active():
+    """Chat-Befehle, auf die Tally gerade antwortet (wie !befehle), nach Bereich."""
+    cmds = state.bot.commands
+    groups = cmds._help_entries()
+    titles = {t for t, _ in groups}
+    tracker = getattr(state.bot, "tracker", None)
+    if "Trophäen" not in titles and tracker is not None and (state.cfg.get("psn") or {}).get("refresh_token"):
+        # !trophies antwortet, sobald ein Spiel läuft: bei verbundenem PSN-Konto mit aufführen
+        groups.insert(1, ("Trophäen", [("trophies", "!trophies", "der Trophäen-Stand im Spiel, das gerade läuft.")]))
+    return {"groups": [{"title": t, "items": [{"name": n, "usage": u, "text": x} for n, u, x in items]}
+                       for t, items in groups],
+            "help": "!befehle"}
+
+
 @app.post("/api/sheets/test")
 async def sheets_test():
     result = await state.bot.sheets.test_connection(state.cfg)
+    if result.get("ok"):
+        state.cfg["sheets"]["verified_id"] = state.cfg["sheets"].get("spreadsheet_id", "")
+        cfg_mod.save_config(state.cfg)
     status = 200 if result.get("ok") else 400
     return JSONResponse(result, status_code=status)
 
@@ -1096,10 +1147,15 @@ async def unmatched_assign(payload: dict):
         try:
             result = await state.bot.sheets.register_vote(game, open_weight)
         except Exception as e:  # noqa: BLE001
+            state.bot.unmatched.put_back(taken)        # nichts verlieren: später erneut zuordnen
             return JSONResponse({"error": f"Schreibweise gemerkt, Votes nachtragen fehlgeschlagen: {e}"},
                                 status_code=400)
         if result:
             counted = open_weight
+        else:
+            state.bot.unmatched.put_back(taken)
+            return JSONResponse({"error": f'Schreibweise gemerkt, aber "{game}" steht nicht mehr in der Liste. '
+                                          "Die Votes bleiben unter „Nicht erkannt“."}, status_code=400)
     log.info("Schreibweise '%s' -> '%s' gelernt%s.", key, game,
              f", {counted} Vote(s) nachgetragen" if counted else "")
     return {"ok": True, "counted": counted}
@@ -1806,9 +1862,14 @@ async def stats_reset():
 @app.post("/api/vote/manual")
 async def vote_manual(payload: dict):
     game = (payload.get("game") or "").strip()
-    count = int(payload.get("count", 1))
+    try:
+        count = int(payload.get("count", 1))
+    except (TypeError, ValueError):
+        count = 0
     if not game:
         return JSONResponse({"error": "Spielname erforderlich."}, status_code=400)
+    if not 1 <= count <= 100000:
+        return JSONResponse({"error": "Anzahl der Votes muss eine ganze Zahl ab 1 sein."}, status_code=400)
     if not state.bot.running:
         return JSONResponse({"error": "Bot läuft nicht - bitte zuerst starten."}, status_code=400)
     state.bot.enqueue_manual(game, count)
@@ -1944,8 +2005,8 @@ async def gamelist_source_google(payload: dict):
     except ValueError as e:
         return _gl_err(e)
     except Exception as e:  # noqa: BLE001
-        log.warning("Google-Tabelle für die Spieleliste nicht lesbar: %s", e)
-        return _gl_err(ValueError(f"Die Google-Tabelle konnte nicht gelesen werden: {e}"))
+        log.warning("Google Sheet für die Spieleliste nicht lesbar: %s", e)
+        return _gl_err(ValueError(f"Das Google Sheet konnte nicht gelesen werden: {e}"))
 
 
 @app.post("/api/gamelist/source/text")
@@ -2055,7 +2116,7 @@ async def gamelist_delete(game_id: str):
 
 # --- Beta, Stufe 3: Votes in Tallys eigener Liste zählen ---------------------------
 async def _vote_sheet_standings() -> list[dict] | None:
-    """Stand im Google-Sheet des Vote-Bots (``None`` ohne eingerichtetes Sheet)."""
+    """Stand im Google Sheet des Vote-Bots (``None`` ohne eingerichtetes Sheet)."""
     if not (state.cfg.get("sheets") or {}).get("spreadsheet_id"):
         return None
     gs = state.bot.sheets.sheets
@@ -2084,6 +2145,15 @@ async def gamelist_mode(payload: dict):
     vs = state.bot.sheets
     if mode not in ("sheet", "tally"):
         return _gl_err(ValueError("Unbekannter Modus."))
+    if dry:
+        return await _gamelist_mode(mode, True)
+    # Während des Umschaltens wartet jeder neue Vote, bis der Modus feststeht.
+    async with vs.switch_lock:
+        return await _gamelist_mode(mode, False)
+
+
+async def _gamelist_mode(mode: str, dry: bool):
+    vs = state.bot.sheets
     if mode == vs.mode:
         return {"ok": True, "mode": mode, "unchanged": True}
     if mode == "tally" and not state.gamelist.games:
@@ -2093,11 +2163,11 @@ async def gamelist_mode(payload: dict):
     try:
         standings = await _vote_sheet_standings()
     except Exception as e:  # noqa: BLE001
-        if mode == "tally":
-            standings = None
-            log.warning("Vote-Sheet für den Umstieg nicht lesbar: %s", e)
-        else:
-            return _gl_err(ValueError(f"Das Vote-Sheet ist nicht erreichbar: {e}"))
+        # Ohne den aktuellen Stand des Vote-Sheets würde Tally mit alten Zahlen weiterzählen
+        # und sie später ins Sheet schreiben. Lieber warten, bis Google wieder erreichbar ist.
+        log.warning("Vote-Sheet zum Umschalten nicht lesbar: %s", e)
+        return _gl_err(ValueError("Dein Vote-Sheet ist gerade nicht erreichbar. Ohne seinen aktuellen Stand "
+                                  f"schaltet Tally nicht um, damit keine Votes verloren gehen. ({e})"))
     diff = _vote_diff(standings) if standings is not None else None
     report = {"mode": mode, "diff": diff, "has_output": bool(out), "output_is_vote_sheet": output_is_vote_sheet,
               "sheet_configured": standings is not None}
@@ -2150,7 +2220,7 @@ async def gamelist_mode(payload: dict):
             await vs.sheets.update_games_cache()
         except Exception:  # noqa: BLE001
             pass
-        log.info("Vote-Liste (Beta): Votes zählt wieder das Google-Sheet.")
+        log.info("Vote-Liste (Beta): Votes zählt wieder das Google Sheet.")
     return {"ok": True, **report}
 
 
@@ -2191,7 +2261,7 @@ async def gamelist_output_layout(payload: dict):
 async def gamelist_output_template(payload: dict):
     url = (payload.get("url") or "").strip()
     if not url:
-        return _gl_err(ValueError("Füge den Link zu deiner leeren Google-Tabelle ein."))
+        return _gl_err(ValueError("Füge den Link zu deinem leeren Google Sheet ein."))
     try:
         out = await asyncio.to_thread(gamesync.setup_template, state.cfg, url)
     except ValueError as e:
