@@ -2711,3 +2711,92 @@ iframe { color-scheme: normal; }
 .hb-rank.t1 { background: none; --rb: linear-gradient(120deg, #34d6c6, #4a9eff 45%, #8b7bff); }
 .hb-rank.t2 { background: none; --rb: linear-gradient(120deg, #8b7bff, #b678ea 50%, #e46fd1); }
 .hb-rank.t3 { background: none; --rb: linear-gradient(120deg, #e46fd1, #f287a2 50%, #ff9a63); }
+
+/* Platz-Plaketten einheitlich: Glas in der Farbe des eigenen Balkens,
+   feiner Rand, Zahl in derselben Farbe (statt farbig/grau nach Platz) */
+.hb-rank { color: var(--rc, var(--muted)); text-shadow: 0 0 10px color-mix(in srgb, var(--rc, #8b7bff) 45%, transparent); }
+.hb-rank::before { background: linear-gradient(120deg, color-mix(in srgb, var(--rc, #8b7bff) 26%, transparent),
+    color-mix(in srgb, var(--rc, #8b7bff) 10%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc, #8b7bff) 55%, transparent); }
+[data-theme="light"] .hb-rank { color: color-mix(in srgb, var(--rc, #8b7bff) 72%, #10182a); text-shadow: none; }
+
+/* ===== Platz und Balken als ein Element: Plakette = erstes, breiteres Segment ===== */
+.chart.bars .hbar-row { grid-template-columns: minmax(0, 1fr) auto; column-gap: .8rem; row-gap: .4rem; }
+.hb-line { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; min-width: 0; }
+.hb-line .hbar-track, .hb-line .lbar { flex: 1 1 auto; min-width: 0; margin: 0; }
+/* gleiche Höhe wie die Segmente, gleiche Neigung (20°) */
+.hb-line .hbar-track, .hb-line .lbar, .hb-line .hb-rank { height: 16px; }
+.hb-line .hb-rank { width: 2.35rem; font-size: .68rem; letter-spacing: .3px; margin-right: 1px; }
+.hb-line .hb-rank::before { inset: 0 3px; border-radius: 3px; }
+.hb-line .hb-rank.sm { width: 2.1rem; font-size: .64rem; }
+/* Segment-Kachel für 16 px Höhe mit derselben Neigung wie die Plakette */
+.hb-line .hbar-track, .hb-line .lbar {
+  --seg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='16' viewBox='0 0 11 16' preserveAspectRatio='none'%3E%3Cpath d='M5.8 0H12.8L7 16H0Z M-5.2 0H1.8L-4 16H-11Z'/%3E%3C/svg%3E");
+  -webkit-mask: var(--seg) 0 0 / 11px 100% repeat-x; mask: var(--seg) 0 0 / 11px 100% repeat-x;
+  clip-path: polygon(5.8px 0, 100% 0, 100% 100%, 0 100%); }
+.hb-line .hbar-fill, .hb-line .lbar span { clip-path: polygon(0 0, 100% 0, calc(100% - 5.8px) 100%, 0 100%); }
+.legend .hb-line { margin-top: .45rem; }
+/* Abstand Plakette → erstes Segment so groß wie zwischen den Segmenten (4 px) */
+.hb-line { gap: 0; }
+.hb-line .hb-rank { margin-right: -2px; }
+
+/* ===== Haken: Plakette so hoch wie Name + Balken, Balken läuft unten aus ihr heraus ===== */
+.hk { --bh: 16px; --top: 1.3rem; --rg: .4rem; --H: calc(var(--top) + var(--rg) + var(--bh)); --sl: calc(var(--H) * .364);
+  display: grid !important; grid-template-columns: 2.9rem minmax(0, 1fr) auto; grid-template-rows: var(--top) var(--bh);
+  row-gap: var(--rg); column-gap: 0; align-items: center; }
+.chart.bars .hbar-row.hk { grid-template-columns: 2.9rem minmax(0, 1fr) auto; max-height: none; }
+.hk > .hb-rank { grid-column: 1; grid-row: 1 / 3; width: auto; height: auto; align-self: stretch; margin: 0;
+  font-size: .82rem; letter-spacing: .4px; justify-content: center; }
+/* Schräge um die Unterkante: unten bleibt die Kante, wo der Balken ansetzt */
+.hk > .hb-rank::before { inset: 0 var(--sl) 0 0; transform-origin: bottom; border-radius: 5px; }
+.hk > .hb-rank > span { position: relative; left: calc(var(--sl) / 2 - var(--sl) / 2); }
+.hk > .hbar-label, .hk > .lrow { grid-column: 2; grid-row: 1; padding-left: .2rem; min-width: 0; }
+.hk > .hbar-val { grid-column: 3; grid-row: 1; padding-left: .8rem; }
+.hk > .lrow { grid-column: 2 / 4; }
+/* Balken setzt im Segment-Abstand (4 px) an der Unterkante der Plakette an */
+.hk > .hbar-track, .hk > .lbar { grid-column: 2 / 4; grid-row: 2; height: var(--bh); margin: 0 0 0 calc(4px - var(--sl)); min-width: 0;
+  --seg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='16' viewBox='0 0 11 16' preserveAspectRatio='none'%3E%3Cpath d='M5.8 0H12.8L7 16H0Z M-5.2 0H1.8L-4 16H-11Z'/%3E%3C/svg%3E");
+  -webkit-mask: var(--seg) 0 0 / 11px 100% repeat-x; mask: var(--seg) 0 0 / 11px 100% repeat-x;
+  clip-path: polygon(5.8px 0, 100% 0, 100% 100%, 0 100%); }
+.hk > .hbar-track .hbar-fill, .hk > .lbar span { clip-path: polygon(0 0, 100% 0, calc(100% - 5.8px) 100%, 0 100%); }
+/* Plakette etwas kräftiger, damit sie mit dem farbigen Balken eine Form bildet */
+.hk > .hb-rank::before { background: linear-gradient(160deg, color-mix(in srgb, var(--rc) 42%, transparent),
+    color-mix(in srgb, var(--rc) 22%, transparent)); }
+.hk > .hb-rank { color: #fff; text-shadow: 0 0 10px color-mix(in srgb, var(--rc) 70%, transparent); }
+[data-theme="light"] .hk > .hb-rank { color: color-mix(in srgb, var(--rc) 75%, #10182a); }
+.legend .li.hk { padding: .42rem .6rem .5rem; }
+/* stärker als die allgemeinen Balken-Regeln (sonst greift der Anschluss nicht) */
+.hk.hk > .hbar-track, .hk.hk > .lbar { margin: 0 0 0 calc(4px - var(--sl)); height: var(--bh); }
+/* Anschluss per Verschieben statt negativem Rand (den das Grid hier nicht nach links auflöst) */
+.hk.hk > .hbar-track, .hk.hk > .lbar { margin: 0; position: relative; left: calc(4px - var(--sl));
+  width: calc(100% + var(--sl) - 4px); }
+.hbar-row.hk, .legend .li.hk { column-gap: 0 !important; }
+.hk > .hbar-val { padding-left: .8rem; }
+.legend .li.hk { grid-template-columns: 2.9rem minmax(0, 1fr) auto !important; }
+/* Plakette = Anfang des Balkens: voll gefüllt in der Startfarbe des Verlaufs,
+   ohne Rand, mit demselben Schein wie die Segmente; der Verlauf läuft im Balken weiter */
+.hk > .hb-rank { filter: drop-shadow(0 0 6px var(--rc)) brightness(1.08); color: #08111f; text-shadow: none; }
+.hk > .hb-rank::before { background: var(--rc); box-shadow: none; border-radius: 3px; }
+.hk > .hb-rank::after { content: ""; position: absolute; inset: 0 var(--sl) 0 0; z-index: -1; border-radius: 3px;
+  transform: skewX(-20deg); transform-origin: bottom; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,.22), transparent 55%); }
+[data-theme="light"] .hk > .hb-rank { color: #fff; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--rc) 60%, transparent)); }
+/* Schein der Plakette so dezent wie bei den Segmenten (größere Fläche leuchtet sonst stärker) */
+.hk > .hb-rank { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--rc) 55%, transparent)); }
+
+/* Voter-Tabelle: Platz + Name + Anteil als Haken-Balken in der ersten Spalte */
+.voters-scroll th:first-child, .voters-scroll td.vuser { width: auto; min-width: 15rem; }
+.voters-scroll td.vuser { padding-right: 1.4rem; }
+.vhk { --top: 1.15rem; --rg: .3rem; --bh: 12px; }
+.vhk > .hbar-label { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vhk > .hbar-val { font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vhk > .hb-rank { font-size: .74rem; }
+.vhk.hk > .hbar-track {
+  --seg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='12' viewBox='0 0 9 12' preserveAspectRatio='none'%3E%3Cpath d='M4.4 0H10L5.6 12H0Z M-4.6 0H1L-3.4 12H-9Z'/%3E%3C/svg%3E");
+  -webkit-mask-size: 9px 100%; mask-size: 9px 100%; clip-path: polygon(4.4px 0, 100% 0, 100% 100%, 0 100%); }
+.vhk.hk > .hbar-track .hbar-fill { clip-path: polygon(0 0, 100% 0, calc(100% - 4.4px) 100%, 0 100%); transition: none; }
+/* Votes klein hinter dem Namen statt eigener Spalte */
+.vhk > .hbar-label { font-weight: 400; display: flex; align-items: baseline; gap: .5rem; }
+.vhk > .hbar-label b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vhk .vcount { flex: none; font-size: .74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.voters-scroll td.vuser { width: 44%; }

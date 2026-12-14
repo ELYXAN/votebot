@@ -201,15 +201,15 @@ function renderBars(el, items, opts = {}) {
   const fills = [];
   data.forEach((d, i) => {
     const row = document.createElement("div");
-    row.className = "hbar-row" + (intro ? " intro" : "");
+    row.className = "hbar-row hk" + (intro ? " intro" : "");
     row.style.setProperty("--i", i);
     const pct = Math.max((d.votes / max) * 100, 2);
     next[d.name] = pct;
     const rank = i + 1;
     const from = prev[d.name] != null ? prev[d.name] : 0;
-    // Platz als schräge Plakette („01“), passend zu den Segmenten; 1-3 farbig
+    // Platz als erstes, breiteres Segment des Balkens („01“), gleiche Höhe und Neigung
     row.innerHTML = `
-      <span class="hb-rank${rank <= 3 ? ` top t${rank}` : ""}"><span>${String(rank).padStart(2, "0")}</span></span>
+      <span class="hb-rank" style="--rc:${rainbowAt(0)}"><span>${String(rank).padStart(2, "0")}</span></span>
       <span class="hbar-label" title="${escC(d.name)}">${escC(d.name)}</span>
       <span class="hbar-val">${Number(d.votes).toLocaleString("de-DE")}</span>
       <div class="hbar-track"><div class="hbar-fill" style="width:${from}%;--c:${rainbowAt(pct / 100)};--gw:${(10000 / pct).toFixed(1)}%"></div></div>`;
@@ -253,20 +253,26 @@ function renderVoters(el, voters) {
     return;
   }
 
+  // Anteil jedes Voters am Session-Gewicht, als Haken-Balken wie bei den Spielen
+  const wSum = Math.max(1, rows.reduce((t, r) => t + r.weight, 0));
   const body = rows.map((r, i) => {
     const games = Object.entries(r.games).sort((a, b) => b[1] - a[1])
       .map(([g, w]) => `<span class="gchip">${escC(g)} <b>${w}</b></span>`).join(" ");
-    return `<tr style="--i:${i}">
-      <td><span class="hb-rank sm${i < 3 ? ` top t${i + 1}` : ""}"><span>${String(i + 1).padStart(2, "0")}</span></span></td>
-      <td class="vuser">${escC(r.user)}</td>
-      <td style="text-align:right">${r.count}</td>
-      <td style="text-align:right">${r.weight}</td>
+    const share = r.weight / wSum * 100;
+    const pct = Math.max(share, 2);
+    return `<tr style="--i:${i}" title="${escC(r.user)}: ${r.count} ${r.count === 1 ? "Vote" : "Votes"}, Gewicht ${r.weight.toLocaleString("de-DE")}">
+      <td class="vuser"><div class="hk vhk">
+        <span class="hb-rank" style="--rc:${rainbowAt(0)}"><span>${String(i + 1).padStart(2, "0")}</span></span>
+        <span class="hbar-label"><b>${escC(r.user)}</b><span class="vcount">${r.count} ${r.count === 1 ? "Vote" : "Votes"}</span></span>
+        <span class="hbar-val">${share.toLocaleString("de-DE", { minimumFractionDigits: share < 10 ? 1 : 0, maximumFractionDigits: share < 10 ? 1 : 0 })} %</span>
+        <div class="hbar-track"><div class="hbar-fill" style="width:${pct}%;--c:${rainbowAt(pct / 100)};--gw:${(10000 / pct).toFixed(1)}%"></div></div>
+      </div></td>
       <td class="vgames"><div>${games}</div></td>
     </tr>`;
   }).join("");
 
   el.innerHTML = `<table class="${_intro(el) ? "intro" : ""}">
-    <tr><th>#</th><th>User</th><th style="text-align:right">Votes</th><th style="text-align:right">Gewicht</th><th>Spiele</th></tr>
+    <tr><th>Voter · Anteil am Gewicht</th><th>Spiele</th></tr>
     ${body}
   </table>`;
 }
@@ -383,9 +389,9 @@ function renderRewardDonut(el, byReward) {
 
   const legend = arcs.map((a, i) => {
     const grad = a.css;
-    return `<div class="li" data-i="${i}">
+    return `<div class="li hk" data-i="${i}">
+       <span class="hb-rank" style="--rc:${a.c0}"><span>${String(i + 1).padStart(2, "0")}</span></span>
        <div class="lrow">
-         <span class="hb-rank sm${i < 3 ? ` top t${i + 1}` : ""}"><span>${String(i + 1).padStart(2, "0")}</span></span>
          <span class="ln" title="${escC(a.name)}">${escC(a.name)}</span>
          <span class="lv">${a.val}</span>
          <span class="lp">${a.pct}</span>
