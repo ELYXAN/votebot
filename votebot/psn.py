@@ -86,6 +86,12 @@ KEEPALIVE_EVERY = 6 * 3600    # so oft prüft Tally, ob eine Erneuerung fällig 
 # ablehnt, betrifft das nie alle Konten am selben Tag.
 RENEW_STAGGER = 2 * 86400
 RENEW_MIN_GAP = 86400         # frühestens einen Tag nach der letzten Erneuerung wieder
+# Seit Ende 2026 gibt Sony oft nur ~10 Tage pro Anmeldung. Bei so kurzen Laufzeiten richtet sich
+# der Zeitpunkt nach der gemeldeten Laufzeit: neu anmelden, wenn noch SHORT_SHARE davon übrig ist,
+# je Konto um SHORT_STAGGER der Laufzeit versetzt (10 Tage -> 3,5 / 4 / 4,5 … Tage vor Ablauf).
+SHORT_LIFETIME = 30 * 86400
+SHORT_SHARE = 0.35
+SHORT_STAGGER = 0.05
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 TYPES = ("platinum", "gold", "silver", "bronze")
 LEGACY = {"PS3", "PSVITA"}
@@ -97,6 +103,10 @@ class PSNError(Exception):
 
 class PSNAuthError(PSNError):
     """Anmeldung abgelaufen oder NPSSO ungültig - neuer Token nötig."""
+
+
+class PSNWrongAccount(PSNError):
+    """Beim Erneuern wurde der Token eines anderen Kontos eingefügt."""
 
 
 class PSNPrivateError(PSNError):
@@ -197,7 +207,8 @@ class PSNClient:
         self._save = save
         self.key = key                    # Platz in der Config: "psn" (Tracker) oder "psn_helper" (Community)
         # Erneuerung so lange vor Ablauf; ``stagger`` (0, 1, 2 …) versetzt die Konten gegeneinander.
-        self.renew_before = RENEW_BEFORE + max(0, stagger) * RENEW_STAGGER
+        self.stagger = max(0, stagger)
+        self.renew_before = RENEW_BEFORE + self.stagger * RENEW_STAGGER
         self._access = ""
         self._access_exp = 0.0
         self._lock = asyncio.Lock()       # Token-Erneuerung nur einmal gleichzeitig
@@ -239,6 +250,25 @@ class PSNClient:
         return {**out, "expires_at": float(exp), "days_left": max(0, int(left // 86400)), "expired": expired,
                 "warn": bool(self.renew_error) or (left < RENEW_BEFORE and not auto)}
 
+    def _npsso_info(self) -> str:
+        """Alter und Nutzungen des gespeicherten NPSSO (fürs Log, um Sonys Grenze zu finden)."""
+        at = float(self.conf.get("npsso_at") or 0)
+        age = f"{(time.time() - at) / 86400:.1f} Tage alt" if at else "Alter unbekannt"
+        return f"Token {age}, {int(self.conf.get('npsso_uses') or 0)}× wiederverwendet"
+
+    def _npsso_reused(self) -> None:
+        self.conf["npsso_uses"] = int(self.conf.get("npsso_uses") or 0) + 1
+        self.conf["renewed_at"] = time.time()
+        self.renew_error = ""
+        self._save(self.cfg)
+
+    def renew_threshold(self) -> float:
+        """Restlaufzeit, ab der Tally sich mit dem gespeicherten NPSSO neu anmeldet."""
+        life = float(self.conf.get("refresh_lifetime") or 0)
+        if life and life < SHORT_LIFETIME:
+            return min(self.renew_before, life * (SHORT_SHARE + self.stagger * SHORT_STAGGER))
+        return self.renew_before
+
     async def keep_alive(self) -> str:
         """Anmeldung rechtzeitig vor Ablauf über den NPSSO erneuern.
         Gibt "ok", "renewed", "failed" oder "unlinked" zurück."""
@@ -246,7 +276,7 @@ class PSNClient:
             return "unlinked"
         exp = float(self.conf.get("refresh_expires_at") or 0)
         left = exp - time.time()
-        if left > self.renew_before:
+        if left > self.renew_threshold():
             return "ok"
         # Früh erneuert (Versatz) und Sony gibt kürzer gültige Anmeldungen: nicht ständig neu
         # anmelden, sondern erst wieder, wenn der normale Abstand vor Ablauf erreicht ist.
@@ -261,17 +291,17 @@ class PSNClient:
                 await self._login_npsso(npsso)
         except PSNAuthError:
             self.renew_error = ("Sony hat die automatische Erneuerung abgelehnt (der gespeicherte Token ist "
-                                "abgelaufen). Bitte einmal unter „PSN-Konto“ neu verknüpfen.")
-            log.warning("PSN-Anmeldung konnte nicht automatisch erneuert werden - bitte neu verknüpfen.")
+                                "abgelaufen). Bitte unter Einstellungen → PSN-Anmeldungen einen frischen einfügen.")
+            log.warning("PSN-Anmeldung von %s konnte nicht automatisch erneuert werden (%s) - bitte frischen "
+                        "Token einfügen.", self.conf.get("login_online_id") or self.key, self._npsso_info())
             return "failed"
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             log.info("PSN-Anmeldung: Erneuerung gerade nicht möglich (%s), neuer Versuch später.", type(e).__name__)
             return "failed"
-        self.renew_error = ""
-        self.conf["renewed_at"] = time.time()
-        self._save(self.cfg)
+        self._npsso_reused()
         until = time.strftime("%d.%m.%Y", time.localtime(float(self.conf.get("refresh_expires_at") or 0)))
-        log.info("PSN-Anmeldung automatisch erneuert (gültig bis ca. %s).", until)
+        log.info("PSN-Anmeldung von %s automatisch erneuert (gültig bis ca. %s, %s).",
+                 self.conf.get("login_online_id") or self.key, until, self._npsso_info())
         return "renewed"
 
     def start_keepalive(self) -> None:
@@ -315,6 +345,9 @@ class PSNClient:
                                "kopieren (Strg+C) und hier einfügen.")
         async with self._lock:
             await self._login_npsso(npsso)
+        if self.conf.get("npsso") != npsso:
+            self.conf["npsso_at"] = time.time()      # seit wann dieser Token gespeichert ist
+            self.conf["npsso_uses"] = 0              # wie oft Tally sich damit schon neu angemeldet hat
         self.conf["npsso"] = npsso
         self.renew_error = ""
         me = await self.me()
@@ -324,8 +357,35 @@ class PSNClient:
         log.info("PSN verbunden (Konto: %s).", me.get("online_id") or "unbekannt")
         return me
 
+    async def renew(self, npsso: str) -> dict:
+        """Anmeldung mit einem frisch kopierten NPSSO erneuern. Gehört der Token zu einem
+        anderen Konto (leicht passiert bei mehreren Konten hintereinander), bleibt die
+        bisherige Anmeldung unangetastet und es gibt einen ``PSNWrongAccount``."""
+        tmp = PSNClient({self.key: {}}, lambda c: None, key=self.key)
+        tmp.session_factory, tmp._cid = self.session_factory, self._cid
+        me = await tmp.link(npsso)
+        want = self.conf.get("login_account_id") or ""
+        if want and me.get("account_id") != want:
+            got, name = me.get("online_id") or "ein anderes Konto", self.conf.get("login_online_id") or "das bisherige"
+            raise PSNWrongAccount(
+                f"Das ist der Token von {got}, nicht von {name}. Du bist im Browser noch mit dem falschen Konto "
+                f"angemeldet: Alle privaten Fenster schließen, neu öffnen und mit {name} anmelden.")
+        for k in ("npsso", "npsso_at", "refresh_token", "refresh_expires_at", "refresh_lifetime",
+                  "login_online_id", "login_account_id"):
+            if tmp.conf.get(k):
+                self.conf[k] = tmp.conf[k]
+        self.conf["npsso_uses"] = 0
+        self.conf["renewed_at"] = time.time()
+        self._access, self._access_exp = tmp._access, tmp._access_exp
+        self.renew_error = ""
+        self._save(self.cfg)
+        until = time.strftime("%d.%m.%Y", time.localtime(float(self.conf.get("refresh_expires_at") or 0)))
+        log.info("PSN-Anmeldung von %s erneuert (gültig bis ca. %s).", me.get("online_id") or self.key, until)
+        return me
+
     def unlink(self) -> None:
-        for k in ("npsso", "refresh_token", "refresh_expires_at", "login_online_id", "login_account_id", "renewed_at"):
+        for k in ("npsso", "npsso_at", "npsso_uses", "refresh_token", "refresh_expires_at", "refresh_lifetime", "login_online_id",
+                  "login_account_id", "renewed_at"):
             self.conf.pop(k, None)
         self._access, self._access_exp = "", 0.0
         self._ids.clear()
@@ -368,6 +428,17 @@ class PSNClient:
             self.conf["refresh_token"] = body["refresh_token"]
             self.conf["refresh_expires_at"] = now + int(body.get("refresh_token_expires_in") or 5_000_000)
             self._save(self.cfg)
+        # Wie lange Sony die Anmeldung gelten lässt (nur Laufzeiten, keine Tokens): Grundlage, um
+        # zu verstehen, warum manche Konten nach Tagen statt Monaten ablaufen.
+        rt = body.get("refresh_token_expires_in")
+        if rt and data.get("grant_type") == "authorization_code":
+            self.conf["refresh_lifetime"] = int(rt)
+            self._save(self.cfg)
+        log.log(logging.INFO if data.get("grant_type") == "authorization_code" else logging.DEBUG,
+                "PSN-Anmeldung %s (%s): Sony meldet Laufzeit %s.",
+                self.conf.get("login_online_id") or self.key,
+                "neu angemeldet" if data.get("grant_type") == "authorization_code" else "Token erneuert",
+                f"{int(rt) / 86400:.1f} Tage" if rt else "ohne Angabe (Tally nimmt ~58 Tage an)")
 
     async def _token(self, force: bool = False) -> str:
         async with self._lock:
@@ -384,7 +455,16 @@ class PSNClient:
             npsso = self.conf.get("npsso")
             if not npsso:
                 raise PSNAuthError("Noch kein PSN-Konto verbunden.")
-            await self._login_npsso(npsso)
+            try:
+                await self._login_npsso(npsso)
+            except PSNAuthError:
+                log.warning("PSN-Anmeldung von %s abgelaufen, Sony nimmt den gespeicherten Token nicht mehr an (%s).",
+                            self.conf.get("login_online_id") or self.key, self._npsso_info())
+                raise
+            # Anmeldung war abgelaufen, der gespeicherte NPSSO hat aber noch gereicht.
+            self._npsso_reused()
+            log.info("PSN-Anmeldung von %s war abgelaufen und wurde mit dem gespeicherten Token erneuert (%s).",
+                     self.conf.get("login_online_id") or self.key, self._npsso_info())
             return self._access
 
     # --- Sicherheitsgrenze ----------------------------------------------------

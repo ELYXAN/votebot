@@ -3002,6 +3002,14 @@ iframe { color-scheme: normal; }
 .pc-queue .li-pill { margin-right: .15rem; }
 
 .pc-x-list { margin-top: .7rem; }
+.psl-name { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.psl-opt { opacity: .75; }
+.psl-steps { padding: 0 1.15rem 1rem; border-bottom: 1px solid var(--edge-soft); }
+.psl-steps:last-child { border-bottom: 0; }
+.psl-row:has(+ .psl-steps:not(.hidden)) { border-bottom: 0; }
+.psl-row:nth-last-child(2):has(+ .psl-steps.hidden) { border-bottom: 0; }
+.psl-missing { margin-top: .8rem; }
+.psl-missing a { color: var(--accent-soft); }
 .pc-accs { display: grid; gap: .8rem; }
 .pc-accs-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .35rem; }
 .pc-accs-name { display: flex; align-items: center; gap: .45rem; min-width: 0; }

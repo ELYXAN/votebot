@@ -315,6 +315,7 @@ async def api_state():
     pub["overlay_quiet"] = _overlay_quiet()
     pub["vote_list_missing"] = state.bot.vote_list_missing()
     pub["psn_token"] = state.psn.token_status()
+    pub["psn_logins_due"] = [r for r in _psn_logins() if r["due"] and not r["optional"]]
     pub["stream_auto"] = state.streamwatch.status()
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
@@ -1776,6 +1777,61 @@ async def psn_unlink():
     return {"ok": True}
 
 
+# --- PSN-Anmeldungen (Einstellungen → PSN-Anmeldungen) ----------------------------
+LOGIN_DUE_DAYS = 3      # ohne automatische Erneuerung: so lange vor Ablauf gilt eine Anmeldung als fällig
+
+
+def _psn_clients() -> list[tuple]:
+    """(Konto, Rolle, wofür, optional) aller PSN-Plätze in Tally."""
+    out = [(state.psn, "Trophy-Tracker", "Trophy-Tracker" + ("" if state.psn_helper.linked else
+                                                              " und PSN-Community"), False),
+           (state.psn_helper, "Community", "Chat-Befehle, Verknüpfen und Trophäen-Archiv", False)]
+    out += [(c, f"Archiv {i}", "lädt nur das Trophäen-Archiv mit", True)
+            for i, c in enumerate([c for c in state.psn_extras if c.linked], 1)]
+    return out
+
+
+def _psn_logins() -> list[dict]:
+    rows = []
+    for c, role, what, optional in _psn_clients():
+        if not c.linked:
+            continue
+        t = c.token_status()
+        left = t["days_left"]
+        # Fällig ist nur, was Tally nicht selbst erneuern kann: Sony gibt oft nur ~10 Tage, Tally meldet
+        # sich dann mit dem gespeicherten Token neu an. Handarbeit erst, wenn das scheitert.
+        due = bool(t["expired"] or t["renew_error"]
+                   or (not t["auto_renew"] and left is not None and left < LOGIN_DUE_DAYS))
+        rows.append({"key": c.key, "role": role, "what": what, "optional": optional,
+                     "online_id": c.conf.get("login_online_id") or "", "renewed_at": c.conf.get("renewed_at"),
+                     "npsso_at": c.conf.get("npsso_at"), "npsso_uses": int(c.conf.get("npsso_uses") or 0),
+                     "renew_at": (t["expires_at"] - c.renew_threshold())
+                     if t["expires_at"] and t["auto_renew"] else None, **t, "due": due})
+    return rows
+
+
+@app.get("/api/psn/logins")
+async def psn_logins():
+    return {"logins": _psn_logins(), "due_days": LOGIN_DUE_DAYS,
+            "missing": [{"role": r, "where": w} for r, w, ok in (
+                ("Trophy-Tracker", "#tracker/account", state.psn.linked),
+                ("Community", "#community/viewers", state.psn_helper.linked)) if not ok]}
+
+
+@app.post("/api/psn/logins/{key}/renew")
+async def psn_login_renew(key: str, payload: dict):
+    client = next((c for c, *_ in _psn_clients() if c.key == key and c.linked), None)
+    if client is None:
+        return JSONResponse({"error": "Dieses Konto ist nicht (mehr) verbunden."}, status_code=404)
+    try:
+        await client.renew(payload.get("npsso") or "")
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+    if client is state.psn:
+        state.tracker.start()
+    return {"ok": True, "logins": _psn_logins()}
+
+
 # --- PSN-Community ----------------------------------------------------------------
 @app.post("/api/community/account")
 async def community_account_link(payload: dict):
@@ -2982,6 +3038,7 @@ def _full_status() -> dict:
     pub["overlay_quiet"] = _overlay_quiet()
     pub["vote_list_missing"] = state.bot.vote_list_missing()
     pub["psn_token"] = state.psn.token_status()
+    pub["psn_logins_due"] = [r for r in _psn_logins() if r["due"] and not r["optional"]]
     pub["stream_auto"] = state.streamwatch.status()
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.

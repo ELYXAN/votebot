@@ -79,7 +79,7 @@
 
       <div class="banner warn hidden" id="psn-token-warn">
         <div class="grow" id="psn-token-txt"></div>
-        <a href="#tracker/account" class="pill">Neu verknüpfen →</a>
+        <a href="#settings/psn" class="pill">Erneuern →</a>
       </div>
 
       <div class="banner bday hidden" id="bday-banner">
@@ -1868,6 +1868,7 @@
             <button data-pane="ai" role="tab">AI-Chat</button>
             <button data-pane="app" role="tab">App &amp; Updates</button>
             <button data-pane="backup" role="tab">Datensicherung</button>
+            <button data-pane="psn" role="tab">PSN-Anmeldungen</button>
           </nav>
 
           <div class="settings-body">
@@ -2007,6 +2008,13 @@
             </div>
 
             <!-- Datensicherung -->
+            <div class="pane" data-pane="psn" hidden>
+              <p class="pane-desc">Sony lässt eine PSN-Anmeldung nur etwa 10 Tage gelten. Tally meldet sich davor mit dem gespeicherten Token selbst neu an, du musst nichts tun. Erst wenn Sony diesen Token nicht mehr annimmt, braucht das Konto einen frischen: Dann wird es hier rot und oben erscheint ein Hinweis. Zusatzkonten fürs Archiv sind optional: Läuft eins ab, lädt das Archiv nur langsamer.</p>
+              <div class="dc-off"><span class="tr-tip-icon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.2v.3"/></svg></span><div><b>Mehrere Konten nacheinander?</b> Alle privaten Fenster (Inkognito) teilen sich <i>eine</i> Anmeldung. Schließe nach jedem Konto alle privaten Fenster, bevor du dich mit dem nächsten anmeldest, oder nutze getrennte Browser-Profile. Fügst du trotzdem den Token des falschen Kontos ein, merkt Tally das und ändert nichts.</div></div>
+              <div class="set-list" id="psl-list"></div>
+              <p class="pane-desc psl-missing" id="psl-missing"></p>
+            </div>
+
             <div class="pane" data-pane="backup" hidden>
               <p class="pane-desc">Sichert alle Tally-Daten als ZIP-Datei: Einstellungen, PSN-Verknüpfungen samt Trophäen-Archiv, Geburtstage, Death Counter, Spielvorschläge, Verlauf und Sheet-Sicherungen. Liegt der Ordner in OneDrive, Google Drive oder Dropbox, übersteht die Sicherung auch eine Neuinstallation von Windows.</p>
               <h3 class="sec-title">Automatisch</h3>
@@ -2094,6 +2102,7 @@
   <script src="/static/discord.js"></script>
   <script src="/static/community.js"></script>
   <script src="/static/databackup.js"></script>
+  <script src="/static/psn-logins.js"></script>
   <script src="/static/gamelist.js"></script>
   <script src="/static/app.js"></script>
 </body>

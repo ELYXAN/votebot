@@ -212,7 +212,7 @@ def test_warning_only_when_renewal_fails():
                        "refresh_expires_at": time.time() + 3 * 86400}, rejected)
     assert run(c.keep_alive()) == "failed"
     st = c.token_status()
-    assert st["warn"] and "neu verknüpfen" in st["renew_error"]
+    assert st["warn"] and "PSN-Anmeldungen" in st["renew_error"]
 
 
 def test_without_npsso_warns_a_week_before():

@@ -340,12 +340,17 @@ function applyStatus(s) {
   $("cmd-warn").classList.toggle("hidden",
     !cmdOn || !(s.status && s.status.chat) || (s.status.chat_read_scope && cmdState !== "missing_scope"));
   setText("cmd-state", !cmdOn ? "" : ({ live: "· aktiv", connecting: "· verbindet…", missing_scope: "· Berechtigung fehlt" }[cmdState] || ""));
-  // PSN-Anmeldung läuft bald ab (Trophy-Tracker) - rechtzeitig neu verknüpfen.
-  const pt = s.psn_token || {};
-  $("psn-token-warn").classList.toggle("hidden", !pt.warn);
-  if (pt.warn) setText("psn-token-txt", pt.expired
-    ? "Die PSN-Anmeldung für den Trophy-Tracker ist abgelaufen und ließ sich nicht automatisch erneuern. Bitte unter Trophy-Tracker → PSN-Konto neu verknüpfen (dauert eine Minute)."
-    : `Tally konnte die PSN-Anmeldung für den Trophy-Tracker nicht automatisch erneuern. Sie läuft ${pt.days_left === 0 ? "heute" : pt.days_left === 1 ? "morgen" : `in ${pt.days_left} Tagen`} ab – bitte einmal neu verknüpfen, damit der Tracker nicht mitten im Stream ausfällt.`);
+  // PSN-Anmeldung (Tracker oder Community) läuft bald ab: unter Einstellungen → PSN-Anmeldungen erneuern.
+  const due = s.psn_logins_due || [];
+  $("psn-token-warn").classList.toggle("hidden", !due.length);
+  if (due.length) {
+    const who = r => `${r.online_id || r.role} (${r.role})`;
+    const when = r => r.expired ? "ist abgelaufen" : r.days_left === 0 ? "läuft heute ab"
+      : r.days_left === 1 ? "läuft morgen ab" : `läuft in ${r.days_left} Tagen ab`;
+    setText("psn-token-txt", due.length === 1
+      ? `Die PSN-Anmeldung von ${who(due[0])} ${when(due[0])}. Einmal erneuern dauert etwa eine halbe Minute.`
+      : `${due.length} PSN-Anmeldungen laufen bald ab: ${due.map(r => `${who(r)} ${when(r)}`).join(", ")}.`);
+  }
   // Auto-Start bei Streamstart: Status unter dem Schalter
   const sa = s.stream_auto || {};
   setText("set-stream-status", !(sa.start || sa.stop) ? ""
