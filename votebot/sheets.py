@@ -291,6 +291,8 @@ class GoogleSheets:
     async def update_games_cache(self) -> None:
         """Liest das ganze Blatt (ein Aufruf): Spielnamen für das Matching und
         die Zusatzspalten für !info."""
+        if self.worksheet is None:
+            return
         def _do():
             header, rows, _clean, _used = self._read_table()
             return header, rows
@@ -326,6 +328,8 @@ class GoogleSheets:
         verbuchten Vote direkt aktualisiert. So lösen mehrere offene Dashboards
         oder das Neuladen nach einem Vote keinen eigenen Sheets-Abruf aus.
         ``fresh=True`` erzwingt das Lesen aus dem Sheet."""
+        if self.worksheet is None:
+            return []           # (noch) kein Sheet verbunden
         if (not fresh and self._standings is not None
                 and time.time() - self._standings_at < STANDINGS_TTL):
             return [dict(r) for r in self._standings]

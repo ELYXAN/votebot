@@ -218,13 +218,16 @@ class VoteBot:
 
     # --- Lebenszyklus ----------------------------------------------------
     def start_blocker(self) -> str | None:
-        """Warum der Bot gerade nicht starten kann, oder None."""
+        """Warum der Bot gerade nicht starten kann, oder None. Eine Vote-Liste ist
+        dafür nicht nötig: ohne sie laufen alle anderen Funktionen (Chat-Befehle,
+        YouTube, Death Counter …), nur Votes werden erstattet."""
         if not cfg_mod.is_setup_complete(self.cfg):
             return "Bitte zuerst die Einrichtung abschließen (Twitch-Login)."
-        if not getattr(self.sheets, "tally", False) and not cfg_mod.is_sheets_verified(self.cfg):
-            return ("Noch keine Vote-Liste verbunden. Verbinde ein Google Sheet (Einrichtung → Google Sheet) "
-                    "oder nutze Tallys eigene Liste (Vote-Liste).")
         return None
+
+    def vote_list_missing(self) -> bool:
+        """Weder Google Sheet noch Tallys eigene Liste eingerichtet."""
+        return not getattr(self.sheets, "tally", False) and not cfg_mod.is_sheets_verified(self.cfg)
 
     async def start(self) -> None:
         # Ein zweiter Klick, während der erste Start noch auf Google wartet,
@@ -234,11 +237,15 @@ class VoteBot:
         self.starting = True
         try:
             log.info("Bot wird gestartet...")
-            try:
-                await self.sheets.connect(self.cfg)
-            except Exception as e:  # noqa: BLE001
-                log.error("Google Sheets konnte nicht verbunden werden: %s", e)
-                raise
+            if self.vote_list_missing():
+                log.warning("Keine Vote-Liste eingerichtet: Tally läuft, zählt aber keine Votes. "
+                            "Eingelöste Vote-Belohnungen werden erstattet.")
+            else:
+                try:
+                    await self.sheets.connect(self.cfg)
+                except Exception as e:  # noqa: BLE001
+                    log.error("Google Sheets konnte nicht verbunden werden: %s", e)
+                    raise
         finally:
             self.starting = False
 
@@ -859,6 +866,9 @@ class VoteBot:
             return
 
         if not self.sheets.ready:
+            if self.vote_list_missing():
+                await self._no_vote_list(session, data, user)
+                return
             log.error("Spieleliste nicht verfügbar - Vote von %s nicht verbucht.", user)
             await self._vote_failed(session, data, user, user_input, "")
             return
@@ -1525,6 +1535,20 @@ class VoteBot:
             return True
         log.warning("Einlösung %s konnte bei Twitch nicht %s werden.", vote_id, "storniert" if cancel else "abgehakt")
         return False
+
+    async def _no_vote_list(self, session, data, user) -> None:
+        """Noch keine Vote-Liste eingerichtet (z. B. beim Ausprobieren): erstatten
+        und ehrlich sagen, warum, statt „versuch es gleich noch mal“."""
+        kind, reward_id, vote_id = data["kind"], data.get("reward_id"), data["entry"].get("id")
+        log.info("Vote von %s nicht gezählt: keine Vote-Liste eingerichtet.", user)
+        if kind == "manual" or not reward_id:
+            return
+        refunded = await self._finish_redemption(session, kind, reward_id, vote_id, cancel=True)
+        back = " Deine Kanalpunkte wurden erstattet." if refunded else ""
+        try:
+            await twitch.send_chat_message(session, self.cfg, f"ℹ️ @{user} Votes sind hier gerade noch nicht eingerichtet.{back}")
+        except Exception as e:  # noqa: BLE001
+            log.error("Chat-Hinweis (keine Vote-Liste) fehlgeschlagen: %s", e)
 
     async def _vote_failed(self, session, data, user, user_input, match: str) -> None:
         """Vote ließ sich nicht speichern (Google-Ausfall, Liste nicht bereit):

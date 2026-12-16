@@ -19,6 +19,12 @@ def api_error(code):
     return gspread.exceptions.APIError(Resp())
 
 
+@pytest.fixture(autouse=True)
+def sheet_configured(monkeypatch):
+    """Diese Tests prüfen das Verbinden mit einem eingerichteten Sheet."""
+    monkeypatch.setattr(VoteBot, "vote_list_missing", lambda self: False)
+
+
 def test_second_start_while_connecting_is_ignored(monkeypatch):
     """Klick auf Starten, während der erste Start noch auf Google wartet."""
     bot = VoteBot({"broadcaster": {"login": "x"}})

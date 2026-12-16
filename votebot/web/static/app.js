@@ -323,7 +323,7 @@ function applyStatus(s) {
   }
   const rewards = s.rewards || [];
   if (changed("rewards", rewards)) renderRewards(rewards);
-  renderSetupTodo(s.start_blocker, rewards.length);
+  renderSetupTodo(!!s.vote_list_missing, rewards.length);
 
   // Warnung, wenn der Chat-Account keine Schreib-Berechtigung hat.
   // Anmeldeprobleme, die nur der Nutzer lösen kann (z. B. abgelehntes Client Secret).
@@ -1581,7 +1581,7 @@ setInterval(loadStandings, 20000); // Ranking regelmäßig auffrischen
 // sobald sich etwas anderes ändert).
 function renderSetupTodo(blocker, rewardCount) {
   const parts = [];
-  if (blocker) parts.push('Für Votes braucht Tally eine <b>Vote-Liste</b>: verbinde ein <a href="/setup#sheet">Google Sheet</a> oder nutze Tallys eigene Liste unter <a href="#gamelist">Vote-Liste</a>. Bis dahin lässt sich der Bot nicht starten.');
+  if (blocker) parts.push('Für Votes braucht Tally eine <b>Vote-Liste</b>: verbinde ein <a href="/setup#sheet">Google Sheet</a> oder nutze Tallys eigene Liste unter <a href="#gamelist">Vote-Liste</a>. Bis dahin läuft alles andere normal, nur Votes zählen noch nicht (eingelöste Vote-Belohnungen erstattet Tally).');
   if (!rewardCount) parts.push('Noch zählt <b>keine Kanalpunkte-Belohnung</b> für Tally. Unter <a href="#votes/rewards">Votes → Belohnungen</a> legst du neue an oder lässt deine bestehenden mitzählen.');
   _kpi.noList = !!blocker;
   const key = (blocker ? "l" : "") + (rewardCount ? "" : "r");

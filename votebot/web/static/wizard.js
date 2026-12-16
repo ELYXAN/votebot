@@ -496,7 +496,7 @@ function renderSummary() {
   if (!s.sheets) todo.push('eine <b>Vote-Liste</b>: ein Google Sheet (<a href="#sheet" onclick="gotoStep(4)">jetzt verbinden</a>) oder Tallys eigene Liste unter <a href="/#gamelist">Vote-Liste</a>');
   if (!s.rewards) todo.push('<b>Belohnungen</b>: neue anlegen oder bestehende mitzählen lassen unter <a href="/#votes/rewards">Votes → Belohnungen</a>');
   $("final-todo").innerHTML = todo.length
-    ? `Damit Tally Votes zählt, fehlt noch ${todo.join(" und ")}. Das geht jederzeit später.` : "";
+    ? `Damit Tally Votes zählt, fehlt noch ${todo.join(" und ")}. Das geht jederzeit später, starten kannst du den Bot auch ohne.` : "";
   $("final-todo").classList.toggle("hidden", !todo.length);
   renderExtras();
   renderCommands();

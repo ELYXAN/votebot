@@ -296,6 +296,7 @@ async def api_state():
         "key": "youtube", "message": youtube.problem,
         "action": "Unter Live-Chat → Quellen das YouTube-Konto neu verbinden."}] if youtube.problem else [])
     pub["start_blocker"] = state.bot.start_blocker()
+    pub["vote_list_missing"] = state.bot.vote_list_missing()
     pub["psn_token"] = state.psn.token_status()
     pub["stream_auto"] = state.streamwatch.status()
     pub["update"] = state.updates.state()
@@ -2865,6 +2866,7 @@ def _full_status() -> dict:
         "key": "youtube", "message": youtube.problem,
         "action": "Unter Live-Chat → Quellen das YouTube-Konto neu verbinden."}] if youtube.problem else [])
     pub["start_blocker"] = state.bot.start_blocker()
+    pub["vote_list_missing"] = state.bot.vote_list_missing()
     pub["psn_token"] = state.psn.token_status()
     pub["stream_auto"] = state.streamwatch.status()
     pub["update"] = state.updates.state()

@@ -15,12 +15,14 @@ def test_setup_needs_only_twitch_login():
     assert not cfg_mod.is_setup_complete(cfg)
 
 
-def test_start_blocked_without_vote_list(bot, monkeypatch):
+def test_start_without_vote_list_is_allowed(bot, monkeypatch, fake_twitch):
     monkeypatch.setattr(cfg_mod, "is_setup_complete", lambda c: True)
     monkeypatch.setattr(cfg_mod, "is_sheets_verified", lambda c: False)
-    assert "Vote-Liste" in bot.start_blocker()
-    monkeypatch.setattr(cfg_mod, "is_sheets_verified", lambda c: True)
-    assert bot.start_blocker() is None
+    assert bot.start_blocker() is None and bot.vote_list_missing()
+    bot.sheets.ready = False
+    run(bot._handle_vote(None, vote_data("bayonetta")))
+    assert fake_twitch["calls"] == ["CANCELED"]                # Punkte zurück
+    assert "noch nicht eingerichtet" in fake_twitch["chat"][-1]
     monkeypatch.setattr(cfg_mod, "is_setup_complete", lambda c: False)
     assert "Twitch" in bot.start_blocker()
 
