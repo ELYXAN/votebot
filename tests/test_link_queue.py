@@ -320,3 +320,55 @@ def test_full_extra_falls_back_to_shared_account():
     c.archive._xsent["psn_archive1"] = __import__("collections").deque([time.monotonic()] * psnarchive.EXTRA_MAX)
     c.store.link("9", "Max", "max", "1001", "MaxPower")
     assert run(c.archive.step()) and c.main.calls and not x1.calls
+
+
+def test_accounts_overview_lists_every_account():
+    c = make()
+    rows = c.accounts_overview()
+    assert [r["role"] for r in rows] == ["Trophy-Tracker"] and rows[0]["reserve"] == RESERVE
+    helper = FakePSN()
+    helper.cfg, helper.key = {"psn_helper": {"refresh_token": "y"}}, "psn_helper"
+    c = make(helper)
+    c.extras = [extra("psn_archive1"), extra("psn_archive2", linked=False)]
+    rows = c.accounts_overview()
+    assert [r["role"] for r in rows] == ["Trophy-Tracker", "Community", "Archiv 1"]
+    assert all(r["reserve"] == 0 and r["max"] == psn.BUDGET_MAX for r in rows)
+    assert "accounts" in c.snapshot()
+
+
+def test_tracker_account_helps_archive_only_while_offline():
+    helper = FakePSN()
+    helper.cfg, helper.key = {"psn_helper": {"refresh_token": "y"}}, "psn_helper"
+    c = make(helper)
+    c.store.link("9", "Max", "max", "1001", "MaxPower")
+    for live, helps in ((True, False), (None, False), (False, True)):   # live / unbekannt / sicher offline
+        c.stream_live = lambda live=live: live
+        assert (c.archive.idle_tracker() is c.main) is helps
+    assert c.archive.capacity() == psnarchive.OWN_MAX + psnarchive.TRACKER_OFFLINE_MAX
+    c.archive._xsent["psn_helper"] = __import__("collections").deque()
+    for _ in range(3):
+        assert run(c.archive.step())
+    assert c.main.calls                                       # Tracker-Konto lädt mit
+    c.main._sent.extend([time.monotonic()] * (psn.BUDGET_MAX - psnarchive.TRACKER_OFFLINE_FREE))
+    assert c.archive._pick(1) is helper                       # Platz fürs Dashboard bleibt frei
+    c.stream_live = lambda: True
+    assert c.archive.capacity() == psnarchive.OWN_MAX         # live: Konto gehört wieder dem Tracker
+
+
+def test_no_tracker_help_without_own_community_account():
+    c = make()
+    c.stream_live = lambda: False
+    assert c.archive.idle_tracker() is None
+
+
+def test_own_community_account_shares_archive_load_evenly():
+    helper = FakePSN()
+    helper.cfg, helper.key = {"psn_helper": {"refresh_token": "y"}}, "psn_helper"
+    c = make(helper)
+    c.stream_live = lambda: False                             # Tracker-Konto hilft mit
+    picks = []
+    for _ in range(10):
+        k = c.archive._pick(1)
+        c.archive._charge(k, 1)
+        picks.append(k)
+    assert picks.count(helper) >= 4 and picks.count(c.main) >= 4

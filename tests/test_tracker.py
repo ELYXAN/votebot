@@ -616,3 +616,17 @@ def test_new_trophy_refreshes_profile_and_test_bumps():
         tr.test_profile()
         assert tr.profile["earned"]["gold"] == 12 and tr.profile_seq == seq + 2
     run(go())
+
+
+def test_restart_while_offline_pauses_at_once(monkeypatch):
+    """Tally neu gestartet, Stream ist schon aus: keine 10 Minuten Nachlauf abwarten."""
+    from votebot.web import app as appmod
+    sw, tr = appmod.state.streamwatch, appmod.state.tracker
+    monkeypatch.setattr(sw, "live", None)
+    monkeypatch.setattr(sw, "live_started", 0.0)
+    assert tr.stream_offline_for() is None              # Status noch unbekannt
+    monkeypatch.setattr(sw, "live", False)
+    monkeypatch.setattr(sw, "since", __import__("time").time())
+    assert tr.stream_offline_for() == float("inf")      # seit dem Start nie live gesehen
+    monkeypatch.setattr(sw, "live_started", sw.since - 3600)
+    assert tr.stream_offline_for() < 5                  # Stream gerade erst zu Ende -> Nachlauf

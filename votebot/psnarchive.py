@@ -7,12 +7,16 @@ Tally deshalb für jeden verknüpften Zuschauer ein Archiv an
 
 - Einmalig wird jedes Spiel mit mindestens einer Trophäe geladen, Platin-Spiele
   zuerst (dann gehen die Platin-Befehle schon, bevor alles da ist).
+- Spiele mit DLC und ohne Platin brauchen für ``!fastfertig`` noch den Stand des
+  Hauptspiels (eine zweite Anfrage). Den holt Tally erst, wenn alle Zeitpunkte da sind.
 - Danach lädt Tally nur Spiele neu, deren „zuletzt aktualisiert“ sich in der
   Spieleliste geändert hat (die Spieleliste kostet eine Anfrage für bis zu 800 Spiele).
 
 Das läuft im Hintergrund: während des Streams höchstens ``ARCHIVE_MAX``
 Anfragen je 15 Minuten, offline ``ARCHIVE_MAX_OFFLINE`` - und immer nur, wenn
-danach noch die Reserve für Trophy-Tracker und Chat-Befehle frei bleibt.
+danach noch die Reserve für Trophy-Tracker und Chat-Befehle frei bleibt. Hat die
+Community ein eigenes PSN-Konto, fragt der Tracker dort nichts ab: Dann darf das Archiv
+``OWN_MAX`` nutzen, live wie offline.
 """
 from __future__ import annotations
 
@@ -33,17 +37,22 @@ log = get_logger("votebot.psnarchive")
 ARCHIVE_MAX = 40               # Anfragen je psn.BUDGET_WINDOW nur fürs Archiv, während des Streams
 ARCHIVE_MAX_OFFLINE = 120      # ... außerhalb des Streams (der Tracker fragt dann nichts ab)
 KEEP_FREE = 40                 # zusätzlich zur Tracker-Reserve frei für Chat-Befehle
+OWN_MAX = psn.BUDGET_MAX - KEEP_FREE   # eigenes Community-Konto: alles außer dem Platz für Chat-Befehle
 TITLES_EVERY = 6 * 3600        # Spieleliste neu laden (Zuschauer nicht im Chat)
 TITLES_EVERY_ACTIVE = 30 * 60  # ... wenn er gerade im Chat schreibt oder Befehle nutzt
 RETRY_PRIVATE = 6 * 3600
 SAVE_EVERY = 30                # Sekunden zwischen zwei Speichervorgängen beim Aufbau
-TICK = 5
+TICK = 5                       # längste Pause zwischen zwei Schritten
+MIN_TICK = 0.3                 # kürzester Abstand (viele Zusatzkonten)
 # Zusätzliche PSN-Konten nur fürs Archiv (Einstellung „Konten fürs Archiv“): Jedes hat
 # seine eigene Sicherheitsgrenze bei Sony. Sie fragen nichts anderes ab, deshalb dürfen
-# sie mehr nutzen als das gemeinsame Konto, bleiben aber deutlich unter BUDGET_MAX.
-EXTRA_MAX = 150                # Anfragen je psn.BUDGET_WINDOW und Zusatzkonto
+# sie bis an Tallys Sicherheitsgrenze BUDGET_MAX gehen (PSNAWP rechnet mit 300).
+EXTRA_MAX = psn.BUDGET_MAX                # Anfragen je psn.BUDGET_WINDOW und Zusatzkonto
+# Offline pausiert der Trophy-Tracker: Hat die Community ihr eigenes Konto, lädt das Konto
+# des Trackers dann beim Archiv mit (Platz für Klicks im Dashboard bleibt frei).
+TRACKER_OFFLINE_MAX = psn.BUDGET_MAX - 50
+TRACKER_OFFLINE_FREE = 50
 EXTRA_PAUSE = 15 * 60          # nach Fehler (abgelaufene Anmeldung, Bremse von PSN) so lange auslassen
-FAST_TICK = 1.5                # Takt, solange Zusatzkonten mitarbeiten
 VERSION = 1
 
 
@@ -74,12 +83,19 @@ def needs_base(t: dict) -> bool:
     return bool(t.get("has_groups")) and plat_capable(t) and not t["earned"].get("platinum")
 
 
-def cost(t: dict) -> int:
-    return 2 if needs_base(t) else 1
+async def fetch_base(client: psn.PSNClient, acc: str, t: dict) -> list[int] | None:
+    """Stand des Hauptspiels (ohne DLC): [Trophäen ohne Platin, davon verdient]."""
+    groups = await client.earned_groups(acc, t["np_id"], t["service"])
+    base = groups.get("default")
+    if not base:
+        return None
+    return [sum(base["defined"][k] for k in ("gold", "silver", "bronze")),
+            sum(base["earned"][k] for k in ("gold", "silver", "bronze"))]
 
 
-async def fetch_game(client: psn.PSNClient, acc: str, t: dict) -> dict:
-    """Eintrag eines Spiels fürs Archiv: alle verdienten Trophäen mit Zeitpunkt."""
+async def fetch_game(client: psn.PSNClient, acc: str, t: dict, with_base: bool = False) -> dict:
+    """Eintrag eines Spiels fürs Archiv: alle verdienten Trophäen mit Zeitpunkt
+    (mit ``with_base`` auch gleich den Stand des Hauptspiels, falls nötig)."""
     got = await client.earned(acc, t["np_id"], t["service"])
     rows = []
     for tid, g in sorted(got.items()):
@@ -88,12 +104,10 @@ async def fetch_game(client: psn.PSNClient, acc: str, t: dict) -> dict:
         typ = g.get("type") or ("platinum" if tid == 0 and plat_capable(t) else "")
         rows.append([tid, typ, to_ts(g.get("earned_at") or ""), g.get("rate")])
     rec: dict = {"updated": t.get("last_updated") or "", "t": rows}
-    if needs_base(t):
-        groups = await client.earned_groups(acc, t["np_id"], t["service"])
-        base = groups.get("default")
+    if with_base and needs_base(t):
+        base = await fetch_base(client, acc, t)
         if base:
-            rec["base"] = [sum(base["defined"][k] for k in ("gold", "silver", "bronze")),
-                           sum(base["earned"][k] for k in ("gold", "silver", "bronze"))]
+            rec["base"] = base
     return rec
 
 
@@ -158,9 +172,19 @@ class Archive:
         self.save_soon()
 
     def fresh(self, t: dict) -> bool:
+        """Zeitpunkte des Spiels sind auf dem Stand der Spieleliste."""
         rec = self.games.get(t["np_id"])
-        return bool(rec) and rec.get("updated") == (t.get("last_updated") or "") \
-            and (not needs_base(t) or "base" in rec)
+        return bool(rec) and rec.get("updated") == (t.get("last_updated") or "")
+
+    def base_missing(self, t: dict) -> bool:
+        """Spiel ist geladen, aber der Stand des Hauptspiels (für ``!fastfertig``) fehlt noch."""
+        return needs_base(t) and self.fresh(t) and "base" not in self.games[t["np_id"]]
+
+    def put_base(self, t: dict, base: list[int] | None) -> None:
+        # Ohne Gruppe „default“ (sollte es nicht geben) zählt das ganze Spiel als Hauptspiel.
+        self.games[t["np_id"]]["base"] = base or [sum(t["defined"][k] for k in ("gold", "silver", "bronze")),
+                                                  sum(t["earned"][k] for k in ("gold", "silver", "bronze"))]
+        self.save_soon()
 
     def pending(self, only: Callable[[dict], bool] | None = None) -> list[dict]:
         """Spiele, die (neu) geladen werden müssen: Platin-Spiele zuerst, sonst die neuesten."""
@@ -168,6 +192,15 @@ class Archive:
         out.sort(key=lambda t: t.get("last_updated") or "", reverse=True)
         out.sort(key=lambda t: not t["earned"].get("platinum"))      # stabil: Platins zuerst
         return out
+
+    def pending_base(self) -> list[dict]:
+        """Spiele, bei denen nur noch der Stand des Hauptspiels fehlt (je eine Anfrage)."""
+        return [t for t in self.titles if self.base_missing(t)]
+
+    def cost_left(self) -> int:
+        """Anfragen, bis das Archiv komplett ist (Spiele + Hauptspiel-Stände danach)."""
+        pend = self.pending()
+        return len(pend) + sum(1 for t in pend if needs_base(t)) + len(self.pending_base())
 
     def progress(self) -> dict:
         need = [t for t in self.titles if started(t)]
@@ -219,6 +252,8 @@ class ArchiveManager:
         self.folder = folder or archive_dir()
         self.hold: Callable[[], bool] = lambda: False      # Vorrang für anderes (z. B. wartende Verknüpfungen)
         self.extras: Callable[[], list] = lambda: []        # zusätzliche PSN-Konten nur fürs Archiv
+        self.idle_tracker: Callable[[], object] = lambda: None   # Tracker-Konto, solange es offline frei ist
+        self._idle_helps = False
         self._xsent: dict[str, deque] = {}                  # je Zusatzkonto: Zeitpunkte der Anfragen
         self._xbad: dict[str, float] = {}                   # je Zusatzkonto: bis wann auslassen (monotonic)
         self.xerror: dict[str, str] = {}                    # je Zusatzkonto: letzter Fehler fürs Dashboard
@@ -226,6 +261,7 @@ class ArchiveManager:
         self.active: Callable[[], set[str]] = lambda: set()
         self.wanted: Callable[[], bool] = lambda: False
         self.live: Callable[[], bool] = lambda: False      # Stream läuft -> langsamer
+        self.own: Callable[[], bool] = lambda: False       # eigenes Community-Konto (ohne Tracker) -> OWN_MAX
         self.label: Callable[[str], str] = lambda acc: acc  # Name fürs Log
         self._waiting = ""                                  # Grund der aktuellen Pause (fürs Log)
         self._open: dict[str, Archive] = {}
@@ -269,6 +305,8 @@ class ArchiveManager:
         return len(self._sent)
 
     def limit(self) -> int:
+        if self.own():
+            return OWN_MAX
         return ARCHIVE_MAX if self.live() else ARCHIVE_MAX_OFFLINE
 
     def may_spend(self, n: int) -> bool:
@@ -291,9 +329,13 @@ class ArchiveManager:
             self._waiting = why
             log.debug("PSN-Archiv pausiert: %s. Weiter, sobald wieder Platz ist.", why)
 
+    def eta_minutes(self, requests: int) -> int:
+        """Grobe Dauer in Minuten für ``requests`` Anfragen beim aktuellen Tempo."""
+        return max(15, -(-requests // max(1, self.capacity())) * 15)
+
     def eta(self, requests: int) -> str:
         """Grobe Dauer für ``requests`` Anfragen beim aktuellen Tempo."""
-        minutes = max(15, -(-requests // self.capacity()) * 15)
+        minutes = self.eta_minutes(requests)
         if minutes < 90:
             return f"etwa {minutes} Minuten"
         hours = round(minutes / 60)
@@ -314,15 +356,35 @@ class ArchiveManager:
             q.popleft()
         return len(q)
 
+    def helpers(self) -> list[tuple]:
+        """Konten, die neben dem Community-Konto mitladen: (Konto, Grenze, frei zu lassen)."""
+        out = [(c, EXTRA_MAX, 0) for c in self.linked_extras()]
+        idle = self.idle_tracker()
+        helps = idle is not None and idle is not self.psn and bool(getattr(idle, "linked", False))
+        if helps:
+            out.append((idle, TRACKER_OFFLINE_MAX, TRACKER_OFFLINE_FREE))
+        if helps != self._idle_helps:
+            self._idle_helps = helps
+            log.info("PSN-Archiv: Stream ist offline, das Konto des Trophy-Trackers lädt mit." if helps else
+                     "PSN-Archiv: Das Konto des Trophy-Trackers lädt nicht mehr mit (Stream läuft).")
+        return out
+
     def _pick(self, n: int):
-        """Konto für die nächsten ``n`` Anfragen: das Zusatzkonto mit dem meisten Platz,
-        sonst das gemeinsame Konto (falls dort Platz ist), sonst None."""
+        """Konto für die nächsten ``n`` Anfragen: das Hilfskonto (Zusatzkonto oder offline das
+        Tracker-Konto) mit dem meisten Platz, sonst das Community-Konto, sonst None."""
         now = time.monotonic()
-        free = [c for c in self.linked_extras()
-                if self._xbad.get(c.key, 0) <= now and self.extra_used(c) + n <= EXTRA_MAX and c.spare(n, 0)]
-        if free:
-            return min(free, key=self.extra_used)
-        return self.psn if self.may_spend(n) else None
+        free = [(c, top) for c, top, keep in self.helpers()
+                if self._xbad.get(c.key, 0) <= now and self.extra_used(c) + n <= top and c.spare(n, keep)]
+        if not free:
+            return self.psn if self.may_spend(n) else None
+        # Gleichmäßig verteilen: das Konto, das gemessen an seiner Grenze am wenigsten genutzt hat.
+        # Das Community-Konto nur, wenn es ein eigenes ist: Ein mit dem Tracker geteiltes Konto
+        # bleibt möglichst frei.
+        best, top = min(free, key=lambda ct: self.extra_used(ct[0]) / ct[1])
+        if self.own() and self.used() / max(1, self.limit()) < self.extra_used(best) / top \
+                and self.may_spend(n):
+            return self.psn
+        return best
 
     def _charge(self, client, n: int) -> None:
         if client is self.psn:
@@ -334,16 +396,35 @@ class ArchiveManager:
         pause = max(EXTRA_PAUSE, getattr(e, "retry_after", 0) or 0)
         self._xbad[client.key] = time.monotonic() + pause
         self.xerror[client.key] = str(e)
-        log.warning("PSN-Archiv: Zusatzkonto %s macht %d Min. Pause (%s).",
+        log.warning("PSN-Archiv: Konto %s lädt %d Min. nicht mit (%s).",
                     client.conf.get("login_online_id") or client.key, pause // 60, e)
 
     def capacity(self) -> int:
         """Anfragen je 15 Minuten, die das Archiv gerade insgesamt nutzen darf."""
-        return self.limit() + EXTRA_MAX * len(self.linked_extras())
+        return self.limit() + sum(top for _, top, _ in self.helpers())
+
+    def tick(self) -> float:
+        """Abstand zwischen dem Beginn zweier Schritte: so kurz, dass die erlaubten Anfragen
+        je 15 Minuten auch wirklich genutzt werden (gleichmäßig verteilt, etwas Luft)."""
+        return max(MIN_TICK, min(TICK, psn.BUDGET_WINDOW / max(1, self.capacity()) * 0.9))
 
     def _order(self) -> list[str]:
         active = self.active()
         return sorted(self.accounts(), key=lambda a: (-self._asked.get(a, 0), a not in active, a))
+
+    def queue_etas(self) -> dict[str, int]:
+        """Minuten, bis die Trophäen-Zeitpunkte jedes Zuschauers da sind. Das Archiv arbeitet
+        die Zuschauer der Reihe nach ab: Wer weiter hinten steht, wartet auf die davor."""
+        out, ahead = {}, 0
+        for acc in self._order():
+            arc = self.get(acc)
+            if not arc.has_titles or arc.error:
+                continue
+            left = len(arc.pending())
+            if left:
+                ahead += left
+                out[acc] = self.eta_minutes(ahead)
+        return out
 
     def _titles_due(self, arc: Archive, acc: str) -> bool:
         if arc.error and time.time() - arc.error_at < RETRY_PRIVATE:
@@ -383,23 +464,44 @@ class ArchiveManager:
                 self._log_titles(acc, arc, first)
                 return True
             pend = arc.pending()
-            if not pend:
+            if pend:
+                t = pend[0]
+                client = self._pick(1)
+                if client is None:
+                    return False
+                self._charge(client, 1)
+                before = arc.progress()
+                try:
+                    rec = await fetch_game(client, acc, t)
+                except (psn.PSNAuthError, psn.PSNRateLimit) as e:
+                    if client is self.psn:
+                        raise
+                    self._extra_failed(client, e)
+                    return False
+                arc.put(t, rec)
+                self._log_game(acc, arc, t, rec, before)
+                return True
+        # Erst wenn alle Zeitpunkte aller Zuschauer da sind: Hauptspiel-Stände für !fastfertig.
+        for acc in self._order():
+            arc = self.get(acc)
+            todo = arc.pending_base()
+            if not todo:
                 continue
-            t = pend[0]
-            client = self._pick(cost(t))
+            t = todo[0]
+            client = self._pick(1)
             if client is None:
                 return False
-            self._charge(client, cost(t))
-            before = arc.progress()
+            self._charge(client, 1)
             try:
-                rec = await fetch_game(client, acc, t)
+                base = await fetch_base(client, acc, t)
             except (psn.PSNAuthError, psn.PSNRateLimit) as e:
                 if client is self.psn:
                     raise
                 self._extra_failed(client, e)
                 return False
-            arc.put(t, rec)
-            self._log_game(acc, arc, t, rec, before)
+            arc.put_base(t, base)
+            log.debug("PSN-Archiv %s: Hauptspiel-Stand von %s geladen (noch %d).", self.label(acc), t["name"],
+                      len(todo) - 1)
             return True
         return False
 
@@ -409,7 +511,7 @@ class ArchiveManager:
         name = self.label(acc)
         if first and left:
             log.info("PSN-Archiv %s: Aufbau startet - %d Spiele mit Trophäen, davon %d mit Platin. Dauert %s.",
-                     name, p["games"], p["plats"], self.eta(sum(cost(t) for t in left)))
+                     name, p["games"], p["plats"], self.eta(arc.cost_left()))
         elif left:
             log.debug("PSN-Archiv %s: Spieleliste aktualisiert, %d Spiele neu zu laden.", name, len(left))
         else:
@@ -427,14 +529,18 @@ class ArchiveManager:
         elif p["plats"] and p["plats_done"] >= p["plats"] > before["plats_done"]:
             log.info("PSN-Archiv %s: alle %d Platin-Spiele geladen, Platin-Befehle sind bereit. "
                      "Noch %d Spiele, %s.", name, p["plats"], p["games"] - p["done"],
-                     self.eta(sum(cost(x) for x in arc.pending())))
+                     self.eta(arc.cost_left()))
         elif p["done"] * 4 // p["games"] > before["done"] * 4 // p["games"]:
             log.info("PSN-Archiv %s: %d %% (%d von %d Spielen), noch %s.", name, p["done"] * 100 // p["games"],
-                     p["done"], p["games"], self.eta(sum(cost(x) for x in arc.pending())))
+                     p["done"], p["games"], self.eta(arc.cost_left()))
 
     async def _loop(self) -> None:
+        began = time.monotonic()
         while True:
-            await asyncio.sleep(FAST_TICK if self.linked_extras() else TICK)
+            # Antwortzeit von PSN zählt zum Abstand: sonst schafft der Takt bei vielen
+            # Zusatzkonten weniger, als erlaubt ist.
+            await asyncio.sleep(max(0.05, began + self.tick() - time.monotonic()))
+            began = time.monotonic()
             if not self.wanted():
                 continue
             try:
@@ -481,8 +587,10 @@ class ArchiveManager:
                    "max": EXTRA_MAX, "paused_for": max(0, int(self._xbad.get(c.key, 0) - now)),
                    "error": self.xerror.get(c.key, "") if self._xbad.get(c.key, 0) > now else ""}
                   for c in self.linked_extras()]
+        idle = self.idle_tracker()
         return {"games": total, "done": done, "used": self.used(), "max": self.limit(),
-                "live": bool(self.live()), "max_live": ARCHIVE_MAX, "max_offline": ARCHIVE_MAX_OFFLINE,
+                "tracker_helps": any(c is idle for c, _, _ in self.helpers()),
+                "live": bool(self.live()), "own": bool(self.own()), "max_live": ARCHIVE_MAX, "max_offline": ARCHIVE_MAX_OFFLINE,
                 "info": self.last_info, "extras": extras, "extra_max": EXTRA_MAX}
 
 

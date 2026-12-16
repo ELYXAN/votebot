@@ -378,6 +378,7 @@ class PSNCommunity:
         self.current_game: Callable[[], dict | None] = lambda: None  # Spiel des Streamers
         self.streamer_titles: Callable[[], list[dict]] = lambda: []   # Spieleliste des Streamers (Tracker)
         self.streamer_account: Callable[[], Awaitable[str]] | None = None
+        self._bases: dict[tuple, list[int]] = {}   # !fastfertig: nachgeladene Hauptspiel-Stände (ohne Archiv)
         self.archive = psnarchive.ArchiveManager(
             lambda: self.psn, os.path.join(os.path.dirname(self.store.path), "psn_archive"),
             reserve=lambda: self.reserve)
@@ -392,6 +393,10 @@ class PSNCommunity:
         self.archive.active = lambda: {self.store.get(u)["account_id"] for u in self.active_uids()}
         self.archive.wanted = lambda: self.enabled
         self.archive.live = lambda: bool(self.stream_live())
+        self.archive.own = lambda: self.own_account
+        # Offline (laut Twitch sicher aus) braucht der Tracker sein Konto nicht: Es lädt beim Archiv mit.
+        self.archive.idle_tracker = lambda: (
+            self.main if self.own_account and self.main.linked and self.stream_live() is False else None)
         self.archive.label = self._label
         self._titles_seen: dict[str, float] = {}
         self._cache: dict[tuple, tuple[float, object]] = {}
@@ -595,16 +600,16 @@ class PSNCommunity:
         arc = self.archive.get(acc)
         await self.titles(acc)
         pend = arc.pending(only)
-        if pend and sum(psnarchive.cost(t) for t in pend) <= ON_DEMAND * 2 and len(pend) <= ON_DEMAND:
+        if pend and len(pend) <= ON_DEMAND:
             log.debug("PSN-Archiv %s: Befehl lädt %d fehlende Spiele selbst nach (%s).", self._label(acc),
                       len(pend), ", ".join(t["name"] for t in pend))
             for t in pend:
-                self._need(psnarchive.cost(t))
+                self._need(1)
                 arc.put(t, await psnarchive.fetch_game(self.psn, acc, t))
             pend = []
         if pend:
             p = arc.progress()
-            when = self.archive.eta(sum(psnarchive.cost(t) for t in arc.pending()))
+            when = self.archive.eta(len(arc.pending()))
             log.debug("PSN-Archiv %s: Befehl braucht %d Spiele, die noch fehlen - Antwort „lädt noch“.",
                       self._label(acc), len(pend))
             raise NotReady(f"⏳ Tally lädt gerade noch die {what} von {name} ({fmt(p['done'])} von "
@@ -789,6 +794,30 @@ class PSNCommunity:
                             "token": c.token_status()} for c in self.extras if c.linked],
                 "extra_slots": len(self.extras),
                 "main_online_id": self.main.conf.get("login_online_id") or ""}
+
+    def accounts_overview(self) -> list[dict]:
+        """Alle PSN-Konten mit ihrem Kontingent (Anfragen in den letzten 15 Minuten)."""
+        rows = []
+
+        def row(client, role: str, what: str, reserve: int = 0, paused: int = 0, error: str = "") -> None:
+            b = client.budget()
+            rows.append({"key": client.key, "online_id": client.conf.get("login_online_id") or "",
+                         "role": role, "what": what, "used": b["used"], "max": b["max"], "reserve": reserve,
+                         "paused_for": max(b["paused_for"], paused), "error": error})
+
+        if self.main.linked:
+            helps = self.own_account and self.archive.idle_tracker() is self.main
+            row(self.main, "Trophy-Tracker",
+                ("Trophy-Tracker, lädt offline beim Archiv mit" if helps else "Trophy-Tracker")
+                if self.own_account else "Trophy-Tracker, Chat-Befehle, Verknüpfen und Archiv",
+                reserve=0 if self.own_account else RESERVE)
+        if self.own_account:
+            row(self.helper, "Community", "Chat-Befehle, Verknüpfen und Archiv")
+        xs = {x["key"]: x for x in self.archive.status()["extras"]}
+        for i, c in enumerate(self.archive.linked_extras(), 1):
+            x = xs.get(c.key, {})
+            row(c, f"Archiv {i}", "nur Archiv", paused=x.get("paused_for", 0), error=x.get("error", ""))
+        return rows
 
     async def cmd_stats(self, arg: str, event: dict) -> str:
         acc, name, uid = await self._resolve(arg, event)
@@ -1126,12 +1155,29 @@ class PSNCommunity:
         rec = self.archive.get(acc).games.get(t["np_id"]) if self.store.by_account(acc) else None
         if rec and "base" in rec and self.archive.get(acc).fresh(t):
             return rec["base"][0] - rec["base"][1]
-        return None
+        base = self._bases.get((acc, t["np_id"], t.get("last_updated") or ""))
+        return base[0] - base[1] if base else None
+
+    async def _load_bases(self, acc: str, titles: list[dict]) -> None:
+        """``!fastfertig``: Fehlen nur wenige Hauptspiel-Stände, holt der Befehl sie selbst
+        (das Archiv lädt sie sonst erst, wenn alle Trophäen-Zeitpunkte da sind)."""
+        todo = [t for t in titles if self._missing(acc, t) is None]
+        if not todo or len(todo) > ON_DEMAND:
+            return
+        arc = self.archive.get(acc) if self.store.by_account(acc) else None
+        for t in todo:
+            self._need(1)
+            base = await psnarchive.fetch_base(self.psn, acc, t)
+            if arc and arc.base_missing(t):
+                arc.put_base(t, base)
+            elif base:
+                self._bases[(acc, t["np_id"], t.get("last_updated") or "")] = base
 
     async def cmd_fastfertig(self, arg: str, event: dict) -> str:
         acc, name, _ = await self._resolve(arg, event)
         titles = await self.titles(acc)
         open_ = [t for t in titles if plat_capable(t) and started(t) and not t["earned"].get("platinum")]
+        await self._load_bases(acc, open_)
         rows, unknown = [], 0
         for t in open_:
             m = self._missing(acc, t)
@@ -1544,10 +1590,12 @@ class PSNCommunity:
     # --- Dashboard -----------------------------------------------------------
     def snapshot(self) -> dict:
         active = set(self.active_uids())
+        etas = self.archive.queue_etas()
         links = [{"uid": uid, "twitch": l.get("twitch") or "", "online_id": l.get("online_id") or "",
                   "linked_at": l.get("linked_at") or 0, "checked_at": l.get("checked_at") or 0,
                   "stats": l.get("stats"), "active": uid in active,
-                  "archive": self.archive.get(l["account_id"]).progress()}
+                  "archive": {**self.archive.get(l["account_id"]).progress(),
+                              "eta": etas.get(l["account_id"])}}
                  for uid, l in self.store.links.items()]
         links.sort(key=lambda l: (not l["active"], -(l["stats"] or {}).get("platinum", 0), l["twitch"].lower()))
         interval = max(5, int(self.conf.get("live_interval") or 10)) * 60
@@ -1559,6 +1607,7 @@ class PSNCommunity:
             "events": self.events,
             "budget": {**self.psn.budget(), "reserve": self.reserve},
             "account": self.account_state(),
+            "accounts": self.accounts_overview(),
             "link_queue": [{"twitch": p["event"].get("chatter_user_name") or "", "psn": valid_psn(p["raw"]) or p["raw"],
                             "since": p["ts"]} for p in self.pending_links.values()],
             "archive": self.archive.status(),

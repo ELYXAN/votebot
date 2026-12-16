@@ -371,3 +371,63 @@ def test_dauer_without_game_uses_stream_game_and_handles_empty_cases():
         c.store.unlink(uid)
     one = run(c.handle("!dauer", "elden", ev))
     assert "Max hat die Platin in 12 Tagen geholt" in one
+
+
+# --- Tempo: Hauptspiel-Stände zuletzt, eigenes Konto, Restzeit ------------------------
+def test_base_requests_come_after_all_trophy_times(linked):
+    """Die Zusatzanfrage für Spiele mit DLC (nur für !fastfertig) wartet, bis alle
+    Zuschauer ihre Trophäen-Zeitpunkte haben."""
+    linked.archive.drop("1001")
+    linked.archive.drop("1002")
+    linked.archive.may_spend = lambda n: True
+    seen = []
+    for _ in range(40):
+        n = len(linked.psn.calls)
+        if not run(linked.archive.step()):
+            break
+        seen += linked.psn.calls[n:]
+    groups = [i for i, u in enumerate(seen) if u.endswith("/trophyGroups")]
+    games = [i for i, u in enumerate(seen) if u.endswith("/trophyGroups/all/trophies")]
+    assert len(groups) == 1 and games and groups[0] > max(games)
+    assert linked.archive.get("1001").games["NP_GOW"]["base"] == [8, 6]
+
+
+def test_own_account_gets_more_archive_requests():
+    m = psnarchive.ArchiveManager(FakePSN(), tempfile.mkdtemp())
+    m.live = lambda: True
+    assert m.limit() == psnarchive.ARCHIVE_MAX
+    m.own = lambda: True                        # eigenes Community-Konto: der Tracker fragt dort nicht
+    assert m.limit() == psnarchive.OWN_MAX == psn.BUDGET_MAX - psnarchive.KEEP_FREE
+    m._spent(psnarchive.OWN_MAX - 1)
+    assert m.may_spend(1) and not m.may_spend(2)   # Platz für Chat-Befehle bleibt
+    assert psnarchive.EXTRA_MAX <= psn.BUDGET_MAX
+
+
+def test_queue_eta_adds_up_viewers_ahead(com):
+    ask(com, "!psn link maxpower")
+    ask(com, "!psn link lena_95", uid="7", name="Lena")
+    for acc in ("1001", "1002"):                # beide Spielelisten da, noch kein Spiel
+        com.archive.get(acc).set_titles(run(com.psn.trophy_titles(acc)))
+    com.archive.capacity = lambda: 2            # 2 Anfragen je 15 Min.
+    etas = com.archive.queue_etas()
+    first, second = sorted(etas, key=etas.get)
+    left = {a: len(com.archive.get(a).pending()) for a in etas}
+    assert etas[first] == -(-left[first] // 2) * 15
+    assert etas[second] == -(-(left[first] + left[second]) // 2) * 15
+    snap = {l["online_id"]: l["archive"]["eta"] for l in com.snapshot()["links"]}
+    assert set(snap.values()) == set(etas.values())
+
+
+def test_fastfertig_loads_few_base_states_itself(com):
+    ask(com, "!psn link maxpower")
+    out = ask(com, "!fastfertig")
+    assert "God of War (noch 2)" in out and "lädt" not in out
+
+
+def test_tick_does_not_slow_down_the_allowed_rate():
+    m = psnarchive.ArchiveManager(FakePSN(), tempfile.mkdtemp())
+    for own, extras in ((False, 0), (True, 0), (True, 2), (True, 4)):
+        m.own = lambda own=own: own
+        m.linked_extras = lambda n=extras: [object()] * n
+        assert psn.BUDGET_WINDOW / m.tick() >= m.capacity()          # Takt schafft die erlaubte Menge
+        assert m.tick() >= psnarchive.MIN_TICK

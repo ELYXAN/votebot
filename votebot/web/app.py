@@ -75,8 +75,12 @@ class AppState:
         self.streamwatch.on_stream_start = self.bot.stream_started
         self.tracker.on_trophy = self._on_trophy
         self.tracker.stream_live = lambda: self.streamwatch.live
+        # Seit diesem Start noch nie live gesehen (z. B. Tally neu gestartet, Stream ist aus):
+        # Das Streamende liegt unbekannt weit zurück -> keine 10 Minuten Nachlauf abwarten.
         self.tracker.stream_offline_for = lambda: (
-            time.time() - self.streamwatch.since if self.streamwatch.live is False else None)
+            None if self.streamwatch.live is not False
+            else float("inf") if not self.streamwatch.live_started
+            else time.time() - self.streamwatch.since)
         # PSN-Community: Zuschauer fragen ihre eigenen Trophäen per Chat ab.
         # Optional eigenes PSN-Konto nur für die Community (cfg["psn_helper"]): entlastet
         # das Konto des Trophy-Trackers und verdoppelt die Anfragen, die zur Verfügung stehen.

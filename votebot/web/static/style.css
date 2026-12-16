@@ -3002,5 +3002,12 @@ iframe { color-scheme: normal; }
 .pc-queue .li-pill { margin-right: .15rem; }
 
 .pc-x-list { margin-top: .7rem; }
+.pc-accs { display: grid; gap: .8rem; }
+.pc-accs-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .35rem; }
+.pc-accs-name { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.pc-accs-name b { font-weight: 600; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-accs-num { font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-accs-warn { color: var(--t-orange); font-weight: 600; }
+.pc-accs-what { display: block; margin-top: .3rem; font-size: .78rem; color: var(--muted); }
 .pc-x-list .li { padding-left: 0; padding-right: 0; }
 .pc-x-why { margin: 0 0 .5rem; font-size: .86rem; line-height: 1.5; color: var(--muted); }

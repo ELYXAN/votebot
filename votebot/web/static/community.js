@@ -46,6 +46,13 @@ function renderCommunityCommands(d) {
   box.querySelectorAll("[data-cmd]").forEach(el => { el.checked = d.settings.commands[el.dataset.cmd] !== false; });
 }
 
+function pcEta(min) {
+  // Grobe Restzeit: unter 90 Minuten in Minuten, sonst in ganzen Stunden.
+  if (min < 90) return `noch ~${min} Min.`;
+  const h = Math.round(min / 60);
+  return `noch ~${h} Std.`;
+}
+
 function pcArchiveTag(a) {
   // Nur zeigen, solange etwas fehlt; ein fertiges Archiv braucht kein Etikett.
   if (!a) return "";
@@ -55,6 +62,10 @@ function pcArchiveTag(a) {
   else if (a.done >= a.games) return "";
   else if (a.plats_done < a.plats) { txt = `Archiv ${Math.floor(a.done / a.games * 100)} %`; tip = `Lädt Platin-Spiele: ${pcFmt(a.plats_done)} von ${pcFmt(a.plats)}`; }
   else { txt = `Archiv ${Math.floor(a.done / a.games * 100)} %`; tip = `${pcFmt(a.done)} von ${pcFmt(a.games)} Spielen geladen, alle Platins sind da`; }
+  if (a.eta && !a.error && a.titles_at) {
+    txt += ` · ${pcEta(a.eta)}`;
+    tip += `. Fertig in ${pcEta(a.eta)} (geschätzt, Zuschauer werden der Reihe nach geladen).`;
+  }
   return `<span class="li-tag pc-arc-tag" title="${esc(tip)}">${esc(txt)}</span>`;
 }
 
@@ -158,21 +169,43 @@ function renderCommunitySide(d) {
   setText("pc-arc-sub", a.games ? `${pcFmt(a.done)} von ${pcFmt(a.games)} Spielen geladen` : "Noch nichts geladen");
   setText("pc-arc-txt", !d.links.length ? "Sobald sich Zuschauer verknüpfen, lädt Tally hier ihre Trophäen-Historie."
     : (loading ? `Lädt gerade bei ${loading === 1 ? "1 Zuschauer" : `${loading} Zuschauern`}, Platin-Spiele zuerst. ` : "Alles aktuell. Danach lädt Tally nur noch Spiele mit neuen Trophäen. ")
-      + `Höchstens ${pcFmt(a.max_offline)} Anfragen je 15 Minuten, im Stream ${pcFmt(a.max_live)}`
-      + ` (gerade ${a.live ? "live" : "offline"}: ${pcFmt(a.used)} von ${pcFmt(a.max)})`
-      + ((a.extras || []).length ? `, dazu ${a.extras.length === 1 ? "1 Zusatzkonto" : `${a.extras.length} Zusatzkonten`} mit je ${pcFmt(a.extra_max)}.` : "."));
+      + (a.own
+        ? `Mit dem eigenen Community-Konto höchstens ${pcFmt(a.max)} Anfragen je 15 Minuten, live wie offline (gerade ${pcFmt(a.used)})`
+        : `Höchstens ${pcFmt(a.max_offline)} Anfragen je 15 Minuten, im Stream ${pcFmt(a.max_live)}`
+          + ` (gerade ${a.live ? "live" : "offline"}: ${pcFmt(a.used)} von ${pcFmt(a.max)})`)
+      + ((a.extras || []).length ? `, dazu ${a.extras.length === 1 ? "1 Zusatzkonto" : `${a.extras.length} Zusatzkonten`} mit je ${pcFmt(a.extra_max)}` : "")
+      + (a.tracker_helps ? ". Solange du offline bist, lädt das Konto des Trophy-Trackers mit." : "."));
   renderCommunityExtras(d);
   renderCommunityAccount(d);
-  const b = d.budget;
-  const limit = b.max - b.reserve;
-  $("pc-bar-used").style.width = Math.min(100, b.used / b.max * 100) + "%";
-  $("pc-bar-reserve").style.width = (b.reserve / b.max * 100) + "%";
-  setText("pc-budget-sub", `${pcFmt(b.used)} von ${pcFmt(b.max)} in den letzten 15 Minuten`);
-  setText("pc-budget-txt", b.paused_for
-    ? `PSN hat gebremst. Tally pausiert noch ${Math.ceil(b.paused_for / 60)} Min.`
-    : b.reserve
-      ? `Die Community nutzt höchstens ${pcFmt(limit)} davon. Die letzten ${pcFmt(b.reserve)} (gestreift) bleiben immer für deinen Trophy-Tracker frei.`
-      : "Alle Anfragen gehören der Community, denn sie hat ihr eigenes Konto. Der Trophy-Tracker zählt auf seinem Konto getrennt.");
+  renderCommunityAccounts(d);
+}
+
+function renderCommunityAccounts(d) {
+  // Alle PSN-Konten mit ihrem Kontingent: Tracker, Community, Zusatzkonten fürs Archiv.
+  const rows = d.accounts || [];
+  const used = rows.reduce((n, r) => n + r.used, 0), max = rows.reduce((n, r) => n + r.max, 0);
+  setText("pc-budget-sub", rows.length > 1
+    ? `${pcFmt(used)} von ${pcFmt(max)} Anfragen auf ${rows.length} Konten (letzte 15 Minuten)`
+    : rows.length ? `${pcFmt(used)} von ${pcFmt(max)} in den letzten 15 Minuten` : "Kein PSN-Konto verbunden");
+  $("pc-accs").innerHTML = rows.map(r => {
+    const pct = Math.min(100, r.used / r.max * 100);
+    const state = r.paused_for
+      ? `<span class="pc-accs-warn">Pause, noch ${Math.ceil(r.paused_for / 60)} Min.</span>`
+      : `${pcFmt(r.used)} / ${pcFmt(r.max)}`;
+    const tip = r.error ? ` title="${esc(r.error)}"` : "";
+    return `<div class="pc-accs-row"${tip}>
+      <div class="pc-accs-head">
+        <span class="pc-accs-name"><b>${esc(r.online_id || r.role)}</b><span class="li-pill">${esc(r.role)}</span></span>
+        <span class="pc-accs-num">${state}</span>
+      </div>
+      <div class="pc-bar"><span style="width:${pct}%"></span>${r.reserve ? `<i style="width:${r.reserve / r.max * 100}%"></i>` : ""}</div>
+      <small class="pc-accs-what">${esc(r.what)}</small>
+    </div>`;
+  }).join("");
+  const shared = rows.find(r => r.reserve);
+  setText("pc-budget-txt", shared
+    ? `Die Community teilt sich das Konto mit dem Trophy-Tracker. Die letzten ${pcFmt(shared.reserve)} Anfragen (gestreift) bleiben immer für den Tracker frei.`
+    : "Jedes Konto hat bei Sony sein eigenes Kontingent. Tally bleibt bei höchstens 250 Anfragen je Konto und 15 Minuten.");
 }
 
 function renderCommunityAccount(d) {
