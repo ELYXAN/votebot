@@ -21,7 +21,7 @@ import uuid
 from datetime import date
 
 import aiohttp
-from . import advent, ai, alerts, birthdays, config as cfg_mod, matching, suggestions, trophyhour, twitch
+from . import advent, ai, alerts, birthdays, config as cfg_mod, events, matching, suggestions, trophyhour, twitch, youtube, ytvotes
 from .commands import ChatCommands
 from .history import SESSION_GAP, SessionHistory
 
@@ -123,6 +123,12 @@ class VoteBot:
         self.trophy = trophyhour.TrophyHour(self.sheets)
         self.suggestions = suggestions.SuggestionStore()
         self.birthdays = birthdays.BirthdayStore()
+        # Subs, Bits usw.: warten auf Zuordnung durch den Streamer (siehe events.py)
+        self.events = events.EventQueue()
+        # Event-Meldungen von Twitch: "off", "live", "missing_scope" oder "error"
+        self.events_state = "off"
+        # YouTube: Vote-Befehle und Tally-Punkte für Aktivität (siehe ytvotes.py)
+        self.ytvotes = ytvotes.YouTubeVotes()
         self.queue: asyncio.Queue = asyncio.Queue()
         self.processed_ids: set[str] = load_processed_ids()
         self.unmatched = UnmatchedStore()
@@ -211,6 +217,15 @@ class VoteBot:
         log.info("Session-Statistiken zurückgesetzt.")
 
     # --- Lebenszyklus ----------------------------------------------------
+    def start_blocker(self) -> str | None:
+        """Warum der Bot gerade nicht starten kann, oder None."""
+        if not cfg_mod.is_setup_complete(self.cfg):
+            return "Bitte zuerst die Einrichtung abschließen (Twitch-Login)."
+        if not getattr(self.sheets, "tally", False) and not cfg_mod.is_sheets_verified(self.cfg):
+            return ("Noch keine Vote-Liste verbunden. Verbinde ein Google Sheet (Einrichtung → Google Sheet) "
+                    "oder nutze Tallys eigene Liste (Vote-Liste).")
+        return None
+
     async def start(self) -> None:
         # Ein zweiter Klick, während der erste Start noch auf Google wartet,
         # darf keinen zweiten Satz Schleifen starten (sonst zählt jeder Vote doppelt).
@@ -233,6 +248,7 @@ class VoteBot:
             asyncio.create_task(self._listener(), name="votebot-listener"),
             asyncio.create_task(self._eventsub(), name="votebot-eventsub"),
             asyncio.create_task(self._processor(), name="votebot-processor"),
+            asyncio.create_task(self._yt_points_loop(), name="votebot-yt-points"),
         ]
         # Schreibt ein eigener Chat-Bot-Account, liest er den Chat über eine
         # eigene Verbindung (sein Token gehört zu einem anderen Nutzer).
@@ -272,6 +288,11 @@ class VoteBot:
     def _vote_rewards(self) -> list[dict]:
         return [r for r in self.cfg.get("rewards", []) if r.get("reward_id")]
 
+    def _is_foreign(self, reward_id: str | None) -> bool:
+        """Belohnung nicht von Tally angelegt (von Hand oder andere App): Tally zählt
+        sie nur mit. Abhaken oder Punkte erstatten erlaubt Twitch dann nicht."""
+        return any(r.get("reward_id") == reward_id and r.get("foreign") for r in self.cfg.get("rewards", []))
+
     async def _listener(self) -> None:
         async with aiohttp.ClientSession() as session:
             while self.running:
@@ -281,7 +302,9 @@ class VoteBot:
                         await asyncio.sleep(60)
                         continue
 
-                    rewards = self._vote_rewards()
+                    # Fremde Belohnungen kann nur der Push liefern (die Abfrage lässt
+                    # Twitch nur der App zu, die sie angelegt hat).
+                    rewards = [r for r in self._vote_rewards() if not r.get("foreign")]
                     if not rewards:
                         await asyncio.sleep(10)
                         continue
@@ -412,6 +435,7 @@ class VoteBot:
                         subscribed = True
                         if self._chat_account() == "broadcaster":
                             await self._subscribe_chat(session, "broadcaster", ws_session["id"])
+                        await self._subscribe_events(session, ws_session["id"])
                     if not self.push_live:
                         log.info("Echtzeit-Verbindung zu Twitch steht - Votes kommen ohne Verzögerung an.")
                     self.push_live = True
@@ -457,6 +481,46 @@ class VoteBot:
         if self.chat_state != "live":
             log.info("Chat-Befehle aktiv (!top, !rang, !votes, !tally).")
         self.chat_state = "live"
+
+    async def _subscribe_events(self, session, ws_session_id: str) -> None:
+        """Abonniert Sub-Meldungen und (für Bits) die Chat-Nachrichten, falls die
+        nicht schon für die Befehle über dieses Konto laufen. Ein Fehler stört
+        die Votes nicht."""
+        rules = events.settings(self.cfg)
+        if not any(rules[k]["on"] for k in events.KINDS):
+            self.events_state = "off"
+            return
+        messages = bool(rules["bits"]["on"]) and not (
+            self._chat_account() == "broadcaster" and self.chat_state == "live")
+        try:
+            await twitch.eventsub_subscribe_chat_events(session, self.cfg, ws_session_id, messages=messages)
+        except twitch.MissingScopeError:
+            if self.events_state != "missing_scope":
+                log.warning("Subs und Bits werden nicht erkannt: dem Broadcaster-Konto fehlt die Berechtigung, "
+                            "den Chat zu lesen. Bitte in der Einrichtung neu anmelden.")
+            self.events_state = "missing_scope"
+            return
+        except Exception as e:  # noqa: BLE001
+            log.warning("Subs und Bits konnten nicht abonniert werden: %s", e)
+            self.events_state = "error"
+            return
+        if self.events_state != "live":
+            log.info("Event-Warteschlange aktiv: Subs und Bits landen unter Votes.")
+        self.events_state = "live"
+        self._events_messages = messages
+
+    def events_need_restart(self) -> bool:
+        """Nach geänderten Event-Regeln: Fehlt ein Abo, das erst ein Neustart des Bots holt?"""
+        if not self.running:
+            return False
+        rules = events.settings(self.cfg)
+        if not any(rules[k]["on"] for k in events.KINDS):
+            return False
+        if self.events_state == "off":
+            return True
+        chat_covers = self._chat_account() == "broadcaster" and self.chat_state == "live"
+        return bool(rules["bits"]["on"]) and self.events_state == "live" and not chat_covers \
+            and not getattr(self, "_events_messages", False)
 
     async def _eventsub_chatbot(self) -> None:
         """Eigene EventSub-Verbindung zum Chat-Lesen für einen separaten
@@ -515,6 +579,202 @@ class VoteBot:
         self._chat_tasks.add(task)
         task.add_done_callback(self._chat_tasks.discard)
 
+    def _own_channel(self, event: dict) -> bool:
+        """Im geteilten Chat kommen auch Meldungen aus den Partner-Kanälen an."""
+        src = event.get("source_broadcaster_user_id")
+        return not src or str(src) == str(self.cfg.get("broadcaster", {}).get("user_id") or src)
+
+    def _on_chat_notification(self, event: dict) -> None:
+        if not self._own_channel(event):
+            return
+        try:
+            self.events.from_notification(event, self.cfg, self.event_multiplier())
+        except Exception as e:  # noqa: BLE001
+            log.error("Fehler bei Twitch-Meldung (%s): %s", event.get("notice_type"), e)
+
+    def _on_cheer(self, event: dict) -> None:
+        if not self._own_channel(event):
+            return
+        try:
+            self.events.from_cheer(event, self.cfg, self.event_multiplier())
+        except Exception as e:  # noqa: BLE001
+            log.error("Fehler bei Bits: %s", e)
+
+    # --- YouTube-Chat (Befehle) ----------------------------------------------------
+    @staticmethod
+    def youtube_event(item: dict) -> dict:
+        """YouTube-Nachricht in der Form einer Twitch-Chat-Nachricht, damit die
+        Chat-Befehle sie ohne Sonderweg verstehen. Die Zuschauer-ID bekommt ein
+        ``yt:`` davor, damit sie nie mit einer Twitch-ID zusammenfällt."""
+        sn, au = item.get("snippet") or {}, item.get("authorDetails") or {}
+        name = au.get("displayName") or "?"
+        badges = []
+        if au.get("isChatOwner"):
+            badges.append({"set_id": "broadcaster"})
+        if au.get("isChatModerator"):
+            badges.append({"set_id": "moderator"})
+        if au.get("isChatSponsor"):
+            badges.append({"set_id": "subscriber"})
+        return {"platform": "youtube", "message_id": "yt:" + str(item.get("id") or ""),
+                "chatter_user_id": "yt:" + str(au.get("channelId") or ""), "chatter_user_name": name,
+                "chatter_user_login": name.lstrip("@").lower(), "badges": badges,
+                "message": {"text": sn.get("displayMessage") or ""}}
+
+    def on_youtube_chat(self, item: dict) -> None:
+        """Neue Nachricht im YouTube-Chat: Anwesenheit für die Tally-Punkte merken,
+        Vote-Befehle zählen und Chat-Befehle beantworten (nur solange der Bot läuft).
+        PSN-Befehle gibt es vorerst nur auf Twitch."""
+        event = self.youtube_event(item)
+        text = event["message"]["text"]
+        if youtube.is_own_echo(text):
+            return
+        au = item.get("authorDetails") or {}
+        cid = str(au.get("channelId") or "")
+        conf = ytvotes.settings(self.cfg)
+        if conf["enabled"] and not au.get("isChatOwner"):
+            self.ytvotes.seen(cid, event["chatter_user_name"])
+        if not self.running:
+            return
+        word, _, arg = self.commands.clean(text).partition(" ")
+        word = word.lower()
+        vote_cmd = self.ytvotes.command(self.cfg, word) if word.startswith("!") else None
+        if vote_cmd:
+            self._spawn(self._yt_vote(event, cid, vote_cmd, arg.strip()))
+            return
+        if conf["enabled"] and word in ytvotes.POINTS_COMMANDS:
+            have = self.ytvotes.balance(cid)
+            self._spawn(self._yt_reply(event, f"du hast {ytvotes.fmt(have)} {conf['points_name']}. "
+                                              "Wer im Chat aktiv ist, sammelt automatisch."))
+            return
+        if not self.cfg.get("chat_commands", True) or not youtube.settings(self.cfg).get("commands", True):
+            return
+        parsed = self.commands.parse(text)
+        if not parsed or parsed[0] not in self.commands.handlers:
+            return
+        self._spawn(self._answer_youtube(event))
+
+    def _spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._chat_tasks.add(task)
+        task.add_done_callback(self._chat_tasks.discard)
+
+    def _yt_stream_key(self) -> str:
+        hub = getattr(self, "chat_hub", None)
+        return getattr(hub, "yt_chat_id", "") or ""
+
+    async def _yt_reply(self, event: dict, text: str) -> bool:
+        hub = getattr(self, "chat_hub", None)
+        if hub is None or not youtube.is_connected(self.cfg):
+            return False
+        try:
+            async with aiohttp.ClientSession() as session:
+                return await youtube.send_chat_message(
+                    session, self.cfg, hub.yt_chat_id, f"@{event['chatter_user_name'].lstrip('@')} {text}")
+        except Exception as e:  # noqa: BLE001
+            log.error("YouTube-Antwort fehlgeschlagen: %s", e)
+            return False
+
+    async def _yt_vote(self, event: dict, cid: str, cmd: dict, user_input: str) -> None:
+        """``!vote <Spiel>`` aus dem YouTube-Chat: Limits prüfen, Spiel finden, verbuchen."""
+        user = event["chatter_user_name"]
+
+        async def fail(msg: str) -> None:
+            log.info("YouTube-Vote von %s nicht gezählt: %s", user, msg)
+            if self.ytvotes.may_reply_error(cid):
+                await self._yt_reply(event, msg)
+
+        if not user_input:
+            await fail(f"so geht's: {cmd['command']} <Spiel>, z. B. {cmd['command']} God of War.")
+            return
+        key = self._yt_stream_key()
+        ok, why = self.ytvotes.reserve(self.cfg, cmd, cid, user, key)   # vor dem ersten await
+        if not ok:
+            await fail(why)
+            return
+        at = self.ytvotes.stream["usage"][cid][cmd["id"]][-1]
+        try:
+            booked = await self._yt_book(event, cid, cmd, user_input, key, at)
+        except Exception as e:  # noqa: BLE001
+            log.error("YouTube-Vote von %s für '%s' fehlgeschlagen: %s", user, user_input, e)
+            self.ytvotes.release(cmd["id"], cmd["cost"], cid, key, at)
+            await fail("dein Vote konnte gerade nicht gespeichert werden, versuch es gleich noch mal.")
+            return
+        if booked and ytvotes.settings(self.cfg).get("confirm"):
+            game, result, weight = booked
+            await self._yt_reply(event, f"✅ +{weight} für '{game}' · jetzt #{result['rank']} "
+                                        f"mit {ytvotes.fmt(result['new_votes'])} Votes")
+
+    async def _yt_book(self, event, cid, cmd, user_input, key, at):
+        """Verbucht einen reservierten YouTube-Vote. ``None``, wenn das Spiel nicht
+        eindeutig ist (Einsatz und Punkte gehen dann zurück)."""
+        user = event["chatter_user_name"]
+        label = f"YouTube {cmd['command']}"
+        if not self.sheets.ready:
+            raise RuntimeError("Vote-Liste nicht verbunden")
+        if time.time() - self.sheets.last_cache_update > self.sheets.cache_validity:
+            await self.sheets.update_games_cache()
+        options = self._ambiguous(user_input)
+        match = None if options else self._fuzzy_match(user_input)
+        if not match:
+            self.ytvotes.release(cmd["id"], cmd["cost"], cid, key, at)
+            self.unmatched.add(user_input, user, label, int(cmd["votes"]), True)
+            shown = user_input if len(user_input) <= 40 else user_input[:37] + "..."
+            if options:
+                msg = f"'{shown}' passt auf mehrere Spiele: " + " oder ".join(f"'{o}'" for o in options[:3]) + "?"
+            else:
+                hint = matching.suggestions(user_input, self.sheets.games_list)
+                msg = f"'{shown}' habe ich nicht in der Liste gefunden." + (
+                    " Meintest du " + " oder ".join(f"'{g}'" for g in hint[:2]) + "?" if hint else "")
+            log.info("YouTube-Vote von %s: kein eindeutiges Spiel für '%s'.", user, user_input)
+            if self.ytvotes.may_reply_error(cid):
+                await self._yt_reply(event, msg + " Dein Vote zählt noch nicht, schreib den Befehl einfach noch mal.")
+            return None
+        boost = self.event_multiplier()
+        weight = int(cmd["votes"]) * boost
+        start_ranks = await self._start_ranks()
+        result = await self.sheets.register_vote(match, weight)
+        if result is None:
+            raise RuntimeError(f"'{match}' steht nicht mehr in der Liste")
+        if self.history.needs_new_session():
+            self.reset_session_stats()
+        self._count_vote(user, match, weight, label, +1)
+        self._record_vote(user, match, result, weight, label, "youtube")
+        self.recent_votes[0]["yt"] = {"cid": cid, "cmd": cmd["id"], "cost": int(cmd["cost"]), "key": key, "at": at}
+        self.history.record(self.stats, start_ranks=start_ranks)
+        log.info("YouTube-Vote von %s: +%d für '%s'%s.", user, weight, match, f" (Event ×{boost})" if boost > 1 else "")
+        self._alert(self.alerts.push_event, user=user, game=match, weight=weight, result=result,
+                    label="YouTube", boost=boost, color=alerts.YOUTUBE_COLOR, rarity="rare")
+        return match, result, weight
+
+    async def _yt_points_loop(self) -> None:
+        """Vergibt die Tally-Punkte für Aktivität, solange ein YouTube-Stream läuft."""
+        while self.running:
+            try:
+                conf = ytvotes.settings(self.cfg)
+                if conf["enabled"] and self._yt_stream_key():
+                    n = self.ytvotes.tick(self.cfg)
+                    if n:
+                        log.info("YouTube: %d aktive Zuschauer bekommen je %d %s.", n, conf["per_tick"],
+                                 conf["points_name"])
+                else:
+                    self.ytvotes.last_tick = 0.0   # nächste Runde beginnt, sobald der Stream läuft
+            except Exception as e:  # noqa: BLE001
+                log.error("Fehler beim Vergeben der YouTube-Punkte: %s", e)
+            await asyncio.sleep(20)
+
+    async def _answer_youtube(self, event: dict) -> None:
+        try:
+            if time.time() - self.sheets.last_cache_update > self.sheets.cache_validity:
+                await self.sheets.update_games_cache()
+            reply = await self.commands.handle(event)
+            hub = getattr(self, "chat_hub", None)
+            if reply and hub is not None:
+                async with aiohttp.ClientSession() as session:
+                    await youtube.send_chat_message(session, self.cfg, hub.yt_chat_id,
+                                                    f"@{event['chatter_user_name'].lstrip('@')} {reply}")
+        except Exception as e:  # noqa: BLE001
+            log.error("Fehler bei YouTube-Befehl: %s", e)
+
     async def _answer_command(self, event: dict) -> None:
         try:
             if time.time() - self.sheets.last_cache_update > self.sheets.cache_validity:
@@ -529,8 +789,18 @@ class VoteBot:
 
     def _on_eventsub_notification(self, payload: dict) -> None:
         sub_type = payload.get("subscription", {}).get("type")
+        if sub_type == twitch.CHAT_NOTIFICATION:
+            self._on_chat_notification(payload.get("event", {}))
+            return
         if sub_type == twitch.CHAT_MESSAGE:
-            self._on_chat_message(payload.get("event", {}))
+            event = payload.get("event", {})
+            # Dieselbe Nachricht kann über zwei Verbindungen kommen (Chat-Bot-Konto
+            # für die Befehle, Broadcaster für die Bits): nur einmal auswerten.
+            if self.events.seen(event.get("message_id")):
+                return
+            if event.get("cheer"):
+                self._on_cheer(event)
+            self._on_chat_message(event)
             return
         if sub_type != twitch.REDEMPTION_ADD:
             return
@@ -880,6 +1150,132 @@ class VoteBot:
         await self._chat(session, f"🎄 @{user} der Weihnachtsvote ist nur an den Adventssonntagen freigeschaltet."
                                   + (" Deine Kanalpunkte wurden erstattet." if refunded else "") + when)
 
+    # --- Event-Warteschlange (Subs, Bits; Zuordnung im Dashboard) -------------------
+    async def ask_event(self, eid: str) -> dict:
+        """Fragt den Zuschauer im Chat, für welche Spiele er seine Votes möchte."""
+        e = self.events.get(eid)
+        if e is None:
+            raise ValueError("Dieses Event gibt es nicht mehr.")
+        if events.status(e) not in ("open", "partial"):
+            raise ValueError("Für dieses Event sind keine Votes mehr offen.")
+        if not e.get("user_id") and not e.get("test"):
+            raise ValueError("Der Zuschauer ist anonym, Tally kann ihn im Chat nicht ansprechen.")
+        msg = events.ask_message(self.cfg, e)
+        if e.get("test"):
+            # Test-Event: nur zeigen, was im Chat stünde
+            self.events.mark_asked(eid)
+            return {"message": msg, "test": True}
+        async with aiohttp.ClientSession() as session:
+            if not await twitch.send_chat_message(session, self.cfg, msg):
+                raise ValueError("Die Nachricht konnte nicht in den Chat geschickt werden.")
+        self.events.mark_asked(eid)
+        return {"message": msg}
+
+    async def book_event(self, eid: str, allocations: list) -> dict:
+        """Verbucht die Votes eines Events auf ein oder mehrere Spiele
+        (``[{"game", "votes"}]``). Wirft ``ValueError`` mit einer Meldung."""
+        busy = self.__dict__.setdefault("_event_busy", set())
+        if eid in busy:
+            raise ValueError("Dieses Event wird gerade schon verbucht.")
+        busy.add(eid)
+        try:
+            return await self._book_event(eid, allocations)
+        finally:
+            busy.discard(eid)
+
+    def _event_plan(self, e: dict, allocations: list) -> list[tuple[str, int]]:
+        plan: dict[str, int] = {}
+        for a in allocations or []:
+            name = str((a or {}).get("game") or "").strip()
+            raw = (a or {}).get("votes")
+            if not name and raw in (None, "", 0, "0"):
+                continue    # leere Zeile im Formular
+            try:
+                n = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError("Bitte für jedes Spiel eine ganze Zahl an Votes eingeben.") from None
+            if not name:
+                raise ValueError("Bitte für jede Zeile ein Spiel auswählen.")
+            if n <= 0:
+                raise ValueError(f"Für „{name}“ fehlt die Anzahl der Votes.")
+            match = name if name in self.sheets.games_list else self._fuzzy_match(name)
+            if not match:
+                raise ValueError(f"„{name}“ habe ich nicht in der Liste gefunden.")
+            plan[match] = plan.get(match, 0) + n
+        if not plan:
+            raise ValueError("Bitte mindestens ein Spiel mit Votes angeben.")
+        total, left = sum(plan.values()), events.remaining(e)
+        if total > left:
+            raise ValueError(f"Das sind {events.fmt(total)} Votes, offen sind aber nur {events.fmt(left)}.")
+        return list(plan.items())
+
+    async def _book_event(self, eid: str, allocations: list) -> dict:
+        e = self.events.get(eid)
+        if e is None:
+            raise ValueError("Dieses Event gibt es nicht mehr.")
+        if events.status(e) not in ("open", "partial"):
+            raise ValueError("Für dieses Event sind keine Votes mehr offen.")
+        if not self.sheets.ready:
+            raise ValueError("Die Vote-Liste ist nicht verbunden.")
+        if time.time() - self.sheets.last_cache_update > self.sheets.cache_validity:
+            await self.sheets.update_games_cache()
+        plan = self._event_plan(e, allocations)
+        if e.get("test"):
+            for game, n in plan:
+                self.events.add_allocation(eid, game, n, None)
+            return {"booked": [{"game": g, "votes": n} for g, n in plan], "test": True,
+                    "remaining": events.remaining(e)}
+
+        conf = events.settings(self.cfg)
+        user = str(e.get("user") or "Anonym")
+        label = events.KIND_LABEL.get(e.get("kind"), "Event")
+        start_ranks = await self._start_ranks()
+        if self.history.needs_new_session():
+            self.reset_session_stats()
+        booked, failed = [], None
+        for game, n in plan:
+            try:
+                result = await self.sheets.register_vote(game, n)
+            except Exception as ex:  # noqa: BLE001
+                log.error("Event-Votes für '%s' konnten nicht gespeichert werden: %s", game, ex)
+                failed = f"„{game}“ konnte nicht gespeichert werden ({ex})."
+                break
+            if result is None:
+                failed = f"„{game}“ steht nicht mehr in der Liste."
+                break
+            self._count_vote(user, game, n, label, +1)
+            self._record_vote(user, game, result, n, label, "event")
+            vote_id = self.recent_votes[0]["id"]
+            self.recent_votes[0]["event_id"] = eid
+            self.events.add_allocation(eid, game, n, vote_id)
+            booked.append({"game": game, "votes": n, "rank": result["rank"], "total": result["new_votes"]})
+            if conf.get("alert", True):
+                self._alert(self.alerts.push_event, user=user, game=game, weight=n, result=result,
+                            label=label, boost=int(e.get("boost") or 1))
+        if booked:
+            self.history.record(self.stats, start_ranks=start_ranks)
+            log.info("Event-Votes von %s (%s) verbucht: %s.", user, events.detail(e),
+                     ", ".join(f"+{b['votes']} {b['game']}" for b in booked))
+            if conf.get("announce", True):
+                await self._say(self._event_message(e, booked))
+        if failed:
+            done = ", ".join(f"{b['votes']} für {b['game']}" for b in booked)
+            raise ValueError((f"Verbucht: {done}. " if done else "") + failed)
+        return {"booked": booked, "remaining": events.remaining(e)}
+
+    @staticmethod
+    def _event_message(e: dict, booked: list[dict]) -> str:
+        parts = [f"{events.fmt(b['votes'])} für '{b['game']}' (#{b['rank']})" for b in booked]
+        who = f"@{e['user']}" if e.get("user_id") else str(e.get("user") or "Anonym")
+        boost = int(e.get("boost") or 1)
+        msg = f"🎉 {who}: " + ", ".join(parts) + f" verbucht. Danke für {events.thanks(e)}!"
+        if boost > 1:
+            msg += f" 🔥×{boost}"
+        left = events.remaining(e)
+        if left:
+            msg += f" Noch offen: {events.fmt(left)} Votes."
+        return msg
+
     # --- Geburtstags-Vote (nur über das Dashboard) ---------------------------------
     async def give_birthday(self, bid: str, game: str, today=None) -> dict:
         """Schreibt dem Geburtstagskind die Geburtstags-Votes für ``game`` gut
@@ -1116,6 +1512,10 @@ class VoteBot:
         ID danach dauerhaft merken (bei Votes passiert das schon beim Verbuchen)."""
         if kind == "manual" or not reward_id:
             return False
+        if self._is_foreign(reward_id):
+            if remember:
+                save_processed_id(vote_id)
+            return False
         if not await twitch.ensure_valid_token(session, self.cfg, "broadcaster"):
             return False
         update = twitch.cancel_redemption if cancel else twitch.fulfill_redemption
@@ -1223,6 +1623,14 @@ class VoteBot:
             entry["undone"] = False
             raise ValueError(f'"{entry["game"]}" steht nicht mehr im Sheet.')
         self._count_vote(str(entry["user"]), entry["game"], weight, entry["reward"], -1, at=entry.get("ts"))
+        yt = entry.get("yt")
+        if yt and not rebook_to:
+            # Ganz zurückgenommen: Einsatz und Punkte gehen an den Zuschauer zurück.
+            self.ytvotes.release(yt["cmd"], yt["cost"], yt["cid"], yt["key"], yt.get("at"))
+        eid = entry.get("event_id")
+        if eid and not rebook_to:
+            # Ganz zurückgenommen: Die Votes sind im Event wieder offen.
+            self.events.release(eid, vote_id)
         bday = entry.get("birthday")
         if bday and not rebook_to:
             # Ganz zurückgenommen: Das Geburtstagskind kann die Votes neu bekommen.
@@ -1231,7 +1639,11 @@ class VoteBot:
         if rebook_to:
             added = await self.sheets.register_vote(rebook_to, weight)
             if added is None:
+                if eid:
+                    self.events.release(eid, vote_id)
                 raise ValueError(f'"{rebook_to}" steht nicht mehr im Sheet. Der Vote wurde nur zurückgenommen.')
+            if eid:
+                self.events.rebook(eid, vote_id, rebook_to)
             entry["moved_to"] = rebook_to
             self._count_vote(str(entry["user"]), rebook_to, weight, entry["reward"], +1, at=entry.get("ts"))
             result.update(moved_to=rebook_to, rank=added["rank"], total=added["new_votes"])
@@ -1261,6 +1673,12 @@ class VoteBot:
             "birthdays_due": [b["user"] for b in self.birthdays.due(self.cfg)],
             "birthdays_version": self.birthdays.version,
             "chat_state": self.chat_state,
+            "events_open": len(self.events.open()),
+            "events_version": self.events.version,
+            "yt_votes_version": self.ytvotes.version,
+            # Ohne Echtzeit-Verbindung kommen keine Subs/Bits an (kein Nachholen möglich)
+            "events_state": ("connecting" if self.events_state == "live" and not self.push_live
+                             else self.events_state),
             "event": ({"multiplier": self.event["multiplier"], "ends_at": self.event["ends_at"]}
                       if self.event_multiplier() > 1 else None),
         }

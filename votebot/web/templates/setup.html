@@ -25,7 +25,7 @@
   <main class="main setup-main">
   <div class="container">
     <header class="view-head">
-      <div><h2>Einrichtung</h2><p>In wenigen Schritten zum laufenden Vote-Bot. Du kannst jeden Schritt später hier erneut öffnen; Belohnungen, AI und alles Weitere findest du danach auch im Dashboard unter Einstellungen.</p></div>
+      <div><h2>Einrichtung</h2><p>Pflicht ist nur die Anmeldung bei Twitch. Alles Weitere kannst du überspringen und später im Dashboard einrichten oder hier jederzeit erneut öffnen.</p></div>
     </header>
     <div class="surface wz-restore hidden" id="wz-restore">
       <div><b>Tally schon einmal benutzt?</b><span>Mit einer Datensicherung (ZIP) holst du Einstellungen, PSN-Verknüpfungen, Archiv und alles andere zurück. Tally startet dafür kurz neu.</span></div>
@@ -33,6 +33,10 @@
       <input type="file" id="wz-restore-file" accept=".zip,application/zip" hidden>
     </div>
     <div class="steps" id="steps"></div>
+    <div class="wz-ready hidden" id="wz-ready">
+      <div class="grow"><b>Das Nötigste ist eingerichtet.</b><span>Alles Weitere (Chat-Account, Belohnungen, Vote-Liste, AI) ist optional. Du kannst es überspringen und später im Dashboard einrichten.</span></div>
+      <button onclick="location.href='/'">Zum Dashboard →</button>
+    </div>
 
     <!-- Schritt: Twitch-App (nur Entwickler-Modus) -->
     <section class="panel step" data-step="0">
@@ -85,7 +89,7 @@
 
     <!-- Schritt: Chat-Account -->
     <section class="panel step hidden" data-step="2">
-      <header class="panel-head"><div><h3>Chat-Benachrichtigungen</h3><p>Über welchen Account soll Tally im Chat antworten (Vote-Meldungen, Chat-Befehle)?</p></div></header>
+      <header class="panel-head"><div><h3>Chat-Benachrichtigungen <span class="wz-opt">optional</span></h3><p>Über welchen Account soll Tally im Chat antworten (Vote-Meldungen, Chat-Befehle)?</p></div></header>
       <div class="wz-body">
         <div class="wz-choices">
           <label class="wz-choice"><input type="radio" name="chatmode" value="broadcaster" checked onchange="onChatMode()"><span><b>Über meinen Streamer-Account</b><small>Die einfachste Variante, nichts weiter zu tun.</small></span></label>
@@ -104,8 +108,9 @@
 
     <!-- Schritt: Rewards -->
     <section class="panel step hidden" data-step="3">
-      <header class="panel-head"><div><h3>Kanalpunkte-Belohnungen anlegen</h3><p>Tally legt die Belohnungen direkt auf deinem Kanal an. Namen und Kosten kannst du anpassen und später im Dashboard weitere ergänzen.</p></div></header>
+      <header class="panel-head"><div><h3>Kanalpunkte-Belohnungen anlegen <span class="wz-opt">optional</span></h3><p>Tally legt die Belohnungen direkt auf deinem Kanal an. Namen und Kosten kannst du anpassen und später im Dashboard weitere ergänzen.</p></div></header>
       <div class="wz-body">
+        <div class="wz-note"><b>Du hast schon Vote-Belohnungen auf deinem Kanal?</b> Dann musst du hier nichts anlegen und nichts löschen. Überspring den Schritt und lass sie im Dashboard unter <b>Votes → Belohnungen</b> einfach von Tally mitzählen.</div>
         <div id="foreign-wizard"></div>
         <div id="reward-presets"></div>
         <div class="row mt"><button onclick="createPresetRewards()" id="btn-rewards">Ausgewählte Belohnungen anlegen</button></div>
@@ -120,7 +125,7 @@
 
     <!-- Schritt: Google Sheets -->
     <section class="panel step hidden" data-step="4">
-      <header class="panel-head"><div><h3>Google Sheet verbinden</h3><p>Tally schreibt die Votes in dein eigenes Google Sheet und liest von dort die Rangliste.</p></div></header>
+      <header class="panel-head"><div><h3>Google Sheet verbinden <span class="wz-opt">optional</span></h3><p>Tally schreibt die Votes in dein eigenes Google Sheet und liest von dort die Rangliste. Ohne Sheet geht es auch: Tallys eigene Liste findest du im Dashboard unter <b>Vote-Liste</b>.</p></div></header>
       <div class="wz-body">
         <!-- Variante A: Service-Account wird mitgeliefert (End-User-Modus) -->
         <div id="sheet-bundled" class="hidden">
@@ -210,6 +215,7 @@
       <section class="panel">
         <header class="panel-head"><div><h3>Fertig, dein Tally ist eingerichtet</h3><p>Starte den Bot im Dashboard oben rechts mit <b>Starten</b>, dann zählt Tally jede eingelöste Belohnung.</p></div></header>
         <div class="wz-body">
+          <div class="wz-note hidden" id="final-todo"></div>
           <div class="wz-summary" id="final-summary"></div>
           <p class="wz-text muted">Tipp: Unter <a href="/#settings/app">Einstellungen → App &amp; Updates</a> kann Tally den Bot automatisch starten, sobald du auf Twitch live gehst, und nach dem Stream wieder stoppen.</p>
           <div class="row mt"><button onclick="location.href='/'">Zum Dashboard →</button></div>

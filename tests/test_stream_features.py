@@ -236,6 +236,9 @@ class FakeBot:
         self.running = False
         self.starts = self.stops = 0
 
+    def start_blocker(self):
+        return None if streamwatch.cfg_mod.is_setup_complete({}) else "Einrichtung fehlt"
+
     async def start(self):
         self.running, self.starts = True, self.starts + 1
 

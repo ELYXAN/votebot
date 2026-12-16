@@ -1,7 +1,12 @@
 // Setup-Wizard-Steuerung (modusabhängig: Entwickler vs. End-User).
 
 const ALL_LABELS = { 0: "Twitch-App", 1: "Streamer", 2: "Chat", 3: "Belohnungen", 4: "Google Sheet", 5: "AI", 6: "Fertig" };
-const OPTIONAL = new Set([5, 6]); // dürfen ohne Pflichteingabe übersprungen werden
+// Pflicht ist nur das Nötigste (Twitch-App, Streamer-Login). Alles andere darf
+// übersprungen werden und lässt sich später im Dashboard einrichten.
+const OPTIONAL = new Set([2, 3, 4, 5, 6]);
+// Direkt zu einem Schritt springen, z. B. /setup#sheet aus dem Dashboard
+const STEP_HASH = { app: 0, login: 1, chat: 2, rewards: 3, sheet: 4, ai: 5, done: 6 };
+let _hashApplied = false;
 const STEP_HINT = {
   0: ["msg-app", "Bitte zuerst Client-ID und Client-Secret speichern."],
   1: ["msg-broadcaster", "Bitte zuerst mit deinem Streamer-Account anmelden."],
@@ -52,8 +57,10 @@ function renderSteps() {
   wrap.innerHTML = "";
   activeSteps.forEach((dom, i) => {
     const chip = document.createElement("div");
-    chip.className = "step-chip" + (i === pos ? " active" : "") + (chipDone(dom) ? " done" : "");
+    const opt = OPTIONAL.has(dom) && dom !== 6;
+    chip.className = "step-chip" + (i === pos ? " active" : "") + (chipDone(dom) ? " done" : "") + (opt ? " opt" : "");
     chip.innerHTML = `<span>${i + 1}</span> ${esc(ALL_LABELS[dom])}`;
+    if (opt) chip.title = "Optional, lässt sich auch später im Dashboard einrichten";
     chip.onclick = () => gotoPos(i);
     wrap.appendChild(chip);
   });
@@ -88,6 +95,9 @@ function applyPos() {
   next.classList.toggle("blocked", blocked);
   next.setAttribute("aria-disabled", blocked ? "true" : "false");
   next.title = blocked ? (STEP_HINT[dom] ? STEP_HINT[dom][1] : "Bitte diesen Schritt abschließen.") : "";
+  // Optionaler Schritt, nichts eingerichtet: ehrlich „Überspringen“ statt „Weiter“
+  next.textContent = OPTIONAL.has(dom) && !chipDone(dom) ? "Überspringen →" : "Weiter →";
+  $("wz-ready").classList.toggle("hidden", !stateCache.status.complete || dom === 6);
   renderSteps();
   if (dom === 6) renderSummary();
   window.scrollTo(0, 0);
@@ -149,6 +159,12 @@ async function refresh() {
   refreshTrophySheet();
   if (!_wizardFormMounted) { _wizardFormMounted = true; mountRewardForm("rf-wizard", () => refresh()); }
   refreshForeign();
+  if (!_hashApplied) {
+    _hashApplied = true;
+    const want = STEP_HASH[location.hash.slice(1)];
+    if (want !== undefined && activeSteps.includes(want)) pos = activeSteps.indexOf(want);
+    else if (stateCache.status.complete && prevDom === null) pos = Math.max(0, activeSteps.indexOf(2));
+  }
   renderSteps();
   applyPos();
   $("to-dashboard").classList.toggle("hidden", !stateCache.status.complete);
@@ -177,7 +193,7 @@ document.addEventListener("click", (ev) => {
   const a = ev.target.closest("#sidenav a.nav-locked");
   if (!a) return;
   ev.preventDefault();
-  showAlert("Die Bereiche des Dashboards öffnen sich, sobald die Pflicht-Schritte der Einrichtung erledigt sind: Streamer-Login, mindestens eine Belohnung und ein Google Sheet.", "Erst die Einrichtung abschließen");
+  showAlert("Die Bereiche des Dashboards öffnen sich, sobald du dich als Streamer bei Twitch angemeldet hast. Alles andere kannst du danach im Dashboard einrichten.", "Erst die Einrichtung abschließen");
 });
 
 function updateOAuthStatus(linked, login, elId) {
@@ -215,7 +231,13 @@ async function startOAuth(account) {
 }
 
 window.addEventListener("message", (ev) => {
-  if (ev.data && ev.data.votebotOAuth) setTimeout(refresh, 400);
+  if (!ev.data || !ev.data.votebotOAuth) return;
+  setTimeout(async () => {
+    const was = stateCache && stateCache.status.complete;
+    await refresh();
+    // Streamer-Login war der letzte Pflichtschritt: weiter, der Hinweis oben führt ins Dashboard
+    if (!was && stateCache.status.complete && domStep() === 1) gotoPos(pos + 1);
+  }, 400);
 });
 
 // --- Chat-Modus ---
@@ -466,10 +488,16 @@ function renderSummary() {
   $("final-summary").innerHTML =
     (stateCache.mode === "developer" ? item(s.twitch_app, "Twitch-App") : "") +
     item(s.broadcaster, "Streamer-Login") +
-    item(s.chat, "Chat-Benachrichtigungen") +
-    item(s.rewards, `Belohnungen (${(stateCache.rewards || []).length})`) +
-    item(s.sheets, "Google Sheet") +
+    item(s.chat, "Chat-Benachrichtigungen", true) +
+    item(s.rewards, `Belohnungen (${(stateCache.rewards || []).length})`, true) +
+    item(s.sheets, "Google Sheet", true) +
     item(s.openai, "AI-Chat", true);
+  const todo = [];
+  if (!s.sheets) todo.push('eine <b>Vote-Liste</b>: ein Google Sheet (<a href="#sheet" onclick="gotoStep(4)">jetzt verbinden</a>) oder Tallys eigene Liste unter <a href="/#gamelist">Vote-Liste</a>');
+  if (!s.rewards) todo.push('<b>Belohnungen</b>: neue anlegen oder bestehende mitzählen lassen unter <a href="/#votes/rewards">Votes → Belohnungen</a>');
+  $("final-todo").innerHTML = todo.length
+    ? `Damit Tally Votes zählt, fehlt noch ${todo.join(" und ")}. Das geht jederzeit später.` : "";
+  $("final-todo").classList.toggle("hidden", !todo.length);
   renderExtras();
   renderCommands();
 }

@@ -582,7 +582,7 @@ function _drawSessions(el) {
     dot.setAttribute("cx", xi); dot.setAttribute("cy", y(vals[i]));
     dot.style.fill = colAt(xi);
     const diff = avg ? Math.round((vals[i] - avg) / avg * 100) : 0;
-    showTip(ev, `<b>${escC(new Date(s.started_at * 1000).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }))}${s.live ? " · läuft" : ""}</b><br>`
+    showTip(ev, `<b>${escC(new Date(s.started_at * 1000).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }))}${s.live ? " · Aktiv" : ""}</b><br>`
       + `${fmt(s.points)} Votes · ${s.votes} Einlösungen · ${s.voters} Voter`
       + (n > 1 ? `<br><span class="lc-tip-cmp">${diff >= 0 ? "+" : "−"}${Math.abs(diff)} % zum Durchschnitt</span>` : "")
       + (s.top_game ? `<br>Top: ${escC(s.top_game)}` : ""));

@@ -148,7 +148,7 @@ class StreamWatcher:
 
     async def _go_live(self) -> None:
         done = []
-        if not self.bot.running and cfg_mod.is_setup_complete(self.cfg):
+        if not self.bot.running and self.bot.start_blocker() is None:
             try:
                 await self.bot.start()
                 done.append("Bot")

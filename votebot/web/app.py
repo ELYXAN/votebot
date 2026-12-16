@@ -6,6 +6,7 @@ Keine Secrets verlassen den Server unmaskiert; das Frontend bekommt nur
 from __future__ import annotations
 
 import asyncio
+import html as html_mod
 import os
 import re
 import secrets
@@ -20,10 +21,11 @@ from fastapi.staticfiles import StaticFiles
 from .. import config as cfg_mod
 from .. import alerts as alerts_mod
 from .. import hotkeys as hotkeys_mod
-from .. import advent as advent_mod, birthdays as bday_mod
+from .. import advent as advent_mod, birthdays as bday_mod, events as events_mod
 from .. import discord as discord_mod
 from ..community import PSNCommunity
-from .. import databackup, gamelist, gamesync, lifecycle, logging_setup, psn, trophyhour, twitch
+from .. import databackup, gamelist, gamesync, lifecycle, logging_setup, psn, trophyhour, twitch, youtube
+from .. import ytvotes as ytvotes_mod
 from ..deaths import DeathCounter, PERMISSIONS as DEATH_PERMISSIONS, SNAPSHOT_WIDTH
 from ..obs import OBSError
 from ..livechat import ChatHub
@@ -55,6 +57,8 @@ class AppState:
         self.tracker = TrophyTracker(self.cfg, self.psn, cfg_mod.save_config, cfg_mod.TROPHY_MANUAL_FILE)
         self.bot.tracker = self.tracker  # für den Chat-Befehl !trophies
         self.chat = ChatHub(self.cfg, cfg_mod.save_config)
+        self.bot.chat_hub = self.chat               # YouTube: Antworten in den laufenden Chat
+        self.chat.on_youtube = self.bot.on_youtube_chat
         self.deaths = DeathCounter(self.cfg, cfg_mod.save_config, cfg_mod.DEATHS_FILE, self.tracker)
         self.deaths.announce = self._announce
         self.bot.deaths = self.deaths    # für !death / !deaths
@@ -159,7 +163,7 @@ async def lifespan(app: FastAPI):
     log.info("Tally-Dashboard bereit auf http://%s:%d", cfg_mod.WEB_HOST, cfg_mod.WEB_PORT)
     state.bot.resume_session()  # Neustart mitten im Stream: Session weiterführen
     # Bot automatisch starten, wenn gewünscht und alles eingerichtet ist.
-    if state.cfg.get("autostart_bot") and cfg_mod.is_setup_complete(state.cfg):
+    if state.cfg.get("autostart_bot") and state.bot.start_blocker() is None:
         try:
             await state.bot.start()
             log.info("Bot automatisch gestartet (autostart_bot aktiv).")
@@ -288,7 +292,10 @@ async def overlay_page():
 async def api_state():
     pub = cfg_mod.public_state(state.cfg)
     pub["bot"] = state.bot.status()
-    pub["auth_problems"] = twitch.problems_for_ui()
+    pub["auth_problems"] = twitch.problems_for_ui() + ([{
+        "key": "youtube", "message": youtube.problem,
+        "action": "Unter Live-Chat → Quellen das YouTube-Konto neu verbinden."}] if youtube.problem else [])
+    pub["start_blocker"] = state.bot.start_blocker()
     pub["psn_token"] = state.psn.token_status()
     pub["stream_auto"] = state.streamwatch.status()
     pub["update"] = state.updates.state()
@@ -391,6 +398,134 @@ async def oauth_callback(request: Request):
     return _callback_html(True, f"Account '{login}' verknüpft. Du kannst dieses Fenster schließen.")
 
 
+# --- YouTube-Konto (eigenes Google-Projekt) ------------------------------------
+@app.get("/api/youtube")
+async def youtube_state():
+    return {**youtube.public(state.cfg), "chat": state.chat.status.get("youtube", {}),
+            "chat_enabled": bool(state.chat.settings["youtube"].get("enabled")),
+            "live": bool(state.chat.yt_chat_id), "bot_running": state.bot.running}
+
+
+@app.post("/api/youtube/app")
+async def youtube_app(payload: dict):
+    try:
+        youtube.set_app(state.cfg, payload.get("client_id") or "", payload.get("client_secret") or "")
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    cfg_mod.save_config(state.cfg)
+    return {"ok": True, **(await youtube_state())}
+
+
+@app.get("/api/youtube/oauth/start")
+async def youtube_oauth_start():
+    if not youtube.is_configured(state.cfg):
+        return JSONResponse({"error": "Bitte zuerst Client-ID und Client-Secret eintragen."}, status_code=400)
+    st = secrets.token_urlsafe(24)
+    verifier = youtube.new_verifier()
+    state.oauth_pending[st] = {"account": "youtube", "ts": time.time(), "verifier": verifier}
+    return {"url": youtube.build_auth_url(state.cfg, st, verifier)}
+
+
+@app.get(youtube.CALLBACK_PATH, response_class=HTMLResponse)
+async def youtube_oauth_callback(request: Request):
+    params = request.query_params
+    back = dict(title="YouTube-Login", back="/#chat/sources", back_label="Zurück zu Tally")
+    error = params.get("error_description") or params.get("error")
+    if error:
+        msg = "Anmeldung abgebrochen." if error == "access_denied" else f"Google meldete: {error}"
+        return _callback_html(False, msg, **back)
+    st = params.get("state")
+    pending = state.oauth_pending.pop(st, None) if st else None
+    if not params.get("code") or not pending or pending.get("account") != "youtube":
+        return _callback_html(False, "Ungültiger oder abgelaufener Login-Vorgang.", **back)
+    try:
+        async with aiohttp.ClientSession() as session:
+            title = await youtube.exchange_code(session, state.cfg, params["code"], pending["verifier"])
+    except Exception as e:  # noqa: BLE001
+        log.error("YouTube-Anmeldung fehlgeschlagen: %s", e)
+        return _callback_html(False, f"Anmeldung fehlgeschlagen: {e}", **back)
+    # Chat mitlesen einschalten; ohne eigenen Eintrag gilt der verbundene Kanal
+    state.chat.settings["youtube"]["enabled"] = True
+    cfg_mod.save_config(state.cfg)
+    state.chat.start()
+    return _callback_html(True, f"YouTube-Kanal „{title}“ verbunden. Du kannst dieses Fenster schließen.", **back)
+
+
+@app.post("/api/youtube/settings")
+async def youtube_settings(payload: dict):
+    if "commands" in payload:
+        youtube.settings(state.cfg)["commands"] = bool(payload["commands"])
+    cfg_mod.save_config(state.cfg)
+    return {"ok": True, **(await youtube_state())}
+
+
+@app.delete("/api/youtube")
+async def youtube_disconnect():
+    async with aiohttp.ClientSession() as session:
+        await youtube.disconnect(session, state.cfg)
+    state.chat.start()
+    return {"ok": True, **(await youtube_state())}
+
+
+@app.post("/api/youtube/test")
+async def youtube_test():
+    """Testnachricht in den laufenden YouTube-Chat (kostet 50 Einheiten)."""
+    if not youtube.is_connected(state.cfg):
+        return JSONResponse({"error": "Das YouTube-Konto ist nicht verbunden."}, status_code=400)
+    if not state.chat.yt_chat_id:
+        return JSONResponse({"error": "Tally findet gerade keinen laufenden Livestream mit Chat."}, status_code=400)
+    async with aiohttp.ClientSession() as session:
+        ok = await youtube.send_chat_message(session, state.cfg, state.chat.yt_chat_id,
+                                             "👋 Tally ist mit dem Chat verbunden. Befehle: !top, !rang, !info, !befehle")
+    if not ok:
+        return JSONResponse({"error": "Die Nachricht ging nicht raus. Details stehen im Live-Log."}, status_code=400)
+    return {"ok": True, **(await youtube_state())}
+
+
+# --- YouTube-Votes und Tally-Punkte ----------------------------------------------
+def _yt_reserved_commands() -> set[str]:
+    names = set(state.bot.commands.handlers)
+    com = getattr(state.bot, "community", None)
+    if com is not None:
+        from ..community import ALIASES, HELP
+        names |= {"!" + c for c in HELP} | set(ALIASES)
+    return names
+
+
+@app.get("/api/ytvotes")
+async def ytvotes_state():
+    yv = state.bot.ytvotes
+    conf = ytvotes_mod.settings(state.cfg)
+    return {"settings": conf, "viewers": yv.leaderboard(200), "active": len(yv.active(state.cfg)),
+            "live": bool(state.chat.yt_chat_id), "chat_enabled": bool(state.chat.settings["youtube"].get("enabled")),
+            "connected": youtube.is_connected(state.cfg), "bot_running": state.bot.running}
+
+
+@app.post("/api/ytvotes/settings")
+async def ytvotes_settings(payload: dict):
+    try:
+        ytvotes_mod.apply_settings(state.cfg, payload, _yt_reserved_commands())
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    cfg_mod.save_config(state.cfg)
+    return {"ok": True, **(await ytvotes_state())}
+
+
+@app.post("/api/ytvotes/points/{cid}")
+async def ytvotes_set_points(cid: str, payload: dict):
+    try:
+        state.bot.ytvotes.set_points(cid, payload.get("points"))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, **(await ytvotes_state())}
+
+
+@app.post("/api/ytvotes/points-reset")
+async def ytvotes_reset_points():
+    state.bot.ytvotes.reset_points()
+    return {"ok": True, **(await ytvotes_state())}
+
+
 # --- Chat-Modus ----------------------------------------------------------
 @app.post("/api/chat/mode")
 async def set_chat_mode(payload: dict):
@@ -415,6 +550,100 @@ async def rewards_existing():
         ]}
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
+
+@app.get("/api/rewards/all")
+async def rewards_all():
+    """Belohnungs-Zentrale: alle Kanalpunkte-Belohnungen des Kanals, dazu, ob Tally
+    sie zählt und ob Tally sie ändern darf (nur selbst angelegte)."""
+    try:
+        async with aiohttp.ClientSession() as session:
+            every = await twitch.get_custom_rewards(session, state.cfg, only_manageable=False)
+            mine = {r["id"] for r in await twitch.get_custom_rewards(session, state.cfg, only_manageable=True)}
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    linked = {r["reward_id"]: r for r in state.cfg.get("rewards", []) if r.get("reward_id")}
+    rows = []
+    for r in every:
+        entry = linked.pop(r["id"], None)
+        if entry is not None:
+            fix = {}
+            if bool(entry.get("foreign")) != (r["id"] not in mine):
+                fix["foreign"] = r["id"] not in mine      # Herkunft nachtragen (ältere Einträge)
+            if entry.get("title") != r["title"]:
+                fix["title"] = r["title"]                  # auf Twitch umbenannt
+            if fix:
+                entry = {**entry, **fix}
+                _upsert_reward(entry)
+        rows.append({
+            "id": r["id"], "title": r["title"], "cost": r.get("cost", 0), "prompt": r.get("prompt", ""),
+            "enabled": r.get("is_enabled", True), "paused": r.get("is_paused", False),
+            "input": r.get("is_user_input_required", False), "color": r.get("background_color", ""),
+            "limit": twitch.limit_of(r), "manageable": r["id"] in mine, "linked": entry,
+        })
+    rows.sort(key=lambda x: (x["linked"] is None, not x["manageable"], x["cost"]))
+    missing = list(linked.values())       # verknüpft, auf Twitch aber gelöscht
+    return {"ok": True, "login": state.cfg.get("broadcaster", {}).get("login", ""), "rewards": rows,
+            "missing": missing, "push": state.bot.push_live, "running": state.bot.running}
+
+
+@app.post("/api/rewards/{reward_id}/edit")
+async def rewards_edit(reward_id: str, payload: dict):
+    """Ändert eine Belohnung: auf Twitch (Name, Kosten, Text, an/aus, Grenze; nur bei
+    von Tally angelegten) und in Tally (Typ, Gewicht; nur bei verknüpften)."""
+    fields: dict = {}
+    if "title" in payload:
+        title = " ".join(str(payload["title"] or "").split())
+        if not title:
+            return JSONResponse({"error": "Der Name darf nicht leer sein."}, status_code=400)
+        if len(title) > 45:
+            return JSONResponse({"error": "Twitch erlaubt höchstens 45 Zeichen als Namen."}, status_code=400)
+        fields["title"] = title
+    if "cost" in payload:
+        try:
+            cost = int(payload["cost"])
+        except (TypeError, ValueError):
+            cost = 0
+        if cost < 1:
+            return JSONResponse({"error": "Die Kosten müssen eine ganze Zahl ab 1 sein."}, status_code=400)
+        fields["cost"] = cost
+    if "prompt" in payload:
+        fields["prompt"] = str(payload["prompt"] or "")[:200]
+    if "enabled" in payload:
+        fields["is_enabled"] = bool(payload["enabled"])
+    if "paused" in payload:
+        fields["is_paused"] = bool(payload["paused"])
+    if payload.get("require_input"):
+        fields["is_user_input_required"] = True
+    try:
+        if "limit" in payload:
+            fields.update(twitch.limit_fields(payload["limit"]))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    entry = next((r for r in state.cfg.get("rewards", []) if r.get("reward_id") == reward_id), None)
+    new_entry = None
+    if entry is not None and ("kind" in payload or "weight" in payload):
+        try:
+            new_entry = _reward_entry(reward_id, fields.get("title", entry.get("title", "")),
+                                      {**entry, **{k: payload[k] for k in ("kind", "weight") if k in payload}})
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+    reward = None
+    if fields:
+        try:
+            async with aiohttp.ClientSession() as session:
+                reward = await twitch.update_reward(session, state.cfg, reward_id, fields)
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": str(e)}, status_code=400)
+    if entry is not None:
+        merged = {**entry, **(new_entry or {})}
+        if new_entry and new_entry.get("kind") != "vote":
+            merged.pop("weight", None)
+        if reward:
+            merged["title"] = reward.get("title", merged.get("title"))
+            merged["limit"] = twitch.limit_of(reward)
+        _upsert_reward(merged)
+    return {"ok": True}
 
 
 @app.get("/api/rewards/foreign")
@@ -533,14 +762,26 @@ async def rewards_limit(reward_id: str, payload: dict):
 
 @app.post("/api/rewards/link")
 async def rewards_link(payload: dict):
-    """Verknüpft einen bereits existierenden (verwaltbaren) Reward."""
+    """Verknüpft eine bestehende Belohnung. Nicht von Tally angelegte zählt Tally
+    nur mit (``foreign``): Twitch erlaubt dann weder Abhaken noch Erstatten."""
     rid = payload.get("reward_id")
     if not rid:
         return JSONResponse({"error": "reward_id erforderlich."}, status_code=400)
     try:
-        entry = _reward_entry(rid, payload.get("title", ""), payload)
+        async with aiohttp.ClientSession() as session:
+            every = await twitch.get_custom_rewards(session, state.cfg, only_manageable=False)
+            mine = {r["id"] for r in await twitch.get_custom_rewards(session, state.cfg, only_manageable=True)}
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=400)
+    reward = next((r for r in every if r["id"] == rid), None)
+    if reward is None:
+        return JSONResponse({"error": "Diese Belohnung gibt es auf Twitch nicht (mehr)."}, status_code=404)
+    try:
+        entry = _reward_entry(rid, reward["title"], {**payload, "limit": twitch.limit_of(reward)})
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+    old = next((r for r in state.cfg.get("rewards", []) if r.get("reward_id") == rid), None)
+    entry = {**(old or {}), **entry, "foreign": rid not in mine}
     _upsert_reward(entry)
     return {"ok": True, "reward": entry}
 
@@ -552,9 +793,12 @@ async def rewards_delete(reward_id: str, delete_on_twitch: bool = False):
     if delete_on_twitch:
         try:
             async with aiohttp.ClientSession() as session:
-                await twitch.delete_custom_reward(session, state.cfg, reward_id)
+                deleted = await twitch.delete_custom_reward(session, state.cfg, reward_id)
         except Exception as e:  # noqa: BLE001
             return JSONResponse({"ok": True, "warning": f"Twitch-Löschung fehlgeschlagen: {e}"})
+        if not deleted:
+            return {"ok": True, "warning": "Twitch hat das Löschen abgelehnt. Belohnungen, die nicht von Tally "
+                                           "stammen, lassen sich nur auf Twitch löschen."}
     return {"ok": True}
 
 
@@ -1099,6 +1343,83 @@ async def vote_undo(vote_id: str, payload: dict | None = None):
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"Sheet-Fehler: {e}"}, status_code=400)
     return {"ok": True, **result}
+
+
+# --- Event-Warteschlange (Subs, Bits) ----------------------------------------
+@app.get("/api/events")
+async def events_list():
+    return {"settings": events_mod.settings(state.cfg), **state.bot.events.overview(),
+            "state": state.bot.events_state, "bot_running": state.bot.running,
+            "need_restart": state.bot.events_need_restart()}
+
+
+def _event_error(e: Exception) -> JSONResponse:
+    if isinstance(e, ValueError):
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return JSONResponse({"error": f"Fehler: {e}"}, status_code=400)
+
+
+@app.post("/api/events/{eid}/book")
+async def events_book(eid: str, payload: dict):
+    try:
+        if not state.bot.events.get(eid) or not state.bot.events.get(eid).get("test"):
+            await _ensure_sheets()
+        result = await state.bot.book_event(eid, payload.get("allocations") or [])
+    except Exception as e:  # noqa: BLE001
+        return _event_error(e)
+    return {"ok": True, **result, **(await events_list())}
+
+
+@app.post("/api/events/{eid}/ask")
+async def events_ask(eid: str):
+    try:
+        result = await state.bot.ask_event(eid)
+    except Exception as e:  # noqa: BLE001
+        return _event_error(e)
+    return {"ok": True, **result, **(await events_list())}
+
+
+@app.post("/api/events/{eid}/votes")
+async def events_set_votes(eid: str, payload: dict):
+    try:
+        state.bot.events.set_votes(eid, payload.get("votes"))
+    except ValueError as e:
+        return _event_error(e)
+    return {"ok": True, **(await events_list())}
+
+
+@app.post("/api/events/{eid}/dismiss")
+async def events_dismiss(eid: str):
+    try:
+        state.bot.events.dismiss(eid)
+    except ValueError as e:
+        return _event_error(e)
+    return {"ok": True, **(await events_list())}
+
+
+@app.post("/api/events/{eid}/restore")
+async def events_restore(eid: str):
+    try:
+        state.bot.events.restore(eid)
+    except ValueError as e:
+        return _event_error(e)
+    return {"ok": True, **(await events_list())}
+
+
+@app.post("/api/events/test")
+async def events_test():
+    state.bot.events.add_test(state.cfg)
+    return {"ok": True, **(await events_list())}
+
+
+@app.post("/api/events/settings")
+async def events_settings(payload: dict):
+    try:
+        events_mod.apply_settings(state.cfg, payload)
+    except ValueError as e:
+        return _event_error(e)
+    cfg_mod.save_config(state.cfg)
+    return {"ok": True, **(await events_list())}
 
 
 # --- Session-Verlauf --------------------------------------------------------
@@ -2003,8 +2324,9 @@ async def chat_test():
 # --- Bot-Steuerung -------------------------------------------------------
 @app.post("/api/bot/start")
 async def bot_start():
-    if not cfg_mod.is_setup_complete(state.cfg):
-        return JSONResponse({"error": "Setup ist noch nicht abgeschlossen."}, status_code=400)
+    blocker = state.bot.start_blocker()
+    if blocker:
+        return JSONResponse({"error": blocker}, status_code=400)
     try:
         await state.bot.start()
     except Exception as e:  # noqa: BLE001
@@ -2539,7 +2861,10 @@ async def ws_endpoint(ws: WebSocket):
 def _full_status() -> dict:
     pub = cfg_mod.public_state(state.cfg)
     pub["bot"] = state.bot.status()
-    pub["auth_problems"] = twitch.problems_for_ui()
+    pub["auth_problems"] = twitch.problems_for_ui() + ([{
+        "key": "youtube", "message": youtube.problem,
+        "action": "Unter Live-Chat → Quellen das YouTube-Konto neu verbinden."}] if youtube.problem else [])
+    pub["start_blocker"] = state.bot.start_blocker()
     pub["psn_token"] = state.psn.token_status()
     pub["stream_auto"] = state.streamwatch.status()
     pub["update"] = state.updates.state()
@@ -2550,12 +2875,13 @@ def _full_status() -> dict:
     return pub
 
 
-def _callback_html(ok: bool, message: str) -> HTMLResponse:
+def _callback_html(ok: bool, message: str, title: str = "Twitch-Login", back: str = "/setup",
+                   back_label: str = "Weiter zum Setup") -> HTMLResponse:
     color = "#39d353" if ok else "#f85149"
     icon = "✓" if ok else "✕"
     html = f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Twitch-Login</title>
+<title>{title}</title>
 <style>
   body {{ margin:0; font-family: system-ui, sans-serif; background:#0d1117; color:#e6edf3;
          display:flex; align-items:center; justify-content:center; height:100vh; }}
@@ -2569,12 +2895,12 @@ def _callback_html(ok: bool, message: str) -> HTMLResponse:
   <div class="card">
     <div class="icon">{icon}</div>
     <h2>{'Erfolgreich verknüpft' if ok else 'Login fehlgeschlagen'}</h2>
-    <p>{message}</p>
-    <button onclick="closeOrBack()">Weiter zum Setup</button>
+    <p>{html_mod.escape(message)}</p>
+    <button onclick="closeOrBack()">{back_label}</button>
   </div>
   <script>
     try {{ if (window.opener) {{ window.opener.postMessage({{votebotOAuth:true, ok:{str(ok).lower()}}}, '*'); }} }} catch (e) {{}}
-    function closeOrBack() {{ try {{ window.close(); }} catch(e) {{}} window.location = '/setup'; }}
+    function closeOrBack() {{ try {{ window.close(); }} catch(e) {{}} window.location = '{back}'; }}
     setTimeout(() => {{ try {{ if (window.opener) window.close(); }} catch(e) {{}} }}, 1500);
   </script>
 </body></html>"""

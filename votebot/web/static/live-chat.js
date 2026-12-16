@@ -139,6 +139,7 @@ async function loadChatSettings() {
   renderChatFilters(s.filters);
   renderChatStatus(d.status, d.emotes);
   if (d.seventv_error) setText("chat-emotes", d.seventv_error);
+  loadYoutube();
 }
 
 async function chatSaveSources() {
@@ -149,8 +150,8 @@ async function chatSaveSources() {
   };
   const key = $("cs-yt-key").value.trim();
   if (key) body.youtube.api_key = key;
-  if (body.youtube.enabled && !key && !_chatSettings?.youtube.api_key_set)
-    return showMsg("msg-chat-src", "Für YouTube fehlt noch der API-Schlüssel.", "err");
+  if (body.youtube.enabled && !key && !_chatSettings?.youtube.api_key_set && !(_yt && _yt.connected))
+    return showMsg("msg-chat-src", "Für YouTube fehlt noch der API-Schlüssel oder ein verbundenes YouTube-Konto.", "err");
   try {
     await api("/api/chat/settings", "POST", body);
     $("cs-yt-key").value = "";

@@ -60,6 +60,11 @@ class ChatCommands:
             "!tally": self.cmd_help, "!befehle": self.cmd_help, "!hilfe": self.cmd_help,
         }
 
+    @staticmethod
+    def clean(text: str) -> str:
+        """Unsichtbare Zeichen raus, Leerraum am Rand weg."""
+        return _INVISIBLE.sub("", text or "").strip()
+
     def parse(self, text: str) -> tuple[str, str] | None:
         """``(befehl, argument)`` für einen bekannten Befehl, sonst ``None``."""
         text = _INVISIBLE.sub("", text or "").strip()
@@ -236,13 +241,17 @@ class ChatCommands:
         d = self._deaths()
         return d.summary_text() if d else None
 
-    def _help_entries(self) -> list[tuple[str, list[tuple[str, str, str]]]]:
+    def _help_entries(self, event: dict | None = None) -> list[tuple[str, list[tuple[str, str, str]]]]:
         """Eingeschaltete Befehle nach Bereich: [(Bereich, [(Name, Schreibweise, Erklärung)])]."""
         groups = [("Votes", [
             ("top", "!top", "die aktuelle Rangliste der Spiele (z. B. !top 5)."),
             ("rang", "!rang <Spiel>", "Platz und Votes eines Spiels."),
             ("info", "!info <Spiel>", "Plattform, Besonderheiten und Platz eines Spiels."),
             ("votes", "!votes", "deine Votes in dieser Session.")])]
+        if (event or {}).get("platform") == "youtube":
+            yt = self._youtube_votes()
+            if yt:
+                groups[0][1][:0] = yt
         if self._trophy_enabled():
             groups.append(("Trophy Hour", [("th", "!th", "dein Platz in der Trophy-Hour-Warteschlange.")]))
         tracker = self._tracker()
@@ -260,8 +269,28 @@ class ChatCommands:
             groups.append(("PSN", [(c, *HELP[c]) for c in com.active_commands()]))
         return groups
 
+    def _youtube_votes(self) -> list[tuple[str, str, str]]:
+        """Vote-Befehle und !punkte für die Hilfe im YouTube-Chat."""
+        from . import ytvotes
+        conf = ytvotes.settings(self.bot.cfg)
+        if not conf["enabled"]:
+            return []
+        out = []
+        for c in conf["commands"]:
+            if not c["enabled"]:
+                continue
+            parts = [f"{c['votes']} {'Vote' if c['votes'] == 1 else 'Votes'} für ein Spiel"]
+            if c["cost"]:
+                parts.append(f"kostet {fmt(c['cost'])} {conf['points_name']}")
+            if c["per_stream"]:
+                parts.append("einmal pro Stream" if c["per_stream"] == 1 else f"{c['per_stream']}-mal pro Stream")
+            out.append((c["command"].lstrip("!"), f"{c['command']} <Spiel>", ", ".join(parts) + "."))
+        if conf["points_enabled"]:
+            out.append(("punkte", "!punkte", f"deine {conf['points_name']}. Wer im Chat aktiv ist, sammelt automatisch."))
+        return out
+
     async def cmd_help(self, arg: str, event: dict) -> str:
-        groups = self._help_entries()
+        groups = self._help_entries(event)
         want = arg.strip().lower().lstrip("!")
         psn_cmds = [usage for t, items in groups if t == "PSN" for _, usage, _ in items]
         if want == "psn" and psn_cmds:

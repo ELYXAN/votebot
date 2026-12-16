@@ -124,7 +124,7 @@ function renderKpis() {
     const voted = standings.filter(g => Number(g.votes) > 0);
     setKpi("st-total", voted.reduce((a, g) => a + Number(g.votes), 0));
     setKpi("st-games", standings.length);
-    $("dash-empty").classList.toggle("hidden", standings.length > 0);
+    $("dash-empty").classList.toggle("hidden", standings.length > 0 || !!_kpi.noList);
   } else {
     setKpi("st-games", bot.games_count || 0);
   }
@@ -260,7 +260,7 @@ function applyStatus(s) {
     const pill = $("bot-pill");
     pill.className = "pill " + (running ? "run" : "stop");
     // "Echtzeit" = Votes kommen per Twitch-Push, "Abfrage" = Rückfall auf Sekundentakt.
-    const mode = !running ? "gestoppt" : (bot.push_live ? "läuft · Echtzeit" : "läuft · Abfrage");
+    const mode = !running ? "Gestoppt" : (bot.push_live ? "Aktiv · Echtzeit" : "Aktiv · Abfrage");
     pill.title = !running ? "" : (bot.push_live
       ? "Votes kommen in Echtzeit über Twitch EventSub an."
       : "Echtzeit-Verbindung steht gerade nicht. Votes werden alle 2 Sekunden abgefragt.");
@@ -292,6 +292,8 @@ function applyStatus(s) {
   if (changed("th-version", bot.trophy_version)) loadTrophy();
   if (changed("sug-version", bot.suggestions_version)) loadSuggestions();
   birthdaysChanged(bot.birthdays_due || [], bot.birthdays_version);
+  eventsChanged(bot.events_open || 0, bot.events_version, bot.events_state, !!running);
+  ytVotesChanged(bot.yt_votes_version);
 
   const st = bot.stats || {};
   _kpi.status = s;
@@ -321,6 +323,7 @@ function applyStatus(s) {
   }
   const rewards = s.rewards || [];
   if (changed("rewards", rewards)) renderRewards(rewards);
+  renderSetupTodo(s.start_blocker, rewards.length);
 
   // Warnung, wenn der Chat-Account keine Schreib-Berechtigung hat.
   // Anmeldeprobleme, die nur der Nutzer lösen kann (z. B. abgelehntes Client Secret).
@@ -818,7 +821,7 @@ function renderSessions() {
     const t1 = new Date((x.ended_at || x.started_at) * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
     return `<div class="his-item${_openSession === x.id ? " open" : ""}" data-id="${esc(x.id)}">
       <button type="button" class="his-row" data-act="open" aria-expanded="${_openSession === x.id}">
-        <span class="his-date">${esc(date)}${x.live ? ' <span class="tag refund">läuft</span>' : ""}<small>${t0}–${t1} · ${fmtDuration(x.started_at, x.ended_at)}</small></span>
+        <span class="his-date">${esc(date)}${x.live ? ' <span class="tag refund">Aktiv</span>' : ""}<small>${t0}–${t1} · ${fmtDuration(x.started_at, x.ended_at)}</small></span>
         <span class="his-num"><b>${fmtNum(x.points)}</b><small>Votes</small></span>
         <span class="his-num"><b>${fmtNum(x.voters)}</b><small>Voter</small></span>
         <span class="his-top">${x.top_game ? rankMark(1) + `<span>${esc(x.top_game)}</span>` : ""}</span>
@@ -1023,7 +1026,8 @@ function fmtTime(ts) {
 function renderUnmatched(data) {
   const groups = data.groups || [];
   const total = groups.reduce((a, g) => a + g.count, 0);
-  setBadge("nav-votes", groups.length);
+  _unmGroups = groups.length;
+  updateVotesBadge();
   setText("unm-count", total ? String(total) : "");
   const list = $("unm-list");
   if (!groups.length) {
@@ -1104,68 +1108,11 @@ $("alias-list").addEventListener("click", async (ev) => {
 });
 
 // --- Rewards ---
-let _lastRewards = [];
-function renderRewards(rewards) {
-  _lastRewards = rewards;
-  const linked = $("rw-linked");
-  linked.innerHTML = rewards.length ? rewards.map(r => `<div class="li no-lead">
-      <span class="li-main"><b>${esc(r.title)} ${rewardTag(r)}</b><small>${esc(rewardDesc(r))}</small></span>
-      <span class="li-act"><span class="li-pill" title="${esc(limitText(r.limit))}">${esc(limitText(r.limit, true))}</span></span>
-    </div>`).join("") : '<div class="li-empty">Noch keine Belohnung verknüpft.</div>';
-  const wrap = $("reward-list");
-  if (!rewards.length) { wrap.innerHTML = '<div class="li-empty">Noch keine Belohnung verknüpft.</div>'; return; }
-  wrap.innerHTML = "";
-  rewards.forEach(r => {
-    const div = document.createElement("div");
-    div.className = "reward-item";
-    div.innerHTML = `
-      <div class="meta">
-        <span class="t">${esc(r.title)} ${rewardTag(r)}</span>
-        <span class="s">${esc(rewardDesc(r))}</span>
-      </div>
-      <span class="rw-actions">
-        <span class="rw-limit" data-id="${esc(r.reward_id)}" title="Wie oft die Belohnung pro Stream eingelöst werden kann (leer = unbegrenzt)">
-          <label><span>Pro Stream</span>${limitInputs(`rwl-${r.reward_id}`, r.limit, { labels: false })[0]}</label>
-          <label><span>Pro Zuschauer</span>${limitInputs(`rwl-${r.reward_id}`, r.limit, { labels: false })[1]}</label>
-        </span>
-        <button class="small danger" onclick="removeReward('${esc(r.reward_id)}')">Entfernen</button>
-      </span>`;
-    wrap.appendChild(div);
-  });
-}
+// Verwaltung: Votes → Belohnungen (reward-center.js). Der Status meldet Änderungen.
+function renderRewards(rewards) { rewardCenterChanged(rewards); }
 
-// Grenze nachträglich ändern: kurz nach der letzten Eingabe an Twitch schicken
-// (Plus/Minus mehrmals drücken = eine Änderung).
-const _rwLimitTimers = {};
-$("reward-list").addEventListener("change", (ev) => {
-  const box = ev.target.closest(".rw-limit");
-  if (!box || _rewardsSyncing) return;
-  const id = box.dataset.id;
-  clearTimeout(_rwLimitTimers[id]);
-  _rwLimitTimers[id] = setTimeout(async () => {
-    const limit = readLimit(`rwl-${id}`);
-    try {
-      const r = await api(`/api/rewards/${encodeURIComponent(id)}/limit`, "POST", { limit });
-      toast(`${r.reward.title}: ${limitText(r.reward.limit)}.`);
-    } catch (e) {
-      showAlert(e.message, "Grenze nicht geändert");
-      const cur = (_lastRewards || []).find(x => x.reward_id === id);
-      _rewardsSyncing = true; setLimit(`rwl-${id}`, cur ? cur.limit : null); _rewardsSyncing = false;
-    }
-  }, 700);
-});
-let _rewardsSyncing = false;
-
-// Neue Belohnung: Formular im Votes-Tab (common.js); Einstellungen verwalten nur die verknüpften
-mountRewardForm("rf-votes", () => { renderForeignRewards("foreign-votes"); renderForeignRewards("foreign-settings"); });
-renderForeignRewards("foreign-settings");
-renderForeignRewards("foreign-votes");
-
-async function removeReward(id) {
-  if (!await askConfirm({ title: "Belohnung entfernen?", text: "Tally verarbeitet sie nicht mehr. Die Belohnung auf Twitch bleibt bestehen.", ok: "Entfernen", danger: true })) return;
-  try { await api(`/api/rewards/${encodeURIComponent(id)}`, "DELETE"); }
-  catch (e) { showAlert(e.message, "Entfernen fehlgeschlagen"); }
-}
+// Neue Belohnung: Formular im Votes-Tab (common.js)
+mountRewardForm("rf-votes", () => loadRewardCenter());
 
 // --- Random Vote: Chancen je Seltenheit (gleiche Rechnung wie bot.roll_weights) ---
 const RANDOM_CURVES = { flat: 0, light: 1.2, medium: 2.0, strong: 3.5 };
@@ -1555,6 +1502,8 @@ function showView(hash) {
   deathsViewChanged(name, pane);
   voteAlertsViewChanged(name, pane);
   specialVotesViewChanged(name, pane);
+  rewardCenterViewChanged(name, pane);
+  ytVotesViewChanged(name, pane);
   communityViewChanged(name, pane);
   chatViewChanged(name, pane);
   gamelistViewChanged(name, pane);
@@ -1625,3 +1574,24 @@ loadTrophy();
 loadSuggestions();
 showView(location.hash.slice(1));
 setInterval(loadStandings, 20000); // Ranking regelmäßig auffrischen
+
+// --- Dashboard: was nach der kurzen Einrichtung noch fehlt ---
+// Die Einrichtung verlangt nur den Twitch-Login. Fehlen Vote-Liste oder
+// Belohnungen, steht hier, wo es weitergeht (ausblendbar, kommt wieder,
+// sobald sich etwas anderes ändert).
+function renderSetupTodo(blocker, rewardCount) {
+  const parts = [];
+  if (blocker) parts.push('Für Votes braucht Tally eine <b>Vote-Liste</b>: verbinde ein <a href="/setup#sheet">Google Sheet</a> oder nutze Tallys eigene Liste unter <a href="#gamelist">Vote-Liste</a>. Bis dahin lässt sich der Bot nicht starten.');
+  if (!rewardCount) parts.push('Noch zählt <b>keine Kanalpunkte-Belohnung</b> für Tally. Unter <a href="#votes/rewards">Votes → Belohnungen</a> legst du neue an oder lässt deine bestehenden mitzählen.');
+  _kpi.noList = !!blocker;
+  const key = (blocker ? "l" : "") + (rewardCount ? "" : "r");
+  let hidden = "";
+  try { hidden = localStorage.getItem("tally-setup-hint-hidden") || ""; } catch (e) { /* privat */ }
+  $("dash-setup").classList.toggle("hidden", !parts.length || hidden === key);
+  $("dash-setup-txt").innerHTML = parts.join(" ");
+  $("dash-setup-hide").onclick = () => {
+    try { localStorage.setItem("tally-setup-hint-hidden", key); } catch (e) { /* privat */ }
+    $("dash-setup").classList.add("hidden");
+  };
+  if (blocker) $("dash-empty").classList.add("hidden");
+}

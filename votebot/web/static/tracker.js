@@ -344,7 +344,7 @@ function renderTrackerTitles() {
       <span class="li-lead tr-gicon"${icon ? ` style="--bg:url('${esc(encodeURI(icon).replace(/'/g, "%27"))}')"` : ""}>${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
       <span class="li-main"><b>${esc(t.name)}</b><small>${esc(trPlatLabel(t.platform))} · ${got}/${total} Trophäen${last ? ` · zuletzt ${esc(last)}` : ""}</small>
         <span class="tr-title-prog" title="${pct} % abgeschlossen"><span class="tr-group-bar"><span style="width:${pct}%"></span></span><span class="tr-title-pct">${pct} %</span></span></span>
-      <span class="li-act">${on ? '<span class="li-tag">läuft</span>' : '<button class="small secondary" data-act="pick">Auswählen</button>'}</span>
+      <span class="li-act">${on ? '<span class="li-tag">Aktiv</span>' : '<button class="small secondary" data-act="pick">Auswählen</button>'}</span>
     </div>`;
   }).join("") : `<div class="li-empty">${_trTitles ? (q || _trPlat ? "Kein Spiel passt zum Filter." : "In deiner Liste sind noch keine Spiele.") : ""}</div>`;
 }

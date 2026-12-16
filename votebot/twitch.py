@@ -618,6 +618,8 @@ REDEMPTION_ADD = "channel.channel_points_custom_reward_redemption.add"
 
 
 CHAT_MESSAGE = "channel.chat.message"
+# Subs, Resubs, verschenkte Subs usw. als Chat-Meldung (für die Event-Warteschlange)
+CHAT_NOTIFICATION = "channel.chat.notification"
 
 
 class MissingScopeError(TwitchError):
@@ -672,6 +674,19 @@ async def eventsub_subscribe_chat(
         "broadcaster_user_id": cfg["broadcaster"]["user_id"],
         "user_id": cfg[account]["user_id"],
     }, ws_session_id)
+
+
+async def eventsub_subscribe_chat_events(
+    session: aiohttp.ClientSession, cfg: dict, ws_session_id: str, messages: bool = False
+) -> None:
+    """Für die Event-Warteschlange: Sub-Meldungen im Kanal, gelesen mit dem
+    Broadcaster-Konto (Scope ``user:read:chat``). ``messages``: zusätzlich die
+    Chat-Nachrichten (für Bits), falls die nicht schon für die Befehle abonniert sind."""
+    cond = {"broadcaster_user_id": cfg["broadcaster"]["user_id"],
+            "user_id": cfg["broadcaster"]["user_id"]}
+    await eventsub_subscribe(session, cfg, "broadcaster", CHAT_NOTIFICATION, cond, ws_session_id)
+    if messages:
+        await eventsub_subscribe(session, cfg, "broadcaster", CHAT_MESSAGE, cond, ws_session_id)
 
 
 async def fulfill_redemption(session: aiohttp.ClientSession, cfg: dict,

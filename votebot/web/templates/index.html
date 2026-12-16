@@ -85,6 +85,10 @@
           </div>
         </header>
 
+        <div class="banner info hidden" id="dash-setup">
+          <div class="grow"><strong>Noch nicht alles eingerichtet.</strong> <span id="dash-setup-txt"></span></div>
+          <button class="small ghost" id="dash-setup-hide" title="Hinweis ausblenden">Ausblenden</button>
+        </div>
         <div class="banner warn hidden" id="dash-empty">
           <div class="grow"><strong>Deine Spieleliste ist leer.</strong> Solange keine Spiele drinstehen, kann Tally keinen Vote zuordnen und erstattet jede Einlösung. Trag Spiele in Spalte B deines Google Sheets ein, füge sie unter <a href="#games/add">Spiele → Neues Spiel</a> hinzu oder übernimm deine bestehende Liste unter <a href="#gamelist/import">Vote-Liste</a>.</div>
         </div>
@@ -174,12 +178,25 @@
       <!-- ========== Votes ========== -->
       <section class="view" data-view="votes" data-title="Votes" hidden>
         <header class="view-head">
-          <div><h2>Votes</h2><p>Votes von Hand eintragen, ein Vote-Event starten, falsche Votes korrigieren und nicht erkannte Eingaben zuordnen.</p></div>
+          <div><h2>Votes</h2><p>Subs und Bits den Wunschspielen der Zuschauer zuordnen, ein Vote-Event starten, falsche Votes korrigieren und nicht erkannte Eingaben zuordnen.</p></div>
         </header>
+
+        <section class="panel eq-panel" id="eq-panel">
+          <header class="panel-head">
+            <div class="grow"><h3>Warteschlange <span class="panel-count" id="eq-count"></span></h3><p id="eq-sub">Subs und Bits warten hier, bis du ihre Votes einem oder mehreren Spielen zuordnest.</p></div>
+            <span class="eq-head-act">
+              <span class="eq-state" id="eq-state"></span>
+              <a class="eq-rules-link" href="#votes/eventrules" title="Wie viele Votes ein Sub oder Bits bringen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Event-Regeln</a>
+            </span>
+          </header>
+          <div class="panel-msg msg" id="msg-eq"></div>
+          <div class="panel-body" id="eq-list"><div class="li-empty">Lädt …</div></div>
+          <div id="eq-done"></div>
+        </section>
 
         <div class="toolbar">
           <div class="tool">
-            <div class="tool-title">Manueller Vote</div>
+            <div class="tool-title">Manueller Vote <span class="muted">· für alles, was nicht über die Warteschlange läuft</span></div>
             <div class="tool-row">
               <input type="text" id="mv-game" placeholder="Spielname" aria-label="Spielname" onkeydown="if(event.key==='Enter')manualVote()">
               <input type="number" id="mv-count" value="1" min="1" aria-label="Anzahl" title="Anzahl" style="width:7.5rem">
@@ -213,6 +230,8 @@
           <button data-pane="advent" role="tab">Weihnachten</button>
           <button data-pane="alerts" role="tab">OBS-Einblendung</button>
           <button data-pane="rewards" role="tab">Belohnungen</button>
+          <button data-pane="eventrules" role="tab">Event-Regeln</button>
+          <button data-pane="youtube" role="tab">YouTube</button>
         </div>
 
         <div class="pane" data-pane="recent">
@@ -308,18 +327,176 @@
         </div>
 
         <div class="pane" data-pane="rewards" hidden>
-          <p class="pane-desc">Neue Kanalpunkte-Belohnung direkt auf Twitch anlegen. Tally verknüpft sie sofort und zählt sie ab dem nächsten Einlösen. Grenzen ändern oder Belohnungen trennen kannst du unter <a href="#settings/rewards">Einstellungen → Belohnungen</a>.</p>
-          <div class="rw-layout">
+          <p class="pane-desc">Alle Kanalpunkte-Belohnungen deines Kanals an einem Ort. Leg fest, welche für Tally zählen, ändere Kosten und Grenzen, schalte sie an oder aus oder lösche sie. Bestehende Belohnungen musst du nicht löschen: Tally kann sie einfach mitzählen.</p>
+          <section class="panel">
+            <header class="panel-head">
+              <div class="grow"><h3>Belohnungen auf deinem Kanal <span class="panel-count" id="rc-count"></span></h3><p id="rc-sub">Wird geladen …</p></div>
+              <a class="pill" id="rc-twitch" href="https://dashboard.twitch.tv/" target="_blank" rel="noopener">Auf Twitch öffnen ↗</a>
+            </header>
+            <div class="panel-tool rc-tool">
+              <div class="chip-toggle" id="rc-filter" role="group" aria-label="Filter">
+                <button type="button" data-f="all" class="active">Alle</button>
+                <button type="button" data-f="linked">Zählt für Tally</button>
+                <button type="button" data-f="other">Zählt nicht</button>
+              </div>
+              <details class="rc-why"><summary>Warum lässt sich nicht alles ändern?</summary>
+                <p>Twitch erlaubt nur der App, die eine Belohnung angelegt hat, sie zu ändern, zu löschen, Einlösungen abzuhaken oder Punkte zu erstatten. Belohnungen, die du von Hand oder mit einem anderen Tool angelegt hast, kann Tally deshalb nur <b>mitzählen</b>: Bei einem Tippfehler gibt es keine automatische Erstattung (der Vote landet unter „Nicht erkannt“), und die Einlösung bleibt in deiner Twitch-Warteschlange stehen. Name, Kosten und Löschen gehen dort über Twitch. Willst du alles in Tally, leg die Belohnung hier neu an und lösch die alte auf Twitch.</p>
+              </details>
+            </div>
+            <div class="banner warn hidden rc-push" id="rc-push">Die Echtzeit-Verbindung zu Twitch steht gerade nicht. Belohnungen, die nicht von Tally stammen, zählt Tally erst wieder, sobald sie steht.</div>
+            <div class="panel-msg msg" id="msg-rc"></div>
+            <div class="panel-body" id="rc-list"></div>
+          </section>
+          <section class="panel mt-panel">
+            <header class="panel-head"><div><h3>Neue Belohnung</h3><p>Name, Kosten und Typ festlegen, Tally legt sie auf deinem Kanal an und zählt sie sofort.</p></div></header>
+            <div class="wz-body"><div id="rf-votes"></div></div>
+          </section>
+        </div>
+
+        <div class="pane" data-pane="eventrules" hidden>
+          <p class="pane-desc">So viele Votes bringt ein Event. Tally legt das Event in die <b>Warteschlange</b> oben auf dieser Seite, du fragst den Zuschauer nach seinen Wunschspielen und verteilst die Votes dort. Änderungen speichern sich sofort und gelten für neue Events.</p>
+          <div class="th-layout er-layout">
             <section class="panel">
-              <header class="panel-head"><div><h3>Neue Belohnung</h3><p>Name, Kosten und Typ festlegen, Tally legt sie auf deinem Kanal an.</p></div></header>
-              <div class="wz-body"><div id="rf-votes"></div></div>
+              <header class="panel-head"><div><h3>Twitch</h3><p id="er-state">Subs kommen über den Chat deines Kanals bei Tally an.</p></div></header>
+              <div class="er-table-wrap">
+                <table class="er-table" id="er-table">
+                  <thead><tr><th>Event</th><th>Tier 1</th><th>Tier 2</th><th>Tier 3</th><th>Prime</th><th title="Ein laufendes Vote-Event (×2/×3) zählt auch hier">Vote-Event</th><th>Aktiv</th></tr></thead>
+                  <tbody>
+                    <tr data-kind="sub"><th scope="row">Neuer Sub</th>
+                      <td><input type="number" data-k="t1" min="0" max="100000" aria-label="Neuer Sub Tier 1"></td>
+                      <td><input type="number" data-k="t2" min="0" max="100000" aria-label="Neuer Sub Tier 2"></td>
+                      <td><input type="number" data-k="t3" min="0" max="100000" aria-label="Neuer Sub Tier 3"></td>
+                      <td><input type="number" data-k="prime" min="0" max="100000" aria-label="Neuer Prime-Sub"></td>
+                      <td><input type="checkbox" role="switch" data-k="boost" aria-label="Vote-Event zählt bei neuen Subs"></td>
+                      <td><input type="checkbox" role="switch" data-k="on" aria-label="Neue Subs in die Warteschlange"></td></tr>
+                    <tr data-kind="resub"><th scope="row">Resub</th>
+                      <td><input type="number" data-k="t1" min="0" max="100000" aria-label="Resub Tier 1"></td>
+                      <td><input type="number" data-k="t2" min="0" max="100000" aria-label="Resub Tier 2"></td>
+                      <td><input type="number" data-k="t3" min="0" max="100000" aria-label="Resub Tier 3"></td>
+                      <td><input type="number" data-k="prime" min="0" max="100000" aria-label="Prime-Resub"></td>
+                      <td><input type="checkbox" role="switch" data-k="boost" aria-label="Vote-Event zählt bei Resubs"></td>
+                      <td><input type="checkbox" role="switch" data-k="on" aria-label="Resubs in die Warteschlange"></td></tr>
+                    <tr data-kind="gift"><th scope="row">Verschenkt <small>je Sub, auch Sub-Bomben</small></th>
+                      <td><input type="number" data-k="t1" min="0" max="100000" aria-label="Verschenkter Sub Tier 1"></td>
+                      <td><input type="number" data-k="t2" min="0" max="100000" aria-label="Verschenkter Sub Tier 2"></td>
+                      <td><input type="number" data-k="t3" min="0" max="100000" aria-label="Verschenkter Sub Tier 3"></td>
+                      <td class="er-na" title="Prime-Subs lassen sich nicht verschenken">–</td>
+                      <td><input type="checkbox" role="switch" data-k="boost" aria-label="Vote-Event zählt bei verschenkten Subs"></td>
+                      <td><input type="checkbox" role="switch" data-k="on" aria-label="Verschenkte Subs in die Warteschlange"></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="set-list flat er-bits" data-kind="bits">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Bits</div><div class="sr-desc" id="er-bits-desc">Mehrere Cheers kurz hintereinander werden ein Event. Reste unter der Grenze sammelt Tally pro Zuschauer.</div></div>
+                  <div class="sr-ctrl er-bits-ctrl">
+                    <input type="number" data-k="votes" min="0" max="100000" aria-label="Votes">
+                    <span class="muted">Votes je</span>
+                    <input type="number" data-k="per" min="1" max="100000" aria-label="Bits">
+                    <span class="muted">Bits</span>
+                  </div>
+                </div>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Vote-Event zählt auch bei Bits</span><span class="sr-desc">Während eines Vote-Events ×2/×3 bringen Bits entsprechend mehr Votes.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" data-k="boost"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Bits in die Warteschlange</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" data-k="on"></span>
+                </label>
+              </div>
+              <div class="panel-msg msg" id="msg-er"></div>
+            </section>
+            <div class="th-side">
+              <section class="panel">
+                <header class="panel-head"><div><h3>Nachfragen und Danke</h3><p>Gilt für alle Plattformen.</p></div></header>
+                <div class="set-list flat">
+                  <div class="set-row er-ask">
+                    <div class="sr-text"><div class="sr-label">Nachfrage im Chat</div><div class="sr-desc">Geht raus, wenn du bei einem Event auf <b>Nachfragen</b> klickst. Platzhalter: <code>{user}</code>, <code>{thanks}</code> (z. B. „die 5 verschenkten Subs“), <code>{votes}</code>, <code>{detail}</code>.</div></div>
+                    <textarea id="er-ask" rows="3" maxlength="300" aria-label="Nachfrage im Chat"></textarea>
+                  </div>
+                  <label class="set-row">
+                    <span class="sr-text"><span class="sr-label">Danke im Chat nach dem Zuordnen</span><span class="sr-desc">„🎉 @Name: 15 für 'God of War' (#3), 50 für 'Horizon' (#1) verbucht. Danke für …“</span></span>
+                    <span class="sr-ctrl"><input type="checkbox" role="switch" id="er-announce"></span>
+                  </label>
+                  <label class="set-row">
+                    <span class="sr-text"><span class="sr-label">OBS-Einblendung</span><span class="sr-desc">Epische Einblendung in Twitch-Lila je Spiel, über die Vote-Einblendung im Stream.</span></span>
+                    <span class="sr-ctrl"><input type="checkbox" role="switch" id="er-alert"></span>
+                  </label>
+                  <div class="set-row">
+                    <div class="sr-text"><div class="sr-label">Ausprobieren</div><div class="sr-desc">Legt eine Test-Sub-Bombe von „Testzuschauer“ in die Warteschlange. Beim Zuordnen wird nichts verbucht und nichts in den Chat geschrieben.</div></div>
+                    <div class="sr-ctrl"><button class="small secondary" onclick="eventTest()">Test-Event</button></div>
+                  </div>
+                </div>
+                <div class="panel-msg msg" id="msg-er-set"></div>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <div class="pane" data-pane="youtube" hidden>
+          <p class="pane-desc">YouTube hat keine Kanalpunkte. Zuschauer voten dort per Befehl im Chat, z. B. <code>!vote God of War</code>. Wie oft das geht, legst du je Befehl fest. Wer im Chat aktiv ist, sammelt nebenbei <b>Tally-Punkte</b>, mit denen sich teurere Befehle bezahlen lassen. <code>!punkte</code> zeigt den eigenen Stand.</p>
+          <div class="yv-hint hidden" id="yv-hint"></div>
+          <section class="panel">
+            <header class="panel-head">
+              <div class="grow"><h3>Vote-Befehle</h3><p id="yv-sub">Gelten nur im YouTube-Chat.</p></div>
+              <label class="yv-master"><span>YouTube-Votes aktiv</span><input type="checkbox" role="switch" id="yv-enabled"></label>
+            </header>
+            <div class="er-table-wrap">
+              <table class="er-table yv-table">
+                <thead><tr><th>Befehl</th><th>Votes</th><th title="0 = unbegrenzt">Pro Stream</th><th title="Minuten zwischen zwei Einsätzen, 0 = keine">Abklingzeit (Min.)</th><th title="0 = kostenlos">Kosten (Punkte)</th><th>Aktiv</th><th></th></tr></thead>
+                <tbody id="yv-cmds"></tbody>
+              </table>
+            </div>
+            <div class="panel-tool yv-tool">
+              <button class="small secondary" onclick="yvAddCommand()">+ Befehl hinzufügen</button>
+              <span class="muted yv-tool-hint">„Pro Stream“ 0 = unbegrenzt · Ein Event ×2/×3 zählt auch hier.</span>
+            </div>
+            <div class="set-list flat">
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Gezählte Votes im Chat bestätigen</span><span class="sr-desc">„@Name ✅ +1 für 'God of War' · jetzt #3 …“. Jede Bestätigung kostet 50 Einheiten vom YouTube-Kontingent. Aus: Bestätigung nur über die OBS-Einblendung, im Chat antwortet Tally nur, wenn etwas nicht klappt.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="yv-confirm"></span>
+              </label>
+            </div>
+            <div class="panel-msg msg" id="msg-yv"></div>
+          </section>
+
+          <div class="th-layout yv-layout">
+            <section class="panel">
+              <header class="panel-head">
+                <div class="grow"><h3>Tally-Punkte</h3><p id="yv-points-example"></p></div>
+                <label class="yv-master"><span>Punkte sammeln</span><input type="checkbox" role="switch" id="yv-points-on"></label>
+              </header>
+              <div class="set-list flat" id="yv-points-set">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Punkte je Runde</div><div class="sr-desc">Bekommt jeder, der gerade als aktiv gilt.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="yv-per-tick" min="0" max="10000" aria-label="Punkte je Runde"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Alle wie viele Minuten?</div><div class="sr-desc">Abstand zwischen zwei Runden (1–60).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="yv-tick" min="1" max="60" aria-label="Minuten je Runde"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Aktiv für</div><div class="sr-desc">So viele Minuten nach seiner letzten Nachricht gilt ein Zuschauer als anwesend (1–120).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="yv-active" min="1" max="120" aria-label="Minuten aktiv"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Name der Punkte</div><div class="sr-desc">So heißen sie im Chat, z. B. „Taler“ oder „Sterne“.</div></div>
+                  <div class="sr-ctrl"><input type="text" id="yv-name" maxlength="20" aria-label="Name der Punkte"></div>
+                </div>
+              </div>
+              <div class="panel-msg msg" id="msg-yv-points"></div>
             </section>
             <section class="panel">
-              <header class="panel-head"><div><h3>Mit Tally verknüpft</h3><p>Diese Belohnungen zählt Tally.</p></div></header>
-              <div class="panel-body" id="rw-linked"></div>
+              <header class="panel-head">
+                <div class="grow"><h3>Punktestand <span class="panel-count" id="yv-count"></span></h3><p id="yv-active-now"></p></div>
+                <button class="small ghost danger-hover" onclick="yvResetPoints()">Alle auf 0</button>
+              </header>
+              <div class="panel-tool"><input type="search" id="yv-search" placeholder="Zuschauer suchen …" aria-label="Zuschauer suchen"></div>
+              <div class="panel-msg msg" id="msg-yv-list"></div>
+              <div class="panel-body scroll" id="yv-list"></div>
             </section>
           </div>
-          <div id="foreign-votes" class="mt"></div>
         </div>
 
         <div class="pane" data-pane="alerts" hidden>
@@ -1349,7 +1526,7 @@
                 <span class="sr-ctrl"><input type="checkbox" role="switch" id="cs-yt-on"></span>
               </label>
               <div class="set-row">
-                <div class="sr-text"><div class="sr-label">Kanal oder Stream</div><div class="sr-desc">Dein Handle (z. B. <code>@deinkanal</code>), die Kanal-Adresse oder direkt der Link zum Livestream.</div></div>
+                <div class="sr-text"><div class="sr-label">Kanal oder Stream</div><div class="sr-desc">Dein Handle (z. B. <code>@deinkanal</code>), die Kanal-Adresse oder direkt der Link zum Livestream. Mit verbundenem YouTube-Konto (unten) kannst du das leer lassen.</div></div>
                 <div class="sr-ctrl"><input type="text" id="cs-yt-ch" maxlength="200" placeholder="@deinkanal" aria-label="YouTube-Kanal"></div>
               </div>
               <div class="set-row tr-npsso-row">
@@ -1359,7 +1536,7 @@
                       <li>In der <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a> ein Projekt anlegen und „YouTube Data API v3“ aktivieren.</li>
                       <li>Unter <i>APIs &amp; Dienste → Anmeldedaten</i> „API-Schlüssel erstellen“ und hier einfügen.</li>
                     </ol>
-                    Kostenlos. Das Tageskontingent reicht bei 10 s Abfrage-Takt für gut 5 Stunden Stream.
+                    Kostenlos. Das Tageskontingent reicht bei 10 s Abfrage-Takt für gut 5 Stunden Stream. Nicht nötig, wenn das YouTube-Konto unten verbunden ist.
                   </div>
                 </div>
                 <div class="sr-ctrl"><input type="password" id="cs-yt-key" autocomplete="off" spellcheck="false" aria-label="YouTube-API-Schlüssel"></div>
@@ -1369,6 +1546,40 @@
                 <div class="sr-ctrl"><input type="number" id="cs-yt-poll" min="5" max="60" aria-label="YouTube-Abfrage-Takt"></div>
               </div>
             </div>
+
+            <h3 class="sec-title"><span class="chat-plat-h" data-logo="youtube"></span>YouTube-Konto <span class="muted yt-h-sub">· damit Tally im YouTube-Chat antworten kann</span></h3>
+            <div class="set-list" id="yt-acc">
+              <div class="set-row yt-conn hidden" id="yt-conn">
+                <div class="sr-text"><div class="sr-label" id="yt-conn-title">Verbunden</div><div class="sr-desc" id="yt-conn-desc"></div></div>
+                <div class="sr-ctrl"><button class="small secondary" id="yt-test-btn" onclick="youtubeTest()" title="Schickt eine kurze Nachricht in den laufenden Chat (50 Einheiten)">Testnachricht</button><button class="small ghost" onclick="youtubeDisconnect()">Trennen</button></div>
+              </div>
+              <div class="set-row tr-npsso-row hidden" id="yt-setup">
+                <div class="sr-text"><div class="sr-label">Mit deinem eigenen Google-Projekt verbinden</div>
+                  <div class="sr-desc">
+                    <ol class="tr-steps small">
+                      <li>In der <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Cloud Console</a> (gleiches Projekt wie der API-Schlüssel) die <i>Google Auth Platform</i> einrichten: App-Name z. B. „Tally“, Zielgruppe <b>Extern</b>, deine E-Mail-Adresse.</li>
+                      <li>Unter <i>Zielgruppe</i> auf <b>„App veröffentlichen“</b> klicken (Status „In Produktion“). Sonst endet die Anmeldung nach 7 Tagen. Eine Prüfung durch Google ist für die eigene Nutzung nicht nötig.</li>
+                      <li>Unter <i>Clients</i> einen Client vom Typ <b>„Desktop-App“</b> erstellen und Client-ID und Client-Secret hier einfügen.</li>
+                      <li><b>Mit Google anmelden</b> und den Kanal wählen, auf dem du streamst. Google zeigt einmal „Google hat diese App nicht überprüft“: <i>Erweitert</i> → <i>Weiter zu Tally</i>. Das ist deine eigene App.</li>
+                    </ol>
+                  </div>
+                </div>
+                <div class="sr-ctrl yt-app-fields">
+                  <input type="text" id="yt-client-id" autocomplete="off" spellcheck="false" placeholder="Client-ID (….apps.googleusercontent.com)" aria-label="Client-ID">
+                  <input type="password" id="yt-client-secret" autocomplete="off" spellcheck="false" placeholder="Client-Secret" aria-label="Client-Secret">
+                  <button class="small" onclick="youtubeConnect()">Mit Google anmelden</button>
+                </div>
+              </div>
+              <label class="set-row">
+                <span class="sr-text"><span class="sr-label">Chat-Befehle auf YouTube beantworten</span><span class="sr-desc">!top, !rang, !info, !votes, !deaths, !trophies und !befehle, solange Tally läuft. Jede Antwort kostet 50 Einheiten vom Tageskontingent. PSN-Befehle gibt es vorerst nur auf Twitch.</span></span>
+                <span class="sr-ctrl"><input type="checkbox" role="switch" id="yt-commands"></span>
+              </label>
+              <div class="set-row">
+                <div class="sr-text"><div class="sr-label">Tageskontingent</div><div class="sr-desc" id="yt-quota-desc"></div></div>
+                <div class="sr-ctrl yt-quota"><div class="yt-quota-bar"><span id="yt-quota-used"></span><i id="yt-quota-reserve"></i></div></div>
+              </div>
+            </div>
+            <div class="msg" id="msg-yt"></div>
 
             <h3 class="sec-title"><span class="chat-plat-h" data-logo="tiktok"></span>TikTok</h3>
             <div class="set-list">
@@ -1665,12 +1876,9 @@
 
             <!-- Belohnungen -->
             <div class="pane" data-pane="rewards" hidden>
-              <h3 class="sec-title first">Verknüpfte Belohnungen</h3>
-              <p class="pane-desc">„Pro Stream“ und „Pro Zuschauer“ legen fest, wie oft eine Belohnung pro Stream eingelöst werden kann (leer = unbegrenzt). Tally ändert das direkt auf Twitch. „Entfernen“ trennt die Belohnung nur von Tally.</p>
-              <div class="surface"><div id="reward-list"></div></div>
-
-              <p class="pane-desc mt">Neue Belohnungen legst du unter <a href="#votes/rewards">Votes → Belohnungen</a> an.</p>
-              <div id="foreign-settings" class="mt"></div>
+              <h3 class="sec-title first">Belohnungen</h3>
+              <p class="pane-desc">Belohnungen verwaltest du jetzt an einer Stelle: unter <a href="#votes/rewards">Votes → Belohnungen</a>. Dort siehst du alle Belohnungen deines Kanals, legst neue an, lässt bestehende mitzählen, änderst Kosten und Grenzen oder löschst sie.</p>
+              <div class="form-actions"><button class="secondary" onclick="location.hash='#votes/rewards'">Zu den Belohnungen →</button></div>
             </div>
 
             <!-- Google Sheet -->
@@ -1817,11 +2025,15 @@
   <script src="/static/charts.js"></script>
   <script src="/static/chat-render.js"></script>
   <script src="/static/live-chat.js"></script>
+  <script src="/static/youtube-account.js"></script>
   <script src="/static/vote-sounds.js"></script>
   <script src="/static/vote-alerts.js"></script>
   <script src="/static/tracker.js"></script>
   <script src="/static/deaths.js"></script>
   <script src="/static/special-votes.js"></script>
+  <script src="/static/event-queue.js"></script>
+  <script src="/static/ytvotes.js"></script>
+  <script src="/static/reward-center.js"></script>
   <script src="/static/discord.js"></script>
   <script src="/static/community.js"></script>
   <script src="/static/databackup.js"></script>

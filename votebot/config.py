@@ -167,6 +167,9 @@ SECRET_PATHS = (
     ("psn", "npsso"),
     ("psn", "refresh_token"),
     ("live_chat", "youtube", "api_key"),
+    ("youtube", "client_secret"),
+    ("youtube", "access_token"),
+    ("youtube", "refresh_token"),
     ("deaths", "obs", "password"),
     ("discord", "webhook_url"),   # wer die Adresse kennt, kann in den Kanal schreiben
 )
@@ -426,13 +429,10 @@ def is_sheets_verified(cfg: dict) -> bool:
 
 
 def is_setup_complete(cfg: dict) -> bool:
-    """Minimal lauffähig: App + Broadcaster + mind. ein Reward + Sheets."""
-    return (
-        is_twitch_app_configured(cfg)
-        and is_broadcaster_linked(cfg)
-        and is_sheets_verified(cfg)
-        and len(cfg.get("rewards", [])) > 0
-    )
+    """Das Nötigste fürs Dashboard: Twitch-App und Streamer-Login. Vote-Liste,
+    Belohnungen, Chat-Account und AI lassen sich danach im Dashboard einrichten
+    (ob der Bot starten kann, prüft ``VoteBot.start_blocker``)."""
+    return is_twitch_app_configured(cfg) and is_broadcaster_linked(cfg)
 
 
 def setup_status(cfg: dict) -> dict:

@@ -49,6 +49,9 @@ trophy_manual.json.tmp
 
 # Geburtstage (enthält Zuschauernamen)
 birthdays.json
+events.json
+youtube_quota.json
+yt_points.json
 birthdays.json.tmp
 psn_links.json
 psn_links.json.tmp

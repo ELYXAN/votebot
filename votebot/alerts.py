@@ -27,6 +27,10 @@ COUNTED_KINDS = ("vote", "random", "advent")
 ALERT_KINDS = ("vote", "random", "advent", "trophy_hour", "suggest_short", "suggest_long")
 # Geburtstags-Vote: keine Belohnung, eigene feste Einblendung (an/aus unter cfg["birthday"]["alert"]).
 BIRTHDAY_COLOR = "#ff5fa2"
+# Event-Votes (Subs, Bits) in Twitch-Lila
+EVENT_COLOR = "#a970ff"
+# Votes aus dem YouTube-Chat in YouTube-Rot
+YOUTUBE_COLOR = "#ff4e45"
 SUGGEST_LABEL = {"suggest_short": "Platin Playlist (kurz)", "suggest_long": "Platin Playlist"}
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 EVENT_KEEP = 30
@@ -157,6 +161,21 @@ class VoteAlerts:
                            "reward": "Geburtstag", "rarity": "legendary", "rarity_label": "Geburtstag",
                            "color": BIRTHDAY_COLOR, "user": str(user), "game": game, "votes": int(weight),
                            "base": int(weight), "boost": 1, "random": False, "advent": 0,
+                           "rank": int(result.get("rank") or 0), "total": int(result.get("new_votes") or 0)})
+
+    def push_event(self, *, user: str, game: str, weight: int, result: dict, label: str,
+                   boost: int = 1, test: bool = False, color: str = EVENT_COLOR,
+                   rarity: str = "epic") -> dict | None:
+        """Event-Votes (Sub, Bits …), im Dashboard zugeordnet: episch, in Twitch-Lila.
+        Auch für Votes aus dem YouTube-Chat (selten, in YouTube-Rot)."""
+        if not self.settings.get("enabled"):
+            return None
+        self.seq += 1
+        return self._emit({"seq": self.seq, "ts": time.time(), "test": test, "kind": "event",
+                           "reward": label, "rarity": rarity, "rarity_label": label,
+                           "color": color, "user": str(user), "game": game, "votes": int(weight),
+                           "base": max(1, int(weight) // max(1, int(boost))), "boost": int(boost),
+                           "random": False, "advent": 0,
                            "rank": int(result.get("rank") or 0), "total": int(result.get("new_votes") or 0)})
 
     def push_booking(self, *, reward_id: str | None, user: str, psn: str, position: int, number: int,

@@ -32,6 +32,7 @@ from typing import Any, Callable
 
 import aiohttp
 
+from . import youtube as youtube_api
 from .logging_setup import get_logger
 
 log = get_logger("votebot.livechat")
@@ -176,6 +177,9 @@ class ChatHub:
         self._tasks: dict[str, asyncio.Task] = {}
         self._emote_task: asyncio.Task | None = None
         self.twitch_room_id = ""
+        self.yt_chat_id = ""          # Live-Chat-ID des laufenden YouTube-Streams ("" = offline)
+        # Neue YouTube-Nachricht an den Bot (Chat-Befehle): fn(item)
+        self.on_youtube: Callable[[dict], None] | None = None
         self.badges: dict[str, dict] = {}   # Twitch: "set/version" -> {url, title}
 
     @property
@@ -193,6 +197,8 @@ class ChatHub:
         name = (user or "").strip().lstrip("@").lower()
         body = (text or "").strip()
         if f.get("tally") and platform == "twitch" and self._from_tally(name, body):
+            return "Tally"
+        if f.get("tally") and platform == "youtube" and youtube_api.is_own_echo(body):
             return "Tally"
         if f.get("bots"):
             own = {n.strip().lstrip("@").lower() for n in re.split(r"[,;\s]+", f.get("bot_names") or "") if n.strip()}
@@ -275,7 +281,8 @@ class ChatHub:
             conf = s[p]
             ready = conf.get("enabled") and {
                 "twitch": lambda: bool(conf.get("channel") or self.cfg.get("broadcaster", {}).get("login")),
-                "youtube": lambda: bool(conf.get("api_key") and conf.get("channel")),
+                "youtube": lambda: bool((conf.get("api_key") or youtube_api.is_connected(self.cfg))
+                                        and self._yt_channel()),
                 "tiktok": lambda: bool(conf.get("username")),
             }[p]()
             if not ready:
@@ -289,6 +296,7 @@ class ChatHub:
             t.cancel()
         self._tasks.clear()
         self._emote_task = None
+        self.yt_chat_id = ""
         for p in PLATFORMS:
             if self.status[p]["state"] != "off":
                 self.set_status(p, "off")
@@ -399,17 +407,35 @@ class ChatHub:
         return None
 
     # --- YouTube (offizielle Data API v3) ---
+    def _yt_channel(self) -> str:
+        """Kanal aus den Einstellungen, sonst der verbundene eigene Kanal."""
+        return (self.settings["youtube"].get("channel") or "").strip() or \
+            youtube_api.settings(self.cfg).get("channel_id", "")
+
     async def _youtube(self) -> None:
         conf = self.settings["youtube"]
         key = conf["api_key"]
+        self.yt_chat_id = ""
         async with aiohttp.ClientSession(timeout=TIMEOUT) as s:
             async def get(path: str, **params) -> dict:
-                async with s.get(f"{YT_API}/{path}", params={**params, "key": key}) as r:
+                # Mit verbundenem Konto über dessen Anmeldung, sonst mit API-Schlüssel
+                headers, query = {}, dict(params)
+                token = await youtube_api.access_token(s, self.cfg) if youtube_api.is_connected(self.cfg) else None
+                if token:
+                    headers["Authorization"] = f"Bearer {token}"
+                elif key:
+                    query["key"] = key
+                else:
+                    raise RuntimeError("YouTube-Anmeldung abgelaufen und kein API-Schlüssel eingetragen")
+                youtube_api.quota.add(youtube_api.COST["list"] if path == "liveChat/messages"
+                                      else youtube_api.COST["small"])
+                async with s.get(f"{YT_API}/{path}", params=query, headers=headers) as r:
                     body = await r.json(content_type=None)
                     if r.status != 200:
                         reason = ((body.get("error") or {}).get("errors") or [{}])[0].get("reason", "")
                         msg = (body.get("error") or {}).get("message") or f"HTTP {r.status}"
                         if reason in ("quotaExceeded", "dailyLimitExceeded"):
+                            youtube_api.quota.exhausted()
                             raise RuntimeError("YouTube-Tageskontingent aufgebraucht (setzt sich um 9 Uhr zurück)")
                         if reason in ("keyInvalid", "badRequest") and "key" in msg.lower():
                             raise RuntimeError("YouTube-API-Schlüssel ungültig")
@@ -418,11 +444,12 @@ class ChatHub:
 
             chat_id = ""
             while not chat_id:
-                chat_id = await self._yt_find_chat(get, conf["channel"])
+                chat_id = await self._yt_find_chat(get, self._yt_channel())
                 if not chat_id:
                     self.set_status("youtube", "offline", "kein Livestream")
                     await asyncio.sleep(YT_OFFLINE_CHECK)
             self.set_status("youtube", "live")
+            self.yt_chat_id = chat_id
             token, first = None, True
             while True:
                 params = {"liveChatId": chat_id, "part": "snippet,authorDetails", "maxResults": 200}
@@ -430,11 +457,13 @@ class ChatHub:
                     params["pageToken"] = token
                 body = await get("liveChat/messages", **params)
                 if body.get("offlineAt"):
+                    self.yt_chat_id = ""
                     self.set_status("youtube", "offline", "Livestream beendet")
                     return
                 items = body.get("items") or []
+                # Beim ersten Abruf nur die letzten 20 zeigen, und alte Befehle nicht beantworten
                 for item in items[-20:] if first else items:
-                    self.handle_youtube(item)
+                    self.handle_youtube(item, fresh=not first)
                 first = False
                 token = body.get("nextPageToken")
                 wait = max(int(body.get("pollingIntervalMillis") or 0) / 1000,
@@ -483,7 +512,7 @@ class ChatHub:
                 return d["activeLiveChatId"]
         return ""
 
-    def handle_youtube(self, item: dict) -> None:
+    def handle_youtube(self, item: dict, fresh: bool = False) -> None:
         sn, au = item.get("snippet") or {}, item.get("authorDetails") or {}
         t = sn.get("type")
         if t == "messageDeletedEvent":
@@ -506,6 +535,11 @@ class ChatHub:
                 else "sub" if au.get("isChatSponsor") else "")
         self.add("youtube", au.get("displayName") or "?", text, msg_id=item.get("id", ""),
                  user_id=au.get("channelId", ""), highlight=highlight, role=role)
+        if fresh and t == "textMessageEvent" and self.on_youtube:
+            try:
+                self.on_youtube(item)
+            except Exception as e:  # noqa: BLE001
+                log.error("YouTube-Nachricht konnte nicht ausgewertet werden: %s", e)
 
     # --- TikTok (optional, TikTokLive) ---
     async def _tiktok(self) -> None:
