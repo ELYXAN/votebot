@@ -324,6 +324,7 @@ function applyStatus(s) {
   const rewards = s.rewards || [];
   if (changed("rewards", rewards)) renderRewards(rewards);
   renderSetupTodo(!!s.vote_list_missing, rewards.length);
+  renderQuiet(s.overlay_quiet || "off");
 
   // Warnung, wenn der Chat-Account keine Schreib-Berechtigung hat.
   // Anmeldeprobleme, die nur der Nutzer lösen kann (z. B. abgelehntes Client Secret).
@@ -1595,3 +1596,41 @@ function renderSetupTodo(blocker, rewardCount) {
   };
   if (blocker) $("dash-empty").classList.add("hidden");
 }
+
+// --- Stumm-Knopf in der Kopfleiste: alle OBS-Einblendungen auf einmal ---
+const QUIET_INFO = {
+  off: { icon: "qi-on", label: "", title: "OBS-Einblendungen: normal" },
+  mute: { icon: "qi-mute", label: "Stumm", title: "OBS-Einblendungen: stumm (ohne Ton)" },
+  pause: { icon: "qi-pause", label: "Pausiert", title: "OBS-Einblendungen: pausiert" },
+};
+let _quiet = null;
+function renderQuiet(mode) {
+  if (mode === _quiet) return;
+  _quiet = mode;
+  const info = QUIET_INFO[mode] || QUIET_INFO.off;
+  const btn = $("quiet-btn");
+  btn.className = "quiet-btn " + mode;
+  btn.querySelector("use").setAttribute("href", "#" + info.icon);
+  btn.title = info.title + " · klicken zum Ändern";
+  btn.setAttribute("aria-label", info.title);
+  setText("quiet-label", info.label);
+  $("quiet-menu").querySelectorAll("[data-q]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.q === mode)));
+}
+function quietMenu(open) {
+  $("quiet-menu").classList.toggle("hidden", !open);
+  $("quiet-btn").setAttribute("aria-expanded", String(open));
+}
+$("quiet-btn").addEventListener("click", (ev) => { ev.stopPropagation(); quietMenu($("quiet-menu").classList.contains("hidden")); });
+document.addEventListener("click", (ev) => { if (!ev.target.closest("#quiet-ctl")) quietMenu(false); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") quietMenu(false); });
+$("quiet-menu").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-q]");
+  if (!b) return;
+  quietMenu(false);
+  const prev = _quiet;
+  renderQuiet(b.dataset.q);
+  try {
+    await api("/api/overlay/quiet", "POST", { mode: b.dataset.q });
+    toast({ off: "OBS-Einblendungen wieder normal.", mute: "OBS-Einblendungen stumm: ohne Ton.", pause: "OBS-Einblendungen pausiert." }[b.dataset.q]);
+  } catch (e) { renderQuiet(prev); showAlert(e.message, "Nicht geändert"); }
+});

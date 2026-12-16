@@ -78,7 +78,13 @@ class AppState:
         self.tracker.stream_offline_for = lambda: (
             time.time() - self.streamwatch.since if self.streamwatch.live is False else None)
         # PSN-Community: Zuschauer fragen ihre eigenen Trophäen per Chat ab.
-        self.community = PSNCommunity(self.cfg, self.psn)
+        # Optional eigenes PSN-Konto nur für die Community (cfg["psn_helper"]): entlastet
+        # das Konto des Trophy-Trackers und verdoppelt die Anfragen, die zur Verfügung stehen.
+        self.psn_helper = psn.PSNClient(self.cfg, cfg_mod.save_config, key="psn_helper", stagger=1)
+        # Bis zu vier weitere Konten nur fürs Trophäen-Archiv: laden die Historie schneller.
+        self.psn_extras = [psn.PSNClient(self.cfg, cfg_mod.save_config, key=f"psn_archive{i}", stagger=i + 1)
+                           for i in range(1, 5)]
+        self.community = PSNCommunity(self.cfg, self.psn, helper=self.psn_helper, extras=self.psn_extras)
         # Datensicherung: alle Tally-Daten regelmäßig als ZIP in einen Ordner (z. B. OneDrive).
         self.databackup = databackup.DataBackup(self.cfg, cfg_mod.save_config)
         # Beta: eigene Spieleliste (games.json), unabhängig vom Google Sheet.
@@ -177,6 +183,9 @@ async def lifespan(app: FastAPI):
     state.advent.start()
     state.streamwatch.start()
     state.psn.start_keepalive()   # PSN-Anmeldung rechtzeitig selbst erneuern
+    state.psn_helper.start_keepalive()
+    for c in state.psn_extras:
+        c.start_keepalive()
     state.tracker.start_idle()    # Spiel erkennen, auch wenn noch keins gewählt ist
     state.community.start()       # Live-Ansagen der PSN-Community
     state.databackup.start()      # automatische Datensicherung
@@ -187,6 +196,9 @@ async def lifespan(app: FastAPI):
     await state.community.stop()
     await state.tracker.stop_idle()
     await state.psn.stop_keepalive()
+    await state.psn_helper.stop_keepalive()
+    for c in state.psn_extras:
+        await c.stop_keepalive()
     await state.streamwatch.stop()
     await state.advent.stop()
     state.hotkeys.stop()
@@ -296,6 +308,7 @@ async def api_state():
         "key": "youtube", "message": youtube.problem,
         "action": "Unter Live-Chat → Quellen das YouTube-Konto neu verbinden."}] if youtube.problem else [])
     pub["start_blocker"] = state.bot.start_blocker()
+    pub["overlay_quiet"] = _overlay_quiet()
     pub["vote_list_missing"] = state.bot.vote_list_missing()
     pub["psn_token"] = state.psn.token_status()
     pub["stream_auto"] = state.streamwatch.status()
@@ -1760,6 +1773,68 @@ async def psn_unlink():
 
 
 # --- PSN-Community ----------------------------------------------------------------
+@app.post("/api/community/account")
+async def community_account_link(payload: dict):
+    """Eigenes PSN-Konto für die Community verbinden (NPSSO wie beim Tracker)."""
+    try:
+        me = await state.psn_helper.link(payload.get("npsso") or "")
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+    if me.get("account_id") in _psn_account_ids(skip=state.psn_helper):
+        state.psn_helper.unlink()
+        return JSONResponse({"error": "Dieses PSN-Konto ist in Tally schon verbunden (Trophy-Tracker oder Archiv). "
+                                      "Für die Community bringt nur ein weiteres Konto etwas, z. B. ein Nebenkonto."},
+                            status_code=400)
+    log.info("PSN-Community nutzt jetzt das eigene Konto %s.", me.get("online_id") or "?")
+    return {"ok": True, "online_id": me.get("online_id", ""), **state.community.snapshot()}
+
+
+def _psn_account_ids(skip=None) -> set[str]:
+    """accountIds aller schon verbundenen PSN-Konten (Tracker, Community, Archiv)."""
+    out = set()
+    for c in [state.psn, state.psn_helper, *state.psn_extras]:
+        if c is not skip and c.linked and c.conf.get("login_account_id"):
+            out.add(c.conf["login_account_id"])
+    return out
+
+
+@app.post("/api/community/archive-accounts")
+async def community_archive_account_add(payload: dict):
+    """Weiteres PSN-Konto nur fürs Trophäen-Archiv verbinden."""
+    slot = next((c for c in state.psn_extras if not c.linked), None)
+    if slot is None:
+        return JSONResponse({"error": f"Es sind schon {len(state.psn_extras)} Zusatzkonten verbunden. "
+                                      "Trenne zuerst eins."}, status_code=400)
+    try:
+        me = await slot.link(payload.get("npsso") or "")
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+    if me.get("account_id") in _psn_account_ids(skip=slot):
+        slot.unlink()
+        return JSONResponse({"error": "Dieses PSN-Konto ist in Tally schon verbunden. Für mehr Tempo braucht es "
+                                      "ein weiteres, anderes Konto."}, status_code=400)
+    log.info("PSN-Archiv: Zusatzkonto %s verbunden.", me.get("online_id") or "?")
+    return {"ok": True, "online_id": me.get("online_id", ""), **state.community.snapshot()}
+
+
+@app.delete("/api/community/archive-accounts/{key}")
+async def community_archive_account_remove(key: str):
+    slot = next((c for c in state.psn_extras if c.key == key), None)
+    if slot is None:
+        return JSONResponse({"error": "Dieses Zusatzkonto gibt es nicht."}, status_code=404)
+    name = slot.conf.get("login_online_id") or key
+    slot.unlink()
+    log.info("PSN-Archiv: Zusatzkonto %s getrennt.", name)
+    return {"ok": True, **state.community.snapshot()}
+
+
+@app.delete("/api/community/account")
+async def community_account_unlink():
+    state.psn_helper.unlink()
+    log.info("PSN-Community: eigenes Konto getrennt, sie nutzt wieder das Konto des Trophy-Trackers.")
+    return {"ok": True, **state.community.snapshot()}
+
+
 @app.get("/api/community")
 async def community_state():
     return state.community.snapshot()
@@ -1959,7 +2034,36 @@ async def tracker_detected(payload: dict):
 
 @app.get("/api/overlay/trophies")
 async def overlay_data():
-    return state.tracker.overlay()
+    d = state.tracker.overlay()
+    q = _overlay_quiet()
+    if q != "off":
+        quiet = {"platinum_sound": False, **({"popup": False, "platinum_fx": False} if q == "pause" else {})}
+        d = {**d, "settings": {**d["settings"], **quiet}, "quiet": q}
+    return d
+
+
+# --- Stumm-Knopf: alle OBS-Einblendungen auf einmal ------------------------------
+# "off" = normal, "mute" = Einblendungen ohne Ton, "pause" = gar keine Einblendungen.
+# Liegt über den einzelnen Einstellungen (die bleiben unverändert) und greift über
+# die Overlay-Schnittstellen sofort in jeder OBS-Quelle. Tests aus dem Dashboard
+# zeigt das Overlay auch beim Pausieren, damit man die Quelle prüfen kann.
+OVERLAY_QUIET = ("off", "mute", "pause")
+
+
+def _overlay_quiet() -> str:
+    q = state.cfg.get("overlay_quiet", "off")
+    return q if q in OVERLAY_QUIET else "off"
+
+
+@app.post("/api/overlay/quiet")
+async def overlay_quiet_set(payload: dict):
+    mode = payload.get("mode")
+    if mode not in OVERLAY_QUIET:
+        return JSONResponse({"error": "Unbekannter Modus."}, status_code=400)
+    state.cfg["overlay_quiet"] = mode
+    cfg_mod.save_config(state.cfg)
+    log.info("OBS-Einblendungen: %s.", {"off": "normal", "mute": "stumm (ohne Ton)", "pause": "pausiert"}[mode])
+    return {"ok": True, "mode": mode}
 
 
 # --- Vote-Einblendungen (OBS) ---------------------------------------------
@@ -2018,7 +2122,12 @@ async def vote_alerts_test(payload: dict):
 
 @app.get("/api/overlay/votes")
 async def overlay_votes_data():
-    return state.bot.alerts.overlay()
+    d = state.bot.alerts.overlay()
+    q = _overlay_quiet()
+    if q != "off":
+        d = {**d, "settings": {**d["settings"], "sound": False, **({"enabled": False} if q == "pause" else {})},
+             "quiet": q}
+    return d
 
 
 # --- Death Counter --------------------------------------------------------------
@@ -2866,6 +2975,7 @@ def _full_status() -> dict:
         "key": "youtube", "message": youtube.problem,
         "action": "Unter Live-Chat → Quellen das YouTube-Konto neu verbinden."}] if youtube.problem else [])
     pub["start_blocker"] = state.bot.start_blocker()
+    pub["overlay_quiet"] = _overlay_quiet()
     pub["vote_list_missing"] = state.bot.vote_list_missing()
     pub["psn_token"] = state.psn.token_status()
     pub["stream_auto"] = state.streamwatch.status()

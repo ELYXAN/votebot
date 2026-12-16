@@ -80,6 +80,12 @@ THROTTLE_STEPS = (120, 300, 900)
 # klappt (NPSSO ungültig), warnt das Dashboard.
 RENEW_BEFORE = 7 * 86400      # so lange vor Ablauf erneuert Tally die Anmeldung
 KEEPALIVE_EVERY = 6 * 3600    # so oft prüft Tally, ob eine Erneuerung fällig ist
+# Mehrere PSN-Konten (Tracker, Community, Archiv) erneuern versetzt: jedes Konto ein
+# paar Tage früher als das vorige. Wurden alle am selben Tag verbunden, laufen sie so
+# nach der ersten Erneuerung nicht mehr gleichzeitig ab, und falls Sony eine Erneuerung
+# ablehnt, betrifft das nie alle Konten am selben Tag.
+RENEW_STAGGER = 2 * 86400
+RENEW_MIN_GAP = 86400         # frühestens einen Tag nach der letzten Erneuerung wieder
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 TYPES = ("platinum", "gold", "silver", "bronze")
 LEGACY = {"PS3", "PSVITA"}
@@ -167,13 +173,31 @@ def counts(d: dict | None) -> dict:
     return {t: int(d.get(t) or 0) for t in TYPES}
 
 
+def legacy_summary(ts: dict | None) -> dict | None:
+    """Trophäen-Übersicht aus dem alten Profil-Endpunkt in der Form von
+    ``trophy_summary``. None, wenn sie fehlt oder leer ist: Ein Stand mit Level 0
+    und ohne Trophäen kann auch „nicht öffentlich“ heißen, dann fragt Tally
+    lieber den neuen Endpunkt (der das sicher meldet)."""
+    if not isinstance(ts, dict) or not isinstance(ts.get("earnedTrophies"), dict):
+        return None
+    earned = counts(ts["earnedTrophies"])
+    level = int(ts.get("level") or 0)
+    if not level and not sum(earned.values()):
+        return None
+    return {"level": level, "progress": int(ts.get("progress") or 0), "tier": int(ts.get("tier") or 0),
+            "earned": earned}
+
+
 class PSNClient:
     """Asynchroner PSN-Zugang. ``cfg`` ist die Tally-Config; die Tokens liegen
     unter ``cfg["psn"]`` und werden über ``save`` gespeichert."""
 
-    def __init__(self, cfg: dict, save: Callable[[dict], None]) -> None:
+    def __init__(self, cfg: dict, save: Callable[[dict], None], key: str = "psn", stagger: int = 0) -> None:
         self.cfg = cfg
         self._save = save
+        self.key = key                    # Platz in der Config: "psn" (Tracker) oder "psn_helper" (Community)
+        # Erneuerung so lange vor Ablauf; ``stagger`` (0, 1, 2 …) versetzt die Konten gegeneinander.
+        self.renew_before = RENEW_BEFORE + max(0, stagger) * RENEW_STAGGER
         self._access = ""
         self._access_exp = 0.0
         self._lock = asyncio.Lock()       # Token-Erneuerung nur einmal gleichzeitig
@@ -190,7 +214,7 @@ class PSNClient:
 
     @property
     def conf(self) -> dict:
-        return self.cfg.setdefault("psn", {})
+        return self.cfg.setdefault(self.key, {})
 
     @property
     def linked(self) -> bool:
@@ -221,7 +245,12 @@ class PSNClient:
         if not self.linked:
             return "unlinked"
         exp = float(self.conf.get("refresh_expires_at") or 0)
-        if exp - time.time() > RENEW_BEFORE:
+        left = exp - time.time()
+        if left > self.renew_before:
+            return "ok"
+        # Früh erneuert (Versatz) und Sony gibt kürzer gültige Anmeldungen: nicht ständig neu
+        # anmelden, sondern erst wieder, wenn der normale Abstand vor Ablauf erreicht ist.
+        if left > RENEW_BEFORE and time.time() - float(self.conf.get("renewed_at") or 0) < RENEW_MIN_GAP:
             return "ok"
         npsso = self.conf.get("npsso")
         if not npsso:
@@ -480,11 +509,14 @@ class PSNClient:
         return self._ids[key]
 
     async def profile(self, online_id: str) -> dict:
-        """accountId und PSN-ID in richtiger Schreibweise zu einer PSN-ID."""
+        """accountId und PSN-ID in richtiger Schreibweise zu einer PSN-ID. Der alte
+        Profil-Endpunkt liefert in derselben Anfrage die Trophäen-Übersicht mit
+        (``summary``, Form wie ``trophy_summary``); fehlt sie, ist ``summary`` None."""
         online_id = (online_id or "").strip()
         try:
             body = await self.get(f"{PROFILE_LEGACY}/{online_id}/profile2",
-                                  {"fields": "accountId,onlineId,currentOnlineId,avatarUrls"})
+                                  {"fields": "accountId,onlineId,currentOnlineId,avatarUrls,"
+                                             "trophySummary(@default,level,progress,earnedTrophies)"})
         except PSNNotFound as e:
             raise PSNNotFound(f"Die PSN-ID „{online_id}“ gibt es nicht.") from e
         prof = body.get("profile") or {}
@@ -495,7 +527,8 @@ class PSNClient:
         self._ids[online_id.lower()] = account_id
         return {"account_id": account_id,
                 "online_id": prof.get("currentOnlineId") or prof.get("onlineId") or online_id,
-                "avatar": avatars[-1] if avatars else ""}   # PSN liefert klein -> groß
+                "avatar": avatars[-1] if avatars else "",   # PSN liefert klein -> groß
+                "summary": legacy_summary(prof.get("trophySummary"))}
 
     def spare(self, n: int, reserve: int = 0) -> bool:
         """True, wenn ``n`` weitere Anfragen in die Sicherheitsgrenze passen und

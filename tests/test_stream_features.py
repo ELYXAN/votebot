@@ -438,3 +438,24 @@ def test_idle_detection_right_after_boot(monkeypatch):
     tr, client = idle_tracker(True)
     run(tr.idle_check())
     assert tr.detected and tr.detected["name"] == "Retro"
+
+
+def test_accounts_renew_staggered():
+    """Mehrere Konten mit gleichem Ablauf: jedes erneuert ein paar Tage früher als das vorige."""
+    conf = {"npsso": "n" * 64, "refresh_token": "alt", "refresh_expires_at": time.time() + 10 * 86400}
+    main, s_main, _ = _client(conf, _login_ok())
+    helper, s_help, _ = _client(conf, _login_ok())
+    helper.renew_before = psn.RENEW_BEFORE + 2 * psn.RENEW_STAGGER     # wie stagger=2
+    assert run(main.keep_alive()) == "ok" and not s_main["log"]          # 10 Tage: Tracker noch nicht dran
+    assert run(helper.keep_alive()) == "renewed"                        # Zusatzkonto schon (ab 11 Tagen)
+    assert psn.PSNClient({}, lambda c: None, stagger=3).renew_before == psn.RENEW_BEFORE + 3 * psn.RENEW_STAGGER
+
+
+def test_staggered_renewal_does_not_loop_with_short_lived_tokens():
+    # Sony gibt nur 10 Tage: früh erneuern, aber danach nicht alle 6 Stunden wieder
+    c, script, _ = _client({"npsso": "n" * 64, "refresh_token": "alt",
+                            "refresh_expires_at": time.time() + 12 * 86400}, _login_ok(expires_in=10 * 86400))
+    c.renew_before = psn.RENEW_BEFORE + 5 * psn.RENEW_STAGGER
+    assert run(c.keep_alive()) == "renewed"
+    assert run(c.keep_alive()) == "ok"
+    assert sum(1 for m, u, kw in script["log"] if u.endswith("/authorize")) == 1

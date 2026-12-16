@@ -299,10 +299,78 @@ def _chat_account(cfg: dict) -> str:
 SENT_MESSAGES: deque = deque(maxlen=50)
 
 
+# --- Takt für Chat-Nachrichten ---------------------------------------------
+# Twitch verwirft Nachrichten, die zu schnell kommen (429 „sending messages too
+# quickly“): ein Chat-Bot ohne Moderator-Rechte darf etwa 20 Nachrichten in 30
+# Sekunden schicken und nicht mehr als ungefähr eine pro Sekunde. Das passiert,
+# wenn viele Zuschauer gleichzeitig etwas auslösen (z. B. mehrere !psn link).
+# Deshalb gehen alle Nachrichten nacheinander raus, mit Abstand und unter der
+# Grenze; was warten muss, wartet, statt verloren zu gehen.
+CHAT_WINDOW = 30.0
+CHAT_LIMIT = {"broadcaster": 90, "bot": 18}        # je CHAT_WINDOW, mit Luft unter Twitchs Grenze
+CHAT_GAP = {"broadcaster": 0.35, "bot": 1.1}       # Sekunden zwischen zwei Nachrichten
+CHAT_MAX_WAIT = 120.0      # länger wartende Nachrichten sind veraltet und werden verworfen
+CHAT_RETRY_AFTER = 2.0     # nach einer 429 so lange warten und einmal neu senden
+
+
+class ChatPacer:
+    """Gibt Chat-Nachrichten im erlaubten Takt frei (eine nach der anderen)."""
+
+    def __init__(self, clock=time.monotonic, sleep=asyncio.sleep) -> None:
+        self.clock, self.sleep = clock, sleep
+        self.sent: deque[float] = deque()
+        self.waiting = 0
+        self._lock: asyncio.Lock | None = None
+        self._loop = None
+
+    def _get_lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        if self._lock is None or self._loop is not loop:
+            self._lock, self._loop = asyncio.Lock(), loop
+        return self._lock
+
+    def delay(self, kind: str) -> float:
+        """Wie lange die nächste Nachricht noch warten muss."""
+        now = self.clock()
+        while self.sent and now - self.sent[0] >= CHAT_WINDOW:
+            self.sent.popleft()
+        wait = 0.0
+        if self.sent:
+            wait = max(wait, self.sent[-1] + CHAT_GAP[kind] - now)
+        if len(self.sent) >= CHAT_LIMIT[kind]:
+            wait = max(wait, self.sent[-CHAT_LIMIT[kind]] + CHAT_WINDOW - now)
+        return max(0.0, wait)
+
+    async def acquire(self, kind: str) -> float:
+        """Wartet auf den nächsten freien Platz und hält ihn (danach ``release``).
+        Gibt die gesamte Wartezeit zurück."""
+        start = self.clock()
+        self.waiting += 1
+        try:
+            await self._get_lock().acquire()
+        finally:
+            self.waiting -= 1
+        d = self.delay(kind)
+        if d > 0:
+            if self.waiting:
+                log.debug("Chat: Nachricht wartet %.1f s auf Twitchs Takt (%d weitere warten).", d, self.waiting)
+            await self.sleep(d)
+        return self.clock() - start
+
+    def release(self, sent: bool) -> None:
+        if sent:
+            self.sent.append(self.clock())
+        if self._lock is not None and self._lock.locked():
+            self._lock.release()
+
+
+CHAT_PACER = ChatPacer()
+
+
 async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: str,
                             _retry: bool = True, reply_to: str | None = None) -> bool:
     """Schreibt ``message`` in den Chat; mit ``reply_to`` (Nachrichten-ID) als
-    Antwort auf diese Nachricht."""
+    Antwort auf diese Nachricht. Alle Nachrichten laufen durch ``CHAT_PACER``."""
     account = _chat_account(cfg)
     if not await ensure_valid_token(session, cfg, account):
         log.error("Chat-Token (%s) ungültig - Nachricht nicht gesendet.", account)
@@ -320,6 +388,38 @@ async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: 
         log.error("Keine Sender-User-ID für Chat ermittelbar.")
         return False
 
+    kind = "broadcaster" if sender_id == cfg["broadcaster"].get("user_id") else "bot"
+    waited = await CHAT_PACER.acquire(kind)
+    status, text = 0, ""
+    try:
+        if waited > CHAT_MAX_WAIT:
+            log.warning("Chat: Nachricht nach %d s Wartezeit verworfen (zu viel los): %s", waited, message[:80])
+            return False
+        status, text = await _post_chat(session, cfg, account, sender_id, message, reply_to)
+        if status == 429:
+            log.info("Chat: Twitch bremst (zu schnell) - neuer Versuch in %.0f s.", CHAT_RETRY_AFTER)
+            await CHAT_PACER.sleep(CHAT_RETRY_AFTER)
+            status, text = await _post_chat(session, cfg, account, sender_id, message, reply_to)
+    finally:
+        CHAT_PACER.release(status != 0)      # jeder Versuch bei Twitch zählt für den Takt
+
+    if status == 200:
+        return text == "sent"
+    if status == 401 and _retry and "scope" not in text.lower():
+        invalidate_access_token(cfg, account)
+        return await send_chat_message(session, cfg, message, _retry=False, reply_to=reply_to)
+    if "user:write:chat" in text or "Missing scope" in text:
+        log.error(
+            "Chat-Senden fehlgeschlagen: dem sendenden Account fehlt die Chat-Berechtigung. "
+            "Bitte in der Einrichtung den Account unter 'Chat-Benachrichtigungen' NEU anmelden."
+        )
+    else:
+        log.error("Chat-Senden fehlgeschlagen (%s): %s", status, text)
+    return False
+
+
+async def _post_chat(session, cfg, account, sender_id, message, reply_to) -> tuple[int, str]:
+    """Ein Sendeversuch. (200, "sent"/"dropped") oder (Status, Fehlertext)."""
     headers = {
         "Authorization": f"Bearer {cfg[account]['access_token']}",
         "Client-Id": cfg["twitch"]["client_id"],
@@ -339,21 +439,10 @@ async def send_chat_message(session: aiohttp.ClientSession, cfg: dict, message: 
             if data.get("is_sent"):
                 log.info("Chat: %s", message)
                 SENT_MESSAGES.append((time.time(), message[:500]))
-                return True
+                return 200, "sent"
             log.warning("Chat-Nachricht abgelehnt: %s", data.get("drop_reason"))
-            return False
-        text = await resp.text()
-        if resp.status == 401 and _retry and "scope" not in text.lower():
-            invalidate_access_token(cfg, account)
-            return await send_chat_message(session, cfg, message, _retry=False, reply_to=reply_to)
-        if "user:write:chat" in text or "Missing scope" in text:
-            log.error(
-                "Chat-Senden fehlgeschlagen: dem sendenden Account fehlt die Chat-Berechtigung. "
-                "Bitte in der Einrichtung den Account unter 'Chat-Benachrichtigungen' NEU anmelden."
-            )
-        else:
-            log.error("Chat-Senden fehlgeschlagen (%s): %s", resp.status, text)
-        return False
+            return 200, "dropped"
+        return resp.status, await resp.text()
 
 
 # --- Channel Point Rewards ----------------------------------------------

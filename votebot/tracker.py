@@ -687,7 +687,7 @@ class TrophyTracker:
             "recent": [{"name": r["name"], "type": r["type"], "icon": r["icon"]} for r in got[:5]],
             "seq": self.seq,
             "events": [{**{k: e[k] for k in ("seq", "name", "detail", "type", "icon", "rate")},
-                        "rare": self.is_rare(e.get("rate"))}
+                        "rare": self.is_rare(e.get("rate")), "test": bool(e.get("test"))}
                        for e in self.events if e["ts"] >= cutoff],
             "settings": self.conf["overlay"],
         }

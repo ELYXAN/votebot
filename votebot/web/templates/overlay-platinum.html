@@ -166,7 +166,9 @@
         if (lastSeq === null || d.seq < lastSeq) lastSeq = d.seq;   // Start / Tally neu gestartet: nichts nachholen
         const fresh = (d.events || []).filter(e => e.seq > lastSeq);
         if (fresh.length) lastSeq = Math.max(...fresh.map(e => e.seq));
-        if (settings.platinum_fx !== false) queue.push(...fresh.filter(e => e.type === "platinum"));
+        // Stumm-Knopf „Pausiert“: nur Tests aus dem Dashboard zeigen
+        if (d.quiet === "pause") queue.push(...fresh.filter(e => e.type === "platinum" && e.test));
+        else if (settings.platinum_fx !== false) queue.push(...fresh.filter(e => e.type === "platinum"));
         if (queue.length && !busy) play(d.title);
       } catch (e) { /* Tally gerade nicht erreichbar */ }
       setTimeout(tick, 1500);

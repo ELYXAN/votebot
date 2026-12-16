@@ -220,7 +220,7 @@ def test_platinum_commands(linked):
     out = ask(linked, "!plats")
     assert "heute 1" in out and "dieses Jahr 1" in out
     out = ask(linked, "!längsteplat")
-    assert "Längste Platin von MaxPower: Elden Ring in 3 Jahre, 2 Monate (01.03.2019 → 05.05.2022)" in out
+    assert "Längste Platin von MaxPower: Elden Ring in 3 Jahren, 2 Monaten (01.03.2019 → 05.05.2022)" in out
     assert "Schnellste Platin von MaxPower: Bloodborne in 5 Std." in ask(linked, "!schnellsteplat")
     assert "noch nie mehr als eine Platin" in ask(linked, "!platrekord")
     out = ask(linked, "!nostalgie")
@@ -321,3 +321,53 @@ def test_verbose_switch():
     assert logging_setup.is_verbose() and logging.getLogger("votebot.psn").isEnabledFor(logging.DEBUG)
     logging_setup.set_verbose(False)
     assert not logging_setup.is_verbose()
+
+
+# --- !dauer: Platin-Zeiten der Community ----------------------------------------
+def _dauer_setup():
+    import os as _os
+    import tempfile as _tf
+    from votebot.community import LinkStore, PSNCommunity
+    from test_community import FakePSN
+    d = _tf.mkdtemp()
+    c = PSNCommunity({"psn_community": {"enabled": True, "cooldown": 0}}, FakePSN(),
+                     LinkStore(_os.path.join(d, "psn_links.json")))
+    day = 86400
+
+    def game(np_id, name, plat):
+        return {"np_id": np_id, "name": name, "service": "trophy2", "platform": "PS5", "progress": 100 if plat else 40,
+                "earned": {"platinum": 1 if plat else 0, "gold": 1, "silver": 0, "bronze": 3},
+                "defined": {"platinum": 1, "gold": 2, "silver": 0, "bronze": 5}, "last_updated": "2026-12-01T00:00:00Z"}
+    people = [("1", "Max", 12), ("2", "Lena", 40), ("3", "Bernd", 30), ("4", "Nina", None), ("5", "Ole", "wait")]
+    for uid, name, days in people:
+        acc = "A" + uid
+        c.store.link(uid, name, name.lower(), acc, name + "_PSN")
+        arc = c.archive.get(acc)
+        arc.titles = [game("NP_ER", "Elden Ring", days is not None)]
+        if isinstance(days, int):
+            arc.games["NP_ER"] = {"t": [(0, "platinum", 1_700_000_000 + days * day, 4.2),
+                                        (1, "bronze", 1_700_000_000, 60.0)]}
+    return c
+
+
+def test_dauer_uses_real_community_platinum_spans():
+    from conftest import run
+    c = _dauer_setup()
+    out = run(c.handle("!dauer", "elden ring", {"chatter_user_id": "9", "chatter_user_name": "Gast"}))
+    assert out.startswith("⏱️ Elden Ring bis zur Platin")
+    assert "im Mittel 30 Tage" in out and "schnellste Max mit 12 Tagen" in out and "längste Lena mit 40 Tagen" in out
+    assert "3 Platins ausgewertet" in out and "1 weitere Platin wird noch geladen" in out
+
+
+def test_dauer_without_game_uses_stream_game_and_handles_empty_cases():
+    from conftest import run
+    c = _dauer_setup()
+    ev = {"chatter_user_id": "9", "chatter_user_name": "Gast"}
+    assert "Gerade läuft kein Spiel" in run(c.handle("!dauer", "", ev))
+    c.current_game = lambda: {"np_id": "NP_ER", "name": "Elden Ring"}
+    assert "im Mittel 30 Tage" in run(c.handle("!dauer", "", ev))
+    assert "Niemand aus der Community" in run(c.handle("!dauer", "Tetris Effect", ev))
+    for uid in ("2", "3"):
+        c.store.unlink(uid)
+    one = run(c.handle("!dauer", "elden", ev))
+    assert "Max hat die Platin in 12 Tagen geholt" in one

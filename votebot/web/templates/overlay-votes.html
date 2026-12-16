@@ -203,7 +203,9 @@
         const fresh = (d.events || []).filter(e => e.seq > lastSeq);
         if (fresh.length) {
           lastSeq = Math.max(...fresh.map(e => e.seq));
-          if (settings.enabled !== false) queue.push(...fresh);
+          // Stumm-Knopf „Pausiert“: nur Tests aus dem Dashboard zeigen
+          if (d.quiet === "pause") queue.push(...fresh.filter(e => e.test));
+          else if (settings.enabled !== false) queue.push(...fresh);
           if (!busy) play();
         }
       } catch (e) { /* Tally gerade nicht erreichbar */ }

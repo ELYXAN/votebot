@@ -46,7 +46,7 @@ log = get_logger("votebot.community")
 COMMANDS = ("psn", "stats", "plat", "letzteplats", "fortschritt", "letzte", "meilenstein", "vergleich", "psntop",
             "ersteplat", "hatplat", "plats", "trophaeenzeit", "platnummer", "fastfertig", "backlog", "gemeinsam",
             "laengsteplat", "schnellsteplat", "plattform", "rekordtag", "platrekord", "streak", "platquote",
-            "nostalgie", "community", "erstetrophaee", "platdatum", "psnrang", "seltenheit")
+            "nostalgie", "community", "erstetrophaee", "platdatum", "psnrang", "seltenheit", "dauer")
 ALIASES = {
     "!psn": "psn", "!stats": "stats", "!psnstats": "stats", "!profil": "stats",
     "!plat": "plat", "!platin": "plat", "!platins": "plat",
@@ -76,6 +76,7 @@ ALIASES = {
     "!erstetrophäe": "erstetrophaee", "!erstetrophaee": "erstetrophaee",
     "!platdatum": "platdatum",
     "!psnrang": "psnrang", "!psnrank": "psnrang",
+    "!dauer": "dauer", "!platdauer": "dauer", "!platzeit": "dauer",
     "!seltenheit": "seltenheit", "!rarity": "seltenheit", "!rarität": "seltenheit", "!raritaet": "seltenheit",
 }
 # Erklärungen für !befehle <befehl>: (So schreibt man ihn, was er macht)
@@ -110,6 +111,8 @@ HELP = {
     "erstetrophaee": ("!erstetrophäe", "deine allererste Trophäe mit Spiel und Datum."),
     "platdatum": ("!platdatum <Spiel>", "an welchem Tag du das Spiel platiniert hast."),
     "psnrang": ("!psnrang", "deine Plätze in den Community-Ranglisten (Platins, Trophäen, Level)."),
+    "dauer": ("!dauer [Spiel]", "wie lange die Community bis zur Platin gebraucht hat (ab der ersten Trophäe), "
+                                "ohne Spiel für das Stream-Spiel."),
     "seltenheit": ("!seltenheit [Spiel]", "die durchschnittliche Seltenheit der Trophäen eines Spiels, ohne Spiel die des Stream-Spiels."),
 }
 # Reihenfolge und Bereiche im Dashboard; „cost“: was ein Aufruf an PSN-Anfragen kostet.
@@ -118,12 +121,12 @@ GROUPS = (
     ("Platins", ("plat", "letzteplats", "ersteplat", "platnummer", "platdatum", "plats", "platrekord",
                  "nostalgie", "laengsteplat", "schnellsteplat", "platquote")),
     ("Trophäen", ("letzte", "trophaeenzeit", "erstetrophaee", "rekordtag", "streak", "meilenstein")),
-    ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat")),
+    ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat", "dauer")),
     ("Community", ("psntop", "community")),
 )
 ARCHIVE_CMDS = {"ersteplat", "plats", "trophaeenzeit", "platnummer", "laengsteplat", "schnellsteplat", "rekordtag",
                 "platrekord", "streak", "nostalgie", "erstetrophaee"}
-FREE_CMDS = {"psntop", "community", "hatplat"}
+FREE_CMDS = {"psntop", "community", "hatplat", "dauer"}
 PERIODS = {"heute": "day", "today": "day", "tag": "day", "woche": "week", "week": "week",
            "monat": "month", "month": "month", "jahr": "year", "year": "year"}
 PERIOD_LABEL = {"day": "heute", "week": "diese Woche", "month": "diesen Monat", "year": "dieses Jahr"}
@@ -150,6 +153,16 @@ LATEST_LOOKUPS = 10
 ON_DEMAND = 6                  # so viele Spiele lädt ein Befehl selbst nach, sonst „Archiv lädt noch“
 MAX_MSG = 480
 LOOP_TICK = 30
+# Warteschlange fürs Verknüpfen: Ist PSN gerade ausgelastet (eigene Sicherheitsgrenze
+# oder Bremse von Sony), wartet !psn link, statt abgelehnt zu werden.
+LINK_QUEUE_MAX = 30            # so viele Verknüpfungen warten höchstens
+LINK_QUEUE_TTL = 20 * 60       # danach gibt Tally auf und sagt im Chat Bescheid
+LINK_TICK = 3                  # Sekunden zwischen zwei Blicken auf die Warteschlange
+LINK_BATCH = 5                 # so viele wartende Verknüpfungen auf einmal abarbeiten
+# Bestätigungen bündeln: Kommen mehrere Verknüpfungen kurz nacheinander, schreibt Tally
+# eine gemeinsame Nachricht statt vieler einzelner (schont den Chat und Twitchs Grenze).
+CONFIRM_WINDOW = 4.0
+LINKED_HINT = "Ab jetzt reicht z. B. !stats, !plat oder !fortschritt."
 PSN_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{2,15}$")
 TYPE_ICON = {"platinum": "🏆", "gold": "🥇", "silver": "🥈", "bronze": "🥉"}
 
@@ -264,6 +277,11 @@ def duration(sec: float) -> str:
     return f"{y} Jahre" + (f", {m} Monat{'e' if m != 1 else ''}" if m else "")
 
 
+def duration_dat(sec: float) -> str:
+    """``duration`` nach „in“/„mit“: „in 12 Tagen“, „mit 3 Monaten“."""
+    return re.sub(r"\b(Tage|Monate|Jahre)\b", lambda m: m.group(1) + "n", duration(sec))
+
+
 def plural(n: int, one: str, many: str) -> str:
     return f"{fmt(n)} {one if n == 1 else many}"
 
@@ -347,9 +365,12 @@ class LinkStore:
 
 # --- Community -------------------------------------------------------------------
 class PSNCommunity:
-    def __init__(self, cfg: dict, client: psn.PSNClient, store: LinkStore | None = None) -> None:
+    def __init__(self, cfg: dict, client: psn.PSNClient, store: LinkStore | None = None,
+                 helper: psn.PSNClient | None = None, extras: list[psn.PSNClient] | None = None) -> None:
         self.cfg = cfg
-        self.psn = client
+        self.main = client          # Konto des Trophy-Trackers
+        self.helper = helper        # eigenes Community-Konto (optional)
+        self.extras = list(extras or [])   # zusätzliche Konten nur fürs Archiv (optional)
         self.store = store or LinkStore()
         self.say: Callable[[str], Awaitable[None]] | None = None   # Nachricht in den Chat
         self.stream_live: Callable[[], bool] = lambda: False
@@ -358,7 +379,15 @@ class PSNCommunity:
         self.streamer_titles: Callable[[], list[dict]] = lambda: []   # Spieleliste des Streamers (Tracker)
         self.streamer_account: Callable[[], Awaitable[str]] | None = None
         self.archive = psnarchive.ArchiveManager(
-            client, os.path.join(os.path.dirname(self.store.path), "psn_archive"), reserve=RESERVE)
+            lambda: self.psn, os.path.join(os.path.dirname(self.store.path), "psn_archive"),
+            reserve=lambda: self.reserve)
+        self.archive.hold = lambda: bool(self.pending_links)
+        self.archive.extras = lambda: self.extras
+        self._confirms: list[tuple[str, str]] = []     # (Twitch-Name, PSN-ID) zum gebündelten Bestätigen
+        self._confirm_task: asyncio.Task | None = None
+        self._confirm_last = -1e9                     # monotonic: letzte sofortige Bestätigung
+        self.pending_links: dict[str, dict] = {}   # Twitch-ID -> {"raw", "event", "ts"}, in Reihenfolge
+        self._link_task: asyncio.Task | None = None
         self.archive.accounts = lambda: [l["account_id"] for l in self.store.links.values()]
         self.archive.active = lambda: {self.store.get(u)["account_id"] for u in self.active_uids()}
         self.archive.wanted = lambda: self.enabled
@@ -378,6 +407,22 @@ class PSNCommunity:
     @property
     def conf(self) -> dict:
         return settings(self.cfg)
+
+    # --- PSN-Konto ---------------------------------------------------------------
+    @property
+    def psn(self) -> psn.PSNClient:
+        """Das Konto für alle Community-Abfragen: das eigene Community-Konto, sobald
+        eins verbunden ist, sonst das Konto des Trophy-Trackers."""
+        return self.helper if self.helper is not None and self.helper.linked else self.main
+
+    @property
+    def own_account(self) -> bool:
+        return self.psn is not self.main
+
+    @property
+    def reserve(self) -> int:
+        """Anfragen, die auf dem benutzten Konto für den Trophy-Tracker frei bleiben."""
+        return 0 if self.own_account else RESERVE
 
     def _label(self, acc: str) -> str:
         found = self.store.by_account(acc)
@@ -436,17 +481,19 @@ class PSNCommunity:
             self._last_cmd[key] = now
         try:
             return (await getattr(self, f"cmd_{name}")(arg.strip(), event))[:MAX_MSG]
-        except (NotLinked, NotReady) as e:
+        except (NotLinked, NotReady, psn.PSNError) as e:
+            return self._error_text(e, cmd)
+
+    @staticmethod
+    def _error_text(e: Exception, cmd: str = "") -> str:
+        if isinstance(e, (NotLinked, NotReady, psn.PSNNotFound)):
             return str(e)
-        except psn.PSNPrivateError:
+        if isinstance(e, psn.PSNPrivateError):
             return "Die Trophäen dieses Profils sind nicht öffentlich (PlayStation: Datenschutz → Trophäen → „Jeder“)."
-        except psn.PSNNotFound as e:
-            return str(e)
-        except psn.PSNRateLimit:
+        if isinstance(e, psn.PSNRateLimit):
             return "PSN macht gerade eine kurze Pause. Versuch es in ein paar Minuten nochmal."
-        except psn.PSNError as e:
-            log.warning("PSN-Befehl %s fehlgeschlagen: %s", cmd, e)
-            return "PSN ist gerade nicht erreichbar. Versuch es später nochmal."
+        log.warning("PSN-Befehl %s fehlgeschlagen: %s", cmd, e)
+        return "PSN ist gerade nicht erreichbar. Versuch es später nochmal."
 
     def _who(self, arg: str, event: dict) -> tuple[str, str, str | None]:
         """(accountId, PSN-Name, Twitch-ID) zum Argument oder zum Zuschauer selbst."""
@@ -470,11 +517,13 @@ class PSNCommunity:
         if not acc:
             prof = await self.psn.profile(name)
             acc, name = prof["account_id"], prof["online_id"]
+            if prof.get("summary") and ("summary", acc) not in self._cache:
+                self._cache[("summary", acc)] = (time.monotonic(), prof["summary"])   # spart !stats & Co. eine Anfrage
         return acc, name, uid
 
     # --- Zwischenspeicher ----------------------------------------------------
     def _need(self, n: int) -> None:
-        if not self.psn.spare(n, RESERVE):
+        if not self.psn.spare(n, self.reserve):
             raise psn.PSNRateLimit("Community-Anteil der Sicherheitsgrenze erreicht.", 60)
 
     async def _cached(self, key: tuple, ttl: float, cost: int, fetch, fresh: bool = False):
@@ -590,23 +639,35 @@ class PSNCommunity:
             self.archive.drop(link.get("account_id"))
         return link
 
-    async def _link(self, raw: str, event: dict) -> str:
+    async def _link(self, raw: str, event: dict, queued: bool = False) -> str:
+        """``!psn link Name``. Ist PSN gerade ausgelastet, wartet die Verknüpfung in
+        ``pending_links``; ``queued``: Aufruf aus der Warteschlange (wirft dann
+        ``PSNRateLimit``, damit sie wartend bleibt)."""
         name = valid_psn(raw)
         if not name:
             return "So geht's: !psn link DeinPSNName (3–16 Zeichen, so wie auf der PlayStation)."
         uid = str(event.get("chatter_user_id") or "")
         if not uid:
             return "Das hat nicht geklappt."
-        self._need(2)
-        prof = await self.psn.profile(name)
-        other = self.store.by_account(prof["account_id"])
-        if other and other[0] != uid:
-            return f"Das PSN-Konto {prof['online_id']} ist schon mit {other[1].get('twitch') or 'einem anderen Zuschauer'} verknüpft."
+        if not queued and self.pending_links:
+            return self._queue_link(uid, raw, event)       # andere warten schon: hinten anstellen
         try:
-            s = await self.psn.trophy_summary(prof["account_id"])
+            self._need(1)
+            prof = await self.psn.profile(name)          # bringt die Trophäen-Übersicht meist gleich mit
+            other = self.store.by_account(prof["account_id"])
+            if other and other[0] != uid:
+                return f"Das PSN-Konto {prof['online_id']} ist schon mit {other[1].get('twitch') or 'einem anderen Zuschauer'} verknüpft."
+            s = prof.get("summary")
+            if s is None:
+                self._need(1)
+                s = await self.psn.trophy_summary(prof["account_id"])
         except psn.PSNPrivateError:
-            return (f"Die Trophäen von {prof['online_id']} sind nicht öffentlich. Stell sie auf der PlayStation "
+            return (f"Die Trophäen von {name} sind nicht öffentlich. Stell sie auf der PlayStation "
                     "unter Datenschutz → Trophäen auf „Jeder“ und versuch es nochmal.")
+        except psn.PSNRateLimit as e:
+            if queued:
+                raise
+            return self._queue_link(uid, raw, event, e.retry_after)
         old = self.store.get(uid)
         if old and old.get("account_id") != prof["account_id"]:
             self.archive.drop(old["account_id"])
@@ -617,7 +678,117 @@ class PSNCommunity:
                         prof["account_id"], prof["online_id"])
         await self._absorb(uid, s)
         log.info("PSN-Community: %s ist jetzt mit %s verknüpft.", event.get("chatter_user_name"), prof["online_id"])
-        return f"✅ Verknüpft mit {prof['online_id']}! Ab jetzt reicht z. B. !stats, !plat oder !fortschritt."
+        return self._confirm(event.get("chatter_user_name") or "", prof["online_id"], queued)
+
+    # --- Bestätigungen bündeln -----------------------------------------------------
+    def _confirm(self, user: str, online_id: str, queued: bool) -> str:
+        """Bestätigung einer Verknüpfung. Die erste nach einer ruhigen Phase geht sofort
+        als Antwort raus; weitere kurz danach (und alle aus der Warteschlange) sammelt
+        Tally und schreibt sie nach ``CONFIRM_WINDOW`` Sekunden in einer Nachricht."""
+        now = time.monotonic()
+        if not self.say or (not queued and not self._confirms and now - self._confirm_last >= CONFIRM_WINDOW):
+            self._confirm_last = now
+            return f"✅ Verknüpft mit {online_id}! {LINKED_HINT}"
+        self._confirms.append((user, online_id))
+        if self._confirm_task is None or self._confirm_task.done():
+            self._confirm_task = asyncio.get_running_loop().create_task(self._confirm_later())
+        return ""
+
+    async def _confirm_later(self) -> None:
+        await asyncio.sleep(CONFIRM_WINDOW)
+        await self.flush_confirms()
+
+    async def flush_confirms(self) -> None:
+        items, self._confirms = self._confirms, []
+        if not items or not self.say:
+            return
+        self._confirm_last = time.monotonic()
+        if len(items) == 1:
+            user, online = items[0]
+            await self.say(f"@{user} ✅ Verknüpft mit {online}! {LINKED_HINT}"[:MAX_MSG])
+            return
+        parts = [f"@{u}" + (f" ({o})" if o.lower() != u.lower() else "") for u, o in items]
+        head, tail = "✅ Verknüpft: ", f". {LINKED_HINT}"
+        msg = head
+        for p in parts:
+            if len(msg) + len(p) + 2 + len(tail) > MAX_MSG and msg != head:
+                await self.say(msg + tail)
+                msg = head
+            msg += ("" if msg == head else ", ") + p
+        await self.say(msg + tail)
+
+    # --- Warteschlange fürs Verknüpfen -----------------------------------------------
+    def _queue_link(self, uid: str, raw: str, event: dict, retry_after: float = 60.0) -> str:
+        name = valid_psn(raw) or raw
+        if uid in self.pending_links:
+            self.pending_links[uid].update(raw=raw, event=event)
+        elif len(self.pending_links) >= LINK_QUEUE_MAX:
+            return "PSN ist gerade sehr ausgelastet. Versuch es in ein paar Minuten nochmal mit !psn link " + name
+        else:
+            self.pending_links[uid] = {"raw": raw, "event": event, "ts": time.time()}
+            log.info("PSN-Community: Verknüpfung von %s mit %s wartet (Platz %d).",
+                     event.get("chatter_user_name"), name, len(self.pending_links))
+        pos = list(self.pending_links).index(uid) + 1
+        wait = max(retry_after, self.psn.budget().get("paused_for") or 0, 60)
+        minutes = max(1, round((wait + pos * 3) / 60))
+        return (f"⏳ PSN ist gerade ausgelastet. Ich verknüpfe dich mit {name}, sobald es weitergeht "
+                f"(Platz {pos}, ca. {minutes} Min.). Du musst nichts weiter tun.")
+
+    async def link_queue_step(self) -> bool:
+        """Arbeitet die nächste wartende Verknüpfung ab. True, wenn eine erledigt wurde."""
+        now = time.time()
+        for uid, p in list(self.pending_links.items()):
+            if now - p["ts"] > LINK_QUEUE_TTL:
+                del self.pending_links[uid]
+                who = p["event"].get("chatter_user_name") or ""
+                log.info("PSN-Community: Verknüpfung von %s aufgegeben (PSN zu lange ausgelastet).", who)
+                await self._say_to(who, "das Verknüpfen hat leider nicht geklappt, PSN war zu lange ausgelastet. "
+                                        f"Bitte versuch es später nochmal mit !psn link {valid_psn(p['raw']) or ''}".strip())
+        done = False
+        for _ in range(LINK_BATCH):
+            if not self.pending_links or not self.psn.linked:
+                break
+            if self.psn.budget().get("paused_for") or not self.psn.spare(1, self.reserve):
+                break
+            uid, p = next(iter(self.pending_links.items()))
+            try:
+                msg = await self._link(p["raw"], p["event"], queued=True)
+            except psn.PSNRateLimit:
+                break                          # bleibt vorne in der Schlange
+            except (NotLinked, NotReady, psn.PSNError) as e:
+                msg = self._error_text(e, "!psn link")
+            self.pending_links.pop(uid, None)
+            if msg:                            # Erfolg kommt gebündelt (siehe _confirm)
+                await self._say_to(p["event"].get("chatter_user_name") or "", msg)
+            done = True
+        return done
+
+    async def _say_to(self, user: str, msg: str) -> None:
+        if self.say and user:
+            await self.say(f"@{user} {msg}"[:MAX_MSG])
+
+    async def _link_loop(self) -> None:
+        while True:
+            await asyncio.sleep(LINK_TICK)
+            try:
+                await self.link_queue_step()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                log.error("PSN-Community: Warteschlange fürs Verknüpfen: %s", e)
+
+    # --- Eigenes Community-Konto ---------------------------------------------------------
+    def account_state(self) -> dict:
+        h = self.helper
+        return {"own": self.own_account,
+                "helper_linked": bool(h and h.linked),
+                "helper_online_id": (h.conf.get("login_online_id") if h else "") or "",
+                "helper_token": h.token_status() if h and h.linked else None,
+                "helper_budget": h.budget() if h and h.linked else None,
+                "extras": [{"key": c.key, "online_id": c.conf.get("login_online_id") or "",
+                            "token": c.token_status()} for c in self.extras if c.linked],
+                "extra_slots": len(self.extras),
+                "main_online_id": self.main.conf.get("login_online_id") or ""}
 
     async def cmd_stats(self, arg: str, event: dict) -> str:
         acc, name, uid = await self._resolve(arg, event)
@@ -839,6 +1010,66 @@ class PSNCommunity:
         return (f"🏆 {game} platiniert: " + ", ".join(plat)
                 + f" ({fmt(len(plat))} von {plural(len(played), 'Spieler', 'Spielern')} aus der Community)")
 
+    async def cmd_dauer(self, arg: str, event: dict) -> str:
+        """Echte Platin-Zeiten der Community: von der ersten Trophäe bis zur Platin,
+        aus den Archiven der verknüpften Zuschauer (kostet keine PSN-Anfrage)."""
+        pool: list[tuple[dict, dict]] = []          # (Verknüpfung, Spiel)
+        for link in self.store.links.values():
+            pool += [(link, t) for t in self.archive.get(link["account_id"]).titles]
+        if not pool:
+            return "Tally kennt die Spielelisten der Community noch nicht. Versuch es später nochmal."
+        if arg.strip():
+            hits = self._find(arg, [t for _, t in pool])
+            if not hits:
+                return f"Niemand aus der Community hat ein Spiel mit „{arg[:60]}“ gespielt."
+            game, ids = hits[0]["name"], {t["np_id"] for t in hits}
+        else:
+            cur = self.current_game() or {}
+            if not cur.get("np_id"):
+                return "Gerade läuft kein Spiel im Trophy-Tracker. So geht's: !dauer <Spiel>"
+            same = [t for _, t in pool if t["np_id"] == cur["np_id"]]
+            game = cur.get("name") or (same[0]["name"] if same else "das Stream-Spiel")
+            # Auch die andere Fassung (PS4/PS5) desselben Spiels mitzählen
+            ids = {cur["np_id"]} | {t["np_id"] for _, t in pool
+                                    if same and matching.normalize(t["name"]) == matching.normalize(same[0]["name"])}
+        spans: dict[str, tuple[str, float]] = {}    # accountId -> (Name, Sekunden), kürzeste Fassung zählt
+        waiting = played = 0
+        seen: set[str] = set()
+        for link, t in pool:
+            if t["np_id"] not in ids:
+                continue
+            acc = link["account_id"]
+            if acc not in seen:
+                seen.add(acc)
+                played += 1
+            if not t["earned"].get("platinum"):
+                continue
+            p = next((p for p in self.archive.get(acc).plats() if p["np_id"] == t["np_id"]), None)
+            if not p:
+                waiting += 1                         # Platin bekannt, Zeitpunkte noch nicht geladen
+                continue
+            sec = p["at"] - p["first"]
+            if sec >= 60 and (acc not in spans or sec < spans[acc][1]):
+                spans[acc] = (link.get("twitch") or link["online_id"], sec)
+        later = f" ({plural(waiting, 'weitere Platin wird', 'weitere Platins werden')} noch geladen)" if waiting else ""
+        if not spans:
+            if waiting:
+                return f"⏱️ {game}: Die Platin-Zeiten der Community werden gerade noch geladen. Versuch es später nochmal."
+            return (f"⏱️ {game} hat noch niemand aus der Community platiniert"
+                    + (f" ({plural(played, 'Zuschauer spielt', 'Zuschauer spielen')} es)." if played else "."))
+        rows = sorted(spans.values(), key=lambda r: r[1])
+        if len(rows) == 1:
+            who, sec = rows[0]
+            return (f"⏱️ {game}: {who} hat die Platin in {duration_dat(sec)} geholt, gemessen ab der ersten Trophäe. "
+                    f"Mehr Werte, sobald weitere aus der Community platinieren.{later}")
+        secs = [r[1] for r in rows]
+        mid = len(secs) // 2
+        median = secs[mid] if len(secs) % 2 else (secs[mid - 1] + secs[mid]) / 2
+        out = (f"⏱️ {game} bis zur Platin (Community, ab der ersten Trophäe): im Mittel {duration(median)} · "
+               f"schnellste {rows[0][0]} mit {duration_dat(rows[0][1])} · längste {rows[-1][0]} mit {duration_dat(rows[-1][1])} · "
+               f"{plural(len(rows), 'Platin', 'Platins')} ausgewertet")
+        return out + (later or ".")
+
     async def cmd_plats(self, arg: str, event: dict) -> str:
         period, who = split_word(arg, PERIODS)
         acc, name, _ = await self._resolve(who, event)
@@ -963,7 +1194,7 @@ class PSNCommunity:
         p = (max if longest else min)(spans, key=lambda p: p["at"] - p["first"])
         icon, word = ("⏳", "Längste") if longest else ("⚡", "Schnellste")
         when = f"{de_day(p['first'])} → {de_day(p['at'])}" if longest else f"am {de_day(p['at'])}"
-        return f"{icon} {word} Platin von {name}: {p['name']} in {duration(p['at'] - p['first'])} ({when}), " \
+        return f"{icon} {word} Platin von {name}: {p['name']} in {duration_dat(p['at'] - p['first'])} ({when}), " \
                "gemessen ab der ersten Trophäe."
 
     async def cmd_laengsteplat(self, arg: str, event: dict) -> str:
@@ -1256,7 +1487,7 @@ class PSNCommunity:
         uids = uids[:max(1, int(c.get("max_users") or 25))]
         done = 0
         for uid in uids:
-            if not self.psn.spare(3, RESERVE):    # Platz für eine evtl. nötige Spieleliste lassen
+            if not self.psn.spare(3, self.reserve):    # Platz für eine evtl. nötige Spieleliste lassen
                 break
             link = self.store.get(uid)
             if not link:
@@ -1294,16 +1525,20 @@ class PSNCommunity:
     def start(self) -> None:
         if self._task is None or self._task.done():
             self._task = asyncio.get_running_loop().create_task(self._loop())
+        if self._link_task is None or self._link_task.done():
+            self._link_task = asyncio.get_running_loop().create_task(self._link_loop())
         self.archive.start()
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
-            self._task = None
+        for name in ("_task", "_link_task"):
+            task = getattr(self, name)
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+                setattr(self, name, None)
         await self.archive.stop()
 
     # --- Dashboard -----------------------------------------------------------
@@ -1322,7 +1557,10 @@ class PSNCommunity:
             "links": links,
             "active": len(active),
             "events": self.events,
-            "budget": {**self.psn.budget(), "reserve": RESERVE},
+            "budget": {**self.psn.budget(), "reserve": self.reserve},
+            "account": self.account_state(),
+            "link_queue": [{"twitch": p["event"].get("chatter_user_name") or "", "psn": valid_psn(p["raw"]) or p["raw"],
+                            "since": p["ts"]} for p in self.pending_links.values()],
             "archive": self.archive.status(),
             "catalog": [{"group": g, "commands": [
                 {"name": c, "usage": HELP[c][0], "text": HELP[c][1],

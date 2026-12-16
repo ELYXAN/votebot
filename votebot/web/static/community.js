@@ -22,6 +22,7 @@ const PC_DESC = {
   meilenstein: "Was bis zur nächsten Platin-Marke, Trophäen-Marke und zum nächsten Level fehlt.",
   vergleich: "Stellt zwei Profile nebeneinander.",
   seltenheit: "Durchschnittliche Seltenheit aller Trophäen eines Spiels (Anteil der PSN-Spieler, die sie haben), dazu Hauptspiel, Platin und seltenste Trophäe. Ohne Spiel: das Spiel im Trophy-Tracker.",
+  dauer: "Echte Platin-Zeiten aus deiner Community: Mittelwert, schnellste und längste Platin im Spiel, gemessen von der ersten Trophäe bis zur Platin (Kalenderzeit, keine Spielstunden). Ohne Spiel: das Spiel im Trophy-Tracker. Kostet keine PSN-Anfrage.",
   fastfertig: "Die fünf Spiele, in denen am wenigsten Trophäen zur Platin fehlen. Bei Spielen mit DLC zählt nur das Hauptspiel.",
 };
 
@@ -158,7 +159,10 @@ function renderCommunitySide(d) {
   setText("pc-arc-txt", !d.links.length ? "Sobald sich Zuschauer verknüpfen, lädt Tally hier ihre Trophäen-Historie."
     : (loading ? `Lädt gerade bei ${loading === 1 ? "1 Zuschauer" : `${loading} Zuschauern`}, Platin-Spiele zuerst. ` : "Alles aktuell. Danach lädt Tally nur noch Spiele mit neuen Trophäen. ")
       + `Höchstens ${pcFmt(a.max_offline)} Anfragen je 15 Minuten, im Stream ${pcFmt(a.max_live)}`
-      + ` (gerade ${a.live ? "live" : "offline"}: ${pcFmt(a.used)} von ${pcFmt(a.max)}).`);
+      + ` (gerade ${a.live ? "live" : "offline"}: ${pcFmt(a.used)} von ${pcFmt(a.max)})`
+      + ((a.extras || []).length ? `, dazu ${a.extras.length === 1 ? "1 Zusatzkonto" : `${a.extras.length} Zusatzkonten`} mit je ${pcFmt(a.extra_max)}.` : "."));
+  renderCommunityExtras(d);
+  renderCommunityAccount(d);
   const b = d.budget;
   const limit = b.max - b.reserve;
   $("pc-bar-used").style.width = Math.min(100, b.used / b.max * 100) + "%";
@@ -166,8 +170,117 @@ function renderCommunitySide(d) {
   setText("pc-budget-sub", `${pcFmt(b.used)} von ${pcFmt(b.max)} in den letzten 15 Minuten`);
   setText("pc-budget-txt", b.paused_for
     ? `PSN hat gebremst. Tally pausiert noch ${Math.ceil(b.paused_for / 60)} Min.`
-    : `Die Community nutzt höchstens ${pcFmt(limit)} davon. Die letzten ${pcFmt(b.reserve)} (gestreift) bleiben immer für deinen Trophy-Tracker frei.`);
+    : b.reserve
+      ? `Die Community nutzt höchstens ${pcFmt(limit)} davon. Die letzten ${pcFmt(b.reserve)} (gestreift) bleiben immer für deinen Trophy-Tracker frei.`
+      : "Alle Anfragen gehören der Community, denn sie hat ihr eigenes Konto. Der Trophy-Tracker zählt auf seinem Konto getrennt.");
 }
+
+function renderCommunityAccount(d) {
+  const a = d.account || {};
+  setText("pc-acc-sub", a.own ? `Eigenes Konto: ${a.helper_online_id || "verbunden"}` : "Gemeinsam mit dem Trophy-Tracker");
+  setText("pc-acc-txt", a.own
+    ? `Alle Abfragen der Zuschauer laufen über ${a.helper_online_id || "dieses Konto"}. Dein Trophy-Tracker`
+      + (a.main_online_id ? ` (${a.main_online_id})` : "") + " hat damit seine eigenen Anfragen und bleibt auch dann frei, wenn im Chat viel los ist."
+      + (a.helper_token && a.helper_token.warn ? " ⚠️ Die Anmeldung läuft bald ab, bitte neu verbinden." : "")
+    : "Die Zuschauer fragen gerade über das Konto des Trophy-Trackers ab und teilen sich dessen Anfragen. "
+      + "Mit einem zweiten PSN-Konto (z. B. einem Nebenkonto) hat die Community doppelt so viel Platz und der Tracker bleibt immer frei.");
+  $("pc-acc-open").classList.toggle("hidden", !!a.own);
+  $("pc-acc-unlink").classList.toggle("hidden", !a.own);
+  if (a.own) $("pc-acc-steps").classList.add("hidden");
+  setText("pc-acc-open", $("pc-acc-steps").classList.contains("hidden") ? "Zweites Konto verbinden" : "Abbrechen");
+
+  const q = d.link_queue || [];
+  const box = $("pc-queue");
+  box.classList.toggle("hidden", !q.length);
+  box.innerHTML = q.length
+    ? `<b>⏳ ${q.length === 1 ? "1 Verknüpfung wartet" : `${q.length} Verknüpfungen warten`}</b> auf freie PSN-Anfragen. Tally erledigt sie der Reihe nach und sagt im Chat Bescheid: `
+      + q.map(p => `<span class="li-pill">${esc(p.twitch)} → ${esc(p.psn)}</span>`).join(" ")
+    : "";
+}
+
+function renderCommunityExtras(d) {
+  const xs = (d.archive && d.archive.extras) || [];
+  const slots = (d.account && d.account.extra_slots) || 4;
+  const tok = Object.fromEntries(((d.account && d.account.extras) || []).map(x => [x.key, x.token]));
+  $("pc-x-list").innerHTML = xs.map(x => {
+    const t = tok[x.key];
+    const state = x.error ? `Pause, noch ${Math.ceil(x.paused_for / 60)} Min.: ${x.error}`
+      : (t && t.warn ? "⚠️ Anmeldung läuft bald ab, bitte neu verbinden" : `${pcFmt(x.used)} von ${pcFmt(x.max)} Anfragen in 15 Min.`);
+    return `<div class="li pc-x" data-key="${esc(x.key)}">
+      <span class="li-lead">🎮</span>
+      <span class="li-main"><b>${esc(x.online_id || "Zusatzkonto")}</b><small title="${esc(state)}">${esc(state)}</small></span>
+      <span class="li-act"><button class="icon-btn danger-hover" data-act="x-unlink" title="Trennen" aria-label="${esc(x.online_id)} trennen">${PC_X}</button></span>
+    </div>`;
+  }).join("");
+  const full = xs.length >= slots;
+  $("pc-x-open").classList.toggle("hidden", full);
+  if (full) $("pc-x-steps").classList.add("hidden");
+  setText("pc-x-open", $("pc-x-steps").classList.contains("hidden")
+    ? (xs.length ? "Noch ein Konto hinzufügen" : "Konto zum Laden hinzufügen") : "Abbrechen");
+}
+
+async function pcXLink() {
+  const npsso = ($("pc-x-npsso").value || "").trim();
+  if (!npsso) return showMsg("msg-pc-x", "Bitte den kopierten Inhalt der Token-Seite einfügen.", "err");
+  $("pc-x-link").disabled = true;
+  showMsg("msg-pc-x", "Verbinde mit PSN …", "info");
+  try {
+    _pc = await api("/api/community/archive-accounts", "POST", { npsso });
+    $("pc-x-npsso").value = "";
+    $("pc-x-steps").classList.add("hidden");
+    showMsg("msg-pc-x", `${_pc.online_id || "Konto"} lädt ab jetzt Historien mit.`, "ok");
+    renderCommunity();
+  } catch (e) { showMsg("msg-pc-x", e.message, "err"); }
+  $("pc-x-link").disabled = false;
+}
+
+$("pc-x-open").addEventListener("click", () => {
+  $("pc-x-steps").classList.toggle("hidden");
+  if (_pc) renderCommunityExtras(_pc);
+  if (!$("pc-x-steps").classList.contains("hidden")) $("pc-x-npsso").focus();
+});
+$("pc-x-link").addEventListener("click", pcXLink);
+$("pc-x-npsso").addEventListener("keydown", (ev) => { if (ev.key === "Enter") pcXLink(); });
+$("pc-x-npsso").addEventListener("paste", () => setTimeout(pcXLink, 50));
+$("pc-x-list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-act='x-unlink']");
+  if (!btn) return;
+  const key = btn.closest("[data-key]").dataset.key;
+  const ok = await askConfirm({ title: "Zusatzkonto trennen?", text: "Tally löscht dessen Token. Geladene Historien bleiben erhalten, es lädt nur langsamer weiter.", ok: "Trennen", danger: true });
+  if (!ok) return;
+  try { _pc = await api(`/api/community/archive-accounts/${encodeURIComponent(key)}`, "DELETE"); renderCommunity(); toast("Zusatzkonto getrennt."); }
+  catch (e) { showAlert(e.message); }
+});
+
+async function pcAccLink() {
+  const npsso = ($("pc-acc-npsso").value || "").trim();
+  if (!npsso) return showMsg("msg-pc-acc", "Bitte den kopierten Inhalt der Token-Seite einfügen.", "err");
+  $("pc-acc-link").disabled = true;
+  showMsg("msg-pc-acc", "Verbinde mit PSN …", "info");
+  try {
+    _pc = await api("/api/community/account", "POST", { npsso });
+    $("pc-acc-npsso").value = "";
+    $("pc-acc-steps").classList.add("hidden");
+    showMsg("msg-pc-acc", `Verbunden als ${_pc.online_id || "zweites Konto"}. Die Community nutzt ab jetzt dieses Konto.`, "ok");
+    renderCommunity();
+  } catch (e) { showMsg("msg-pc-acc", e.message, "err"); }
+  $("pc-acc-link").disabled = false;
+}
+
+$("pc-acc-open").addEventListener("click", () => {
+  $("pc-acc-steps").classList.toggle("hidden");
+  if (_pc) renderCommunityAccount(_pc);
+  if (!$("pc-acc-steps").classList.contains("hidden")) $("pc-acc-npsso").focus();
+});
+$("pc-acc-link").addEventListener("click", pcAccLink);
+$("pc-acc-npsso").addEventListener("keydown", (ev) => { if (ev.key === "Enter") pcAccLink(); });
+$("pc-acc-npsso").addEventListener("paste", () => setTimeout(pcAccLink, 50));
+$("pc-acc-unlink").addEventListener("click", async () => {
+  const ok = await askConfirm({ title: "Community-Konto trennen?", text: "Die Zuschauer fragen danach wieder über das Konto des Trophy-Trackers ab. Verknüpfungen und Archive bleiben erhalten.", ok: "Trennen", danger: true });
+  if (!ok) return;
+  try { _pc = await api("/api/community/account", "DELETE"); renderCommunity(); toast("Community-Konto getrennt."); }
+  catch (e) { showAlert(e.message); }
+});
 
 function renderCommunityLive(d) {
   const l = d.live, s = d.settings;

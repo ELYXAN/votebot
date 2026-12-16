@@ -19,6 +19,23 @@
     <span class="pill event hidden" id="event-pill" title="Vote-Event läuft"></span>
     <span class="spacer"></span>
     <span class="pill channel hidden" id="channel-label"></span>
+    <div class="quiet-ctl" id="quiet-ctl">
+      <button type="button" class="quiet-btn" id="quiet-btn" aria-haspopup="menu" aria-expanded="false" title="OBS-Einblendungen: normal" aria-label="OBS-Einblendungen: normal">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#qi-on"/></svg><span id="quiet-label"></span>
+      </button>
+      <div class="quiet-menu hidden" id="quiet-menu" role="menu">
+        <div class="quiet-head">Alle Tally-Einblendungen in OBS</div>
+        <button type="button" role="menuitemradio" data-q="off"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#qi-on"/></svg><span><b>Normal</b><small>Einblendungen mit Ton, wie eingestellt</small></span></button>
+        <button type="button" role="menuitemradio" data-q="mute"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#qi-mute"/></svg><span><b>Stumm</b><small>Einblendungen erscheinen, aber ohne Ton</small></span></button>
+        <button type="button" role="menuitemradio" data-q="pause"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#qi-pause"/></svg><span><b>Pausiert</b><small>Keine Einblendungen und kein Ton. Tests aus dem Dashboard erscheinen trotzdem.</small></span></button>
+        <div class="quiet-foot">Gilt für Vote-Einblendungen, Trophäen-Popups und die Platin-Feier. Deine Einstellungen dort bleiben unverändert.</div>
+      </div>
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="qi-on" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+        <symbol id="qi-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
+        <symbol id="qi-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14" rx="1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1"/></symbol>
+      </svg>
+    </div>
     <button class="theme-switch" id="theme-toggle" type="button" role="switch" aria-checked="true" onclick="toggleTheme()" title="Dunkler Modus" aria-label="Dunkler Modus"><span class="ts-knob" aria-hidden="true"></span><span class="ts-ic ts-sun"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg></span><span class="ts-ic ts-moon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></svg></span></button>
     <div class="bot-ctl">
       <button id="btn-toggle" onclick="toggleBot()">Starten</button>
@@ -1387,7 +1404,7 @@
           </div>
         </header>
 
-        <div class="dc-off hidden" id="pc-nopsn"><span class="tr-tip-icon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.2v.3"/></svg></span><div><b>Tally ist noch nicht bei PSN angemeldet.</b> Melde dich zuerst im <a href="/#tracker">Trophy-Tracker</a> an, am besten mit einem Zweitkonto: Alle Abfragen der Zuschauer laufen über dieses Konto.</div></div>
+        <div class="dc-off hidden" id="pc-nopsn"><span class="tr-tip-icon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.2v.3"/></svg></span><div><b>Tally ist noch nicht bei PSN angemeldet.</b> Melde dich im <a href="/#tracker">Trophy-Tracker</a> an oder verbinde unten unter „Konto für die Community“ ein eigenes PSN-Konto (z. B. ein Nebenkonto) nur für die Abfragen der Zuschauer.</div></div>
 
         <div class="seg" data-view="community" role="tablist">
           <button data-pane="viewers" role="tab">Zuschauer <span class="seg-n" id="pc-count"></span></button>
@@ -1405,6 +1422,7 @@
               </header>
               <div class="panel-tool"><input type="search" id="pc-search" placeholder="Zuschauer oder PSN-Name suchen …" aria-label="Suchen"></div>
               <div class="panel-msg msg" id="msg-pc"></div>
+              <div class="pc-queue hidden" id="pc-queue"></div>
               <div class="panel-body" id="pc-list"></div>
             </section>
             <div class="th-side">
@@ -1417,6 +1435,45 @@
                 <div class="panel-body pc-budget">
                   <div class="pc-bar"><span id="pc-arc-bar"></span></div>
                   <p class="pane-desc" id="pc-arc-txt"></p>
+                  <div class="pc-x-list" id="pc-x-list"></div>
+                  <div class="pc-acc-act">
+                    <button class="small secondary" id="pc-x-open" type="button">Konto zum Laden hinzufügen</button>
+                  </div>
+                  <div class="pc-acc-steps hidden" id="pc-x-steps">
+                    <p class="pc-x-why">Jedes weitere PSN-Konto lädt Historien mit, bis zu 150 Anfragen je 15 Minuten. Es fragt nur das Archiv ab, sonst nichts. Ideal sind leere Nebenkonten.</p>
+                    <ol>
+                      <li>Im privaten Browserfenster mit dem <b>weiteren</b> Konto bei <a href="https://www.playstation.com/de-de/" target="_blank" rel="noopener">playstation.com</a> anmelden.</li>
+                      <li>Die <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noopener">Token-Seite</a> öffnen, alles markieren und kopieren.</li>
+                      <li>Hier einfügen:</li>
+                    </ol>
+                    <div class="tr-step-input">
+                      <input type="password" id="pc-x-npsso" autocomplete="off" spellcheck="false" placeholder="Hier einfügen (Strg+V)" aria-label="Token des weiteren PSN-Kontos">
+                      <button class="small" id="pc-x-link" type="button">Verbinden</button>
+                    </div>
+                  </div>
+                  <div class="msg" id="msg-pc-x"></div>
+                </div>
+              </section>
+              <section class="panel">
+                <header class="panel-head"><div><h3>Konto für die Community</h3><p id="pc-acc-sub"></p></div></header>
+                <div class="panel-body pc-budget">
+                  <p class="pane-desc pc-acc-first" id="pc-acc-txt"></p>
+                  <div class="pc-acc-act">
+                    <button class="small secondary" id="pc-acc-open" type="button">Zweites Konto verbinden</button>
+                    <button class="small secondary danger-hover hidden" id="pc-acc-unlink" type="button">Trennen</button>
+                  </div>
+                  <div class="pc-acc-steps hidden" id="pc-acc-steps">
+                    <ol>
+                      <li>Im Browser mit dem <b>zweiten</b> PSN-Konto bei <a href="https://www.playstation.com/de-de/" target="_blank" rel="noopener">playstation.com</a> anmelden (am besten in einem privaten Fenster, damit dein Hauptkonto angemeldet bleibt).</li>
+                      <li>Die <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noopener">Token-Seite</a> öffnen, alles markieren und kopieren.</li>
+                      <li>Hier einfügen, Tally verbindet sofort:</li>
+                    </ol>
+                    <div class="tr-step-input">
+                      <input type="password" id="pc-acc-npsso" autocomplete="off" spellcheck="false" placeholder="Hier einfügen (Strg+V)" aria-label="Token des zweiten PSN-Kontos">
+                      <button class="small" id="pc-acc-link" type="button">Verbinden</button>
+                    </div>
+                  </div>
+                  <div class="msg" id="msg-pc-acc"></div>
                 </div>
               </section>
               <section class="panel">

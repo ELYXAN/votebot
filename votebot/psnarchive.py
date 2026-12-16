@@ -38,6 +38,12 @@ TITLES_EVERY_ACTIVE = 30 * 60  # ... wenn er gerade im Chat schreibt oder Befehl
 RETRY_PRIVATE = 6 * 3600
 SAVE_EVERY = 30                # Sekunden zwischen zwei Speichervorgängen beim Aufbau
 TICK = 5
+# Zusätzliche PSN-Konten nur fürs Archiv (Einstellung „Konten fürs Archiv“): Jedes hat
+# seine eigene Sicherheitsgrenze bei Sony. Sie fragen nichts anderes ab, deshalb dürfen
+# sie mehr nutzen als das gemeinsame Konto, bleiben aber deutlich unter BUDGET_MAX.
+EXTRA_MAX = 150                # Anfragen je psn.BUDGET_WINDOW und Zusatzkonto
+EXTRA_PAUSE = 15 * 60          # nach Fehler (abgelaufene Anmeldung, Bremse von PSN) so lange auslassen
+FAST_TICK = 1.5                # Takt, solange Zusatzkonten mitarbeiten
 VERSION = 1
 
 
@@ -205,10 +211,17 @@ class Archive:
 class ArchiveManager:
     """Hält die Archive aller verknüpften Zuschauer aktuell (im Hintergrund)."""
 
-    def __init__(self, client: psn.PSNClient, folder: str | None = None, reserve: int = 0) -> None:
-        self.psn = client
+    def __init__(self, client, folder: str | None = None, reserve=0) -> None:
+        # client/reserve dürfen Funktionen sein: Die Community wechselt aufs eigene
+        # Community-Konto, sobald eins verbunden ist (dort braucht es keine Tracker-Reserve).
+        self._client = client if callable(client) and not isinstance(client, psn.PSNClient) else (lambda: client)
+        self._reserve = reserve
         self.folder = folder or archive_dir()
-        self.reserve = reserve                       # Reserve des Trophy-Trackers
+        self.hold: Callable[[], bool] = lambda: False      # Vorrang für anderes (z. B. wartende Verknüpfungen)
+        self.extras: Callable[[], list] = lambda: []        # zusätzliche PSN-Konten nur fürs Archiv
+        self._xsent: dict[str, deque] = {}                  # je Zusatzkonto: Zeitpunkte der Anfragen
+        self._xbad: dict[str, float] = {}                   # je Zusatzkonto: bis wann auslassen (monotonic)
+        self.xerror: dict[str, str] = {}                    # je Zusatzkonto: letzter Fehler fürs Dashboard
         self.accounts: Callable[[], list[str]] = lambda: []
         self.active: Callable[[], set[str]] = lambda: set()
         self.wanted: Callable[[], bool] = lambda: False
@@ -220,6 +233,15 @@ class ArchiveManager:
         self._asked: dict[str, float] = {}           # accountId -> letzter Befehl (monotonic)
         self._task: asyncio.Task | None = None
         self.last_info = ""
+
+    @property
+    def psn(self) -> psn.PSNClient:
+        return self._client()
+
+    @property
+    def reserve(self) -> int:
+        """Reserve des Trophy-Trackers auf dem benutzten Konto."""
+        return self._reserve() if callable(self._reserve) else self._reserve
 
     def get(self, acc: str) -> Archive:
         if acc not in self._open:
@@ -271,7 +293,7 @@ class ArchiveManager:
 
     def eta(self, requests: int) -> str:
         """Grobe Dauer für ``requests`` Anfragen beim aktuellen Tempo."""
-        minutes = max(15, -(-requests // self.limit()) * 15)
+        minutes = max(15, -(-requests // self.capacity()) * 15)
         if minutes < 90:
             return f"etwa {minutes} Minuten"
         hours = round(minutes / 60)
@@ -280,6 +302,44 @@ class ArchiveManager:
     def _spent(self, n: int) -> None:
         now = time.monotonic()
         self._sent.extend([now] * n)
+
+    # --- Zusatzkonten ----------------------------------------------------------
+    def linked_extras(self) -> list:
+        return [c for c in self.extras() if c.linked]
+
+    def extra_used(self, c) -> int:
+        q = self._xsent.setdefault(c.key, deque())
+        now = time.monotonic()
+        while q and now - q[0] > psn.BUDGET_WINDOW:
+            q.popleft()
+        return len(q)
+
+    def _pick(self, n: int):
+        """Konto für die nächsten ``n`` Anfragen: das Zusatzkonto mit dem meisten Platz,
+        sonst das gemeinsame Konto (falls dort Platz ist), sonst None."""
+        now = time.monotonic()
+        free = [c for c in self.linked_extras()
+                if self._xbad.get(c.key, 0) <= now and self.extra_used(c) + n <= EXTRA_MAX and c.spare(n, 0)]
+        if free:
+            return min(free, key=self.extra_used)
+        return self.psn if self.may_spend(n) else None
+
+    def _charge(self, client, n: int) -> None:
+        if client is self.psn:
+            self._spent(n)
+        else:
+            self._xsent.setdefault(client.key, deque()).extend([time.monotonic()] * n)
+
+    def _extra_failed(self, client, e: Exception) -> None:
+        pause = max(EXTRA_PAUSE, getattr(e, "retry_after", 0) or 0)
+        self._xbad[client.key] = time.monotonic() + pause
+        self.xerror[client.key] = str(e)
+        log.warning("PSN-Archiv: Zusatzkonto %s macht %d Min. Pause (%s).",
+                    client.conf.get("login_online_id") or client.key, pause // 60, e)
+
+    def capacity(self) -> int:
+        """Anfragen je 15 Minuten, die das Archiv gerade insgesamt nutzen darf."""
+        return self.limit() + EXTRA_MAX * len(self.linked_extras())
 
     def _order(self) -> list[str]:
         active = self.active()
@@ -293,15 +353,19 @@ class ArchiveManager:
 
     async def step(self) -> bool:
         """Ein Arbeitsschritt (eine Spieleliste oder ein Spiel). True, wenn etwas geladen wurde."""
+        if self.hold():
+            self._wait("Verknüpfungen in der Warteschlange haben Vorrang")
+            return False
         for acc in self._order():
             arc = self.get(acc)
             if self._titles_due(arc, acc):
-                if not self.may_spend(2):
+                client = self._pick(2)
+                if client is None:
                     return False
                 first = not arc.has_titles
                 try:
-                    self._spent(1)
-                    arc.set_titles(await self.psn.trophy_titles(acc))
+                    self._charge(client, 1)
+                    arc.set_titles(await client.trophy_titles(acc))
                 except psn.PSNPrivateError:
                     arc.error, arc.error_at = "privat", time.time()
                     log.info("PSN-Archiv %s: Trophäen nicht öffentlich, neuer Versuch in %d Std.",
@@ -311,17 +375,29 @@ class ArchiveManager:
                     arc.error, arc.error_at = "nicht gefunden", time.time()
                     log.info("PSN-Archiv %s: Konto nicht gefunden.", self.label(acc))
                     return True
+                except (psn.PSNAuthError, psn.PSNRateLimit) as e:
+                    if client is self.psn:
+                        raise
+                    self._extra_failed(client, e)
+                    return False
                 self._log_titles(acc, arc, first)
                 return True
             pend = arc.pending()
             if not pend:
                 continue
             t = pend[0]
-            if not self.may_spend(cost(t)):
+            client = self._pick(cost(t))
+            if client is None:
                 return False
-            self._spent(cost(t))
+            self._charge(client, cost(t))
             before = arc.progress()
-            rec = await fetch_game(self.psn, acc, t)
+            try:
+                rec = await fetch_game(client, acc, t)
+            except (psn.PSNAuthError, psn.PSNRateLimit) as e:
+                if client is self.psn:
+                    raise
+                self._extra_failed(client, e)
+                return False
             arc.put(t, rec)
             self._log_game(acc, arc, t, rec, before)
             return True
@@ -358,7 +434,7 @@ class ArchiveManager:
 
     async def _loop(self) -> None:
         while True:
-            await asyncio.sleep(TICK)
+            await asyncio.sleep(FAST_TICK if self.linked_extras() else TICK)
             if not self.wanted():
                 continue
             try:
@@ -400,8 +476,14 @@ class ArchiveManager:
             p = self.get(acc).progress()
             total += p["games"]
             done += p["done"]
+        now = time.monotonic()
+        extras = [{"key": c.key, "online_id": c.conf.get("login_online_id") or "", "used": self.extra_used(c),
+                   "max": EXTRA_MAX, "paused_for": max(0, int(self._xbad.get(c.key, 0) - now)),
+                   "error": self.xerror.get(c.key, "") if self._xbad.get(c.key, 0) > now else ""}
+                  for c in self.linked_extras()]
         return {"games": total, "done": done, "used": self.used(), "max": self.limit(),
-                "live": bool(self.live()), "max_live": ARCHIVE_MAX, "max_offline": ARCHIVE_MAX_OFFLINE, "info": self.last_info}
+                "live": bool(self.live()), "max_live": ARCHIVE_MAX, "max_offline": ARCHIVE_MAX_OFFLINE,
+                "info": self.last_info, "extras": extras, "extra_max": EXTRA_MAX}
 
 
 def _safe(acc: str) -> str:
