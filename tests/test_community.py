@@ -132,6 +132,34 @@ def test_plat_progress_recent(com):
     assert out.index("Elden Lord") < out.index("Erster Boss") and "Geheim" not in out
 
 
+def test_latest_plat_by_date_not_by_activity(com):
+    """Ball x Pit wurde früh platiniert und rutscht durch spätere DLC-Trophäen wieder
+    nach oben. Die letzte Platin ist trotzdem die mit dem jüngsten Platin-Datum."""
+    plat_at = {"NPBALL": "2026-01-05T12:00:00Z", "NPASTRO": "2026-12-08T12:00:00Z",
+               "NPELDEN": "2026-10-30T12:00:00Z", "NPOLD": "2025-03-01T12:00:00Z"}
+    com.psn.titles["1001"] = [   # wie PSN: nach letzter Aktivität sortiert
+        title("NPBALL", "Ball x Pit", 100, 1, "2026-12-12T12:00:00Z"),
+        title("NPASTRO", "Astro Bot", 100, 1, "2026-12-08T12:00:00Z"),
+        title("NPGOW", "God of War", 40, 0, "2026-11-20T12:00:00Z"),
+        title("NPELDEN", "Elden Ring", 100, 1, "2026-11-01T12:00:00Z"),
+        title("NPOLD", "Altes Spiel", 100, 1, "2025-03-01T12:00:00Z")]
+    real_get = com.psn.get
+
+    async def get(url, params=None):
+        if url.endswith("/trophyGroups/all/trophies") and "/users/" in url:
+            com.psn.calls.append(url)
+            np_id = url.split("/npCommunicationIds/")[1].split("/")[0]
+            return {"trophies": [{"trophyId": 0, "earned": True, "earnedDateTime": plat_at[np_id],
+                                  "trophyEarnedRate": "3.0"}]}
+        return await real_get(url, params)
+    com.psn.get = get
+    ask(com, "!psn link maxpower")
+    assert "Zuletzt: Astro Bot am 08.12.2026" in ask(com, "!plat")
+    looked = [u for u in com.psn.calls if "/npCommunicationIds/" in u]
+    assert not any("NPELDEN" in u or "NPOLD" in u for u in looked)     # älter: muss nicht nachgeschlagen werden
+    assert ask(com, "!letzteplats").endswith("Astro Bot · Elden Ring · Ball x Pit · Altes Spiel")
+
+
 def test_compare_top_milestone(com):
     ask(com, "!psn link maxpower")
     ask(com, "!psn link lena_95", uid="7", name="Lena")

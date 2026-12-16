@@ -144,6 +144,9 @@ TTL_TITLES = 10 * 60
 TTL_RECENT = 5 * 60
 TTL_RARITY = 6 * 3600
 TTL_DEFS = 24 * 3600
+# So viele Trophäenlisten schlägt !plat/!letzteplats höchstens nach, um die
+# wirklich neuesten Platins zu finden (siehe ``_latest_plats``).
+LATEST_LOOKUPS = 10
 ON_DEMAND = 6                  # so viele Spiele lädt ein Befehl selbst nach, sonst „Archiv lädt noch“
 MAX_MSG = 480
 LOOP_TICK = 30
@@ -635,35 +638,69 @@ class PSNCommunity:
     def _plats(self, titles: list[dict]) -> list[dict]:
         return [t for t in titles if t["earned"].get("platinum")]
 
+    async def _latest_plats(self, acc: str, n: int, titles: list[dict] | None = None) -> list[dict]:
+        """Die ``n`` zuletzt geholten Platins, neueste zuerst: ``{"title", "at", "rate"}``.
+
+        PSN sortiert die Spieleliste nach der letzten Aktivität, nicht nach dem
+        Platin-Datum: Wer in einem alten Platin-Spiel später DLC-Trophäen holt,
+        schiebt es wieder nach oben. Die Platin eines Spiels kann aber nie nach
+        seiner letzten Aktivität liegen. Deshalb die Spiele in dieser Reihenfolge
+        durchgehen, das echte Platin-Datum nachschlagen (Archiv, sonst PSN) und
+        aufhören, sobald das nächste Spiel zuletzt vor der n-ten gefundenen Platin
+        aktiv war: Dann kann keins mehr neuer sein."""
+        titles = titles if titles is not None else await self.titles(acc)
+        plats = sorted(self._plats(titles), key=lambda t: t.get("last_updated") or "", reverse=True)
+        arc = self.archive.get(acc) if self.store.by_account(acc) else None
+        found: list[dict] = []
+        lookups = 0
+        for t in plats:
+            active = to_ts(t.get("last_updated") or "")
+            if len(found) >= n:
+                nth = sorted((f["at"] or 0 for f in found), reverse=True)[n - 1]
+                if active is not None and active < nth:
+                    break
+            at, rate = None, None
+            rec = arc.games.get(t["np_id"]) if arc else None
+            hit = next((r for r in rec["t"] if r[1] == "platinum" and r[2]), None) if rec else None
+            if hit:
+                at, rate = hit[2], hit[3]
+            elif lookups < LATEST_LOOKUPS:
+                lookups += 1
+                try:
+                    got = await self._cached(("earned", acc, t["np_id"]), TTL_RECENT, 1,
+                                             lambda t=t: self.psn.earned(acc, t["np_id"], t["service"]))
+                    # Die Platin ist in jeder Trophäenliste die Trophäe Nr. 0.
+                    p = got.get(0) or {}
+                    at, rate = to_ts(p.get("earned_at") or ""), p.get("rate")
+                except psn.PSNError:
+                    pass
+            else:
+                break       # Anfragen sparen: so genau wie bisher möglich
+            found.append({"title": t, "at": at if at is not None else active, "rate": rate,
+                          "dated": at is not None})
+        found.sort(key=lambda f: f["at"] or 0, reverse=True)
+        return found[:n]
+
     async def cmd_plat(self, arg: str, event: dict) -> str:
         acc, name, uid = await self._resolve(arg, event)
         s = await self.summary(acc, uid)
         n = s["earned"]["platinum"]
         if not n:
             return f"🏆 {name} hat noch keine Platin. Das wird schon!"
-        plats = self._plats(await self.titles(acc))
-        if not plats:
+        latest = await self._latest_plats(acc, 1)
+        if not latest:
             return f"🏆 {name} hat {fmt(n)} Platin{'s' if n != 1 else ''}."
-        last = plats[0]
-        when = ""
-        try:
-            got = await self._cached(("earned", acc, last["np_id"]), TTL_RECENT, 1,
-                                     lambda: self.psn.earned(acc, last["np_id"], last["service"]))
-            # Die Platin ist in jeder Trophäenliste die Trophäe Nr. 0.
-            if got.get(0, {}).get("earned_at"):
-                when = f" am {de_date(got[0]['earned_at'])}"
-                rate = got[0].get("rate")
-                when += f" ({pct(rate)} haben sie)" if rate is not None else ""
-        except psn.PSNError:
-            pass
-        return f"🏆 {name} hat {fmt(n)} Platin{'s' if n != 1 else ''}. Zuletzt: {last['name']}{when}."
+        last = latest[0]
+        when = f" am {de_day(last['at'])}" if last["dated"] else ""
+        when += f" ({pct(last['rate'])} haben sie)" if when and last["rate"] is not None else ""
+        return f"🏆 {name} hat {fmt(n)} Platin{'s' if n != 1 else ''}. Zuletzt: {last['title']['name']}{when}."
 
     async def cmd_letzteplats(self, arg: str, event: dict) -> str:
         acc, name, _ = await self._resolve(arg, event)
-        plats = self._plats(await self.titles(acc))[:5]
+        plats = await self._latest_plats(acc, 5)
         if not plats:
             return f"🏆 {name} hat noch keine Platin."
-        return f"🏆 Letzte Platins von {name}: " + " · ".join(t["name"] for t in plats)
+        return f"🏆 Letzte Platins von {name}: " + " · ".join(p["title"]["name"] for p in plats)
 
     async def cmd_fortschritt(self, arg: str, event: dict) -> str:
         # Erstes Wort @Zuschauer? Dann dessen Fortschritt, der Rest ist das Spiel.
@@ -1183,7 +1220,8 @@ class PSNCommunity:
         if gained > 0 and c.get("live_platinum"):
             games = []
             try:
-                games = [t["name"] for t in self._plats(await self.titles(link["account_id"], fresh=True))[:gained]]
+                titles = await self.titles(link["account_id"], fresh=True)
+                games = [p["title"]["name"] for p in await self._latest_plats(link["account_id"], gained, titles)]
             except psn.PSNError:
                 pass
             game = " und ".join(games) if games else ""
