@@ -28,9 +28,9 @@ from .logging_setup import get_logger
 
 log = get_logger("votebot.updates")
 
-# Releases liegen in einem eigenen, öffentlichen Repo: Der Code darf privat sein, die
-# Update-Prüfung fragt ohne Anmeldung und braucht deshalb öffentliche Releases.
-REPO = "ELYXAN/tally-releases"
+# Die Update-Prüfung fragt ohne Anmeldung und braucht deshalb öffentliche Releases. Wird das
+# Code-Repo privat, kommen die Releases in ein eigenes öffentliches Repo und REPO zeigt dorthin.
+REPO = "ELYXAN/votebot"
 LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 CHECK_INTERVAL = 6 * 3600

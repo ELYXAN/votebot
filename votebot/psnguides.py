@@ -1,4 +1,4 @@
-"""Schwierigkeit, Durchgänge und Stunden aus Trophäen-Guides, für !platinfo und !100info.
+"""Schwierigkeit, Durchgänge und Stunden aus Trophäen-Guides, für !platinfo und !100%info.
 
 Quelle ist die Guide-Sammlung des Userscripts PSNP+ (https://psnp-plus.huskycode.dev/,
 Datei ``guides-v2.min.json``). Sie fasst Guides von PSNProfiles, PowerPyx, Knoef,

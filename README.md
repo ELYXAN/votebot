@@ -52,7 +52,7 @@ Everything is set up and controlled in a **local web dashboard**. You never edit
 ## 🚀 Quick start
 
 - **Windows:** download `Tally-Setup-<version>.exe` from the
-  [latest release](https://github.com/ELYXAN/tally-releases/releases/latest) and run it. No Python needed.
+  [latest release](https://github.com/ELYXAN/votebot/releases/latest) and run it. No Python needed.
 - **Linux / macOS** (needs [Python 3](https://www.python.org/downloads/); tests and the Windows build use 3.13):
 
   ```bash
@@ -163,9 +163,9 @@ with more than 30 commands (see [Chat commands](#-chat-commands)). Some highligh
   is meant ("skyrim" = "The Elder Scrolls V: Skyrim", "need for speed 2015"), so similar-sounding names don't
   produce wrong answers.
 - `!dauer <game>`: how long the community needed for the platinum.
-- `!platinfo <game>` / `!100info <game>`: how hard the platinum and 100 % are. Difficulty (1–10), hours and
+- `!platinfo <game>` / `!100%info <game>`: how hard the platinum and 100 % are. Difficulty (1–10), hours and
   playthroughs come from trophy guides (PSNProfiles, PowerPyx, PlayStationTrophies, Knoef …) as collected by the
-  [PSNP+](https://psnp-plus.huskycode.dev/) userscript; Tally checks for a new version once a day. `!100info` lists
+  [PSNP+](https://psnp-plus.huskycode.dev/) userscript; Tally checks for a new version once a day. `!100%info` lists
   every DLC separately and warns when a DLC is harder than the platinum. Guide names are English, so English game
   names work best.
 - `!streak`, `!rekordtag`, `!nostalgie`, `!platnummer 100`: stats that come from a **trophy archive** Tally
@@ -308,7 +308,7 @@ Most commands also take `@viewer` or a PSN ID to look at someone else. Periods a
 | `!hatplat <game> [PS3\|PS4\|PS5\|Vita]` | Who in the community platinumed the game, per version |
 | `!hat100% <game> [PS3\|PS4\|PS5\|Vita]` | Who in the community completed the game to 100 %, DLC included |
 | `!platinfo [game]` | How hard the platinum is: difficulty 1–10, hours and playthroughs from trophy guides |
-| `!100info [game]` | How hard 100 % is: difficulty and hours for the platinum and each DLC separately |
+| `!100%info [game]` | How hard 100 % is: difficulty and hours for the platinum and each DLC separately |
 | `!dauer [game]` | How long the community needed for the platinum |
 | `!psntop` | Ranking of linked viewers by platinums |
 | `!community` | Totals across all linked viewers |
@@ -442,7 +442,7 @@ votebot/
   community.py      PSN community: chat commands, links, live announcements
   psnarchive.py     Trophy archive of linked viewers
   psnregion.py      Regions (EU/NA/JP/Asia) of PS4/PS5 trophy list stacks
-  psnguides.py      Guide difficulty and hours for !platinfo / !100info (PSNP+ guide collection)
+  psnguides.py      Guide difficulty and hours for !platinfo / !100%info (PSNP+ guide collection)
   igdb.py           IGDB game database: which game does a PSN command mean
   alerts.py         Vote alerts for the OBS overlay (colour, rarity)
   deaths.py         Death counter (per game, session, automatic detection)

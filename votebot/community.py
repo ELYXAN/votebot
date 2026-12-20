@@ -80,7 +80,8 @@ ALIASES = {
     "!psnrang": "psnrang", "!psnrank": "psnrang",
     "!dauer": "dauer", "!platdauer": "dauer", "!platzeit": "dauer",
     "!platinfo": "platinfo", "!platschwierigkeit": "platinfo", "!schwierigkeit": "platinfo",
-    "!100info": "info100", "!100%info": "info100", "!info100": "info100", "!100schwierigkeit": "info100",
+    "!100%info": "info100", "!100info": "info100", "!info100": "info100", "!100schwierigkeit": "info100",
+    "!100%schwierigkeit": "info100",
     "!seltenheit": "seltenheit", "!rarity": "seltenheit", "!rarität": "seltenheit", "!raritaet": "seltenheit",
 }
 # Erklärungen für !befehle <befehl>: (So schreibt man ihn, was er macht)
@@ -122,7 +123,7 @@ HELP = {
                                 "ohne Spiel für das Stream-Spiel."),
     "platinfo": ("!platinfo [Spiel]", "wie schwer die Platin ist und wie lange sie dauert, laut Trophäen-Guides "
                                       "(Schwierigkeit 1–10, Stunden, Durchgänge), ohne Spiel für das Stream-Spiel."),
-    "info100": ("!100info [Spiel]", "wie schwer 100 % sind, also mit allen DLCs: Schwierigkeit und Stunden für "
+    "info100": ("!100%info [Spiel]", "wie schwer 100 % sind, also mit allen DLCs: Schwierigkeit und Stunden für "
                                     "Platin und jede DLC einzeln, laut Trophäen-Guides."),
     "seltenheit": ("!seltenheit [Spiel]", "die durchschnittliche Seltenheit der Trophäen eines Spiels, ohne Spiel die des Stream-Spiels."),
 }
@@ -1387,7 +1388,7 @@ class PSNCommunity:
 
     async def cmd_info100(self, arg: str, event: dict) -> str:
         try:
-            gg, query, hits = await self._guide_game(arg, "100info")
+            gg, query, hits = await self._guide_game(arg, "100%info")
         except NotReady as e:
             return str(e)
         if not gg:

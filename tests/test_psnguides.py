@@ -53,9 +53,10 @@ def test_commands(tmp_path):
     com.guides = make_db(tmp_path)
     out = ask(com, "!platinfo bloodborne")
     assert out == "🏆 Bloodborne – Platin: Schwierigkeit 7,5/10 (Guides 7–8) · ca. 50 Std. · 1 Durchgang (2 Guides via PSNP+)"
-    out = ask(com, "!100info bloodborne")
+    out = ask(com, "!100%info bloodborne")
     assert out == ("💯 Bloodborne – 100 %: Schwierigkeit bis 9/10 · zusammen ca. 65 Std. · Platin 7,5/10 (Guides 7–8) · "
                    "ca. 50 Std. · The Old Hunters 9/10 · ca. 15 Std. · ⚠️ schwerer als die Platin: The Old Hunters")
+    assert "So geht's: !100%info <Spiel>" in ask(com, "!100%info")
     assert ask(com, "!100info elden ring").startswith("💯 Elden Ring – 100 % ist hier die Platin (keine DLC-Guides)")
     assert ask(com, "!schwierigkeit tetris").startswith("Zu „tetris“ kenne ich keinen Trophäen-Guide mit Schwierigkeit.")
     assert "So geht's: !platinfo <Spiel>" in ask(com, "!platinfo")
@@ -75,7 +76,7 @@ def test_commands_show_rarity_from_archive(tmp_path):
                    "earned": {"platinum": 1}, "defined": {"platinum": 1}, "last_updated": "x"}]
     arc.games = {"NP_BB": {"updated": "x", "t": [[0, "platinum", 1, 6.9], [40, "gold", 2, 6.3], [1, "bronze", 3, 80.0]]}}
     assert "6,9 % aller Spieler haben sie" in ask(com, "!platinfo bloodborne")
-    assert ask(com, "!100info bloodborne").endswith("höchstens 6,3 % haben alles")
+    assert ask(com, "!100%info bloodborne").endswith("höchstens 6,3 % haben alles")
 
 
 class _Resp:
