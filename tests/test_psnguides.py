@@ -15,6 +15,11 @@ RAW = {
     "100": {"n": "Elden Ring Trophy Guide & Roadmap", "g": [9000], "r": [6, 1, 80], "t": [1, 5, 10, 26], "d": 4,
             "u": ["C"]},
     "101": {"n": "Elden Ring Collectibles Guide", "g": [9000], "r": [3, 1, 20], "d": 5, "u": ["C"]},
+    "102": {"n": "The Elder Scrolls Online Trophy Guide", "g": [11], "r": [9, 1, 600], "d": 5, "u": ["C"]},
+    "103": {"n": "Secret of Mana Trophy Guide", "g": [12], "r": [3, 1, 25], "d": 5, "u": ["C"]},
+    "104": {"n": "Killzone 3 Multiplayer Trophy Guide", "g": [13], "r": [3, 1, 25], "d": 5, "u": ["C"]},
+    "105": {"n": "The Sims 3 Trophy Guide", "g": [14], "r": [3, 1, 30], "d": 5, "u": ["C"]},
+    "106": {"n": "The Sims 3: Pets Trophy Guide", "g": [15], "r": [2, 1, 20], "d": 5, "u": ["C"]},
     "200": {"n": "Fall Guys Trophy Guide", "g": [7], "r": [10, 100, 60], "d": 6, "u": ["D"]},
     "300": {"n": "Saints Row IV: Re-Elected Trophy Guide", "g": [50, 51], "r": [3, 1, 43], "d": 7, "u": ["E"]},
     "301": {"n": "Saints Row IV - Enter the Dominatrix DLC Trophy Guide", "g": [51], "r": [2, 1, 3], "d": 8, "u": ["E"]},
@@ -42,6 +47,9 @@ def test_find_base_and_dlcs(tmp_path):
     assert len(er.base) == 1                       # Sammel-Guide zählt nicht
     assert P.runs(db.find(["Fall Guys"]).base) == 0   # „100 Durchgänge“ ist kein echter Wert
     assert db.find(["Tetris"]) is None
+    # Wörter wie „Online“, „Secret“ oder „Multiplayer“ gehören hier zum Spielnamen.
+    assert db.find(["The Elder Scrolls® Online"]).name == "The Elder Scrolls Online"
+    assert db.find(["Secret of Mana"]) and db.find(["Killzone 3 – Mehrspieler"]).name == "Killzone 3 Multiplayer"
     assert db.find(["Mittelerde: Schatten des Krieges", "Bloodborne"]).name == "Bloodborne"   # nächster Name zählt
 
 
@@ -62,6 +70,14 @@ def test_commands(tmp_path):
     assert "So geht's: !platinfo <Spiel>" in ask(com, "!platinfo")
     com.current_game = lambda: {"name": "Saints Row IV: Re-Elected", "np_id": "NPWR07410_00"}
     assert ask(com, "!platinfo").startswith("🏆 Saints Row IV: Re-Elected – Platin: Schwierigkeit 3/10")
+    # Deutscher Listenname: „Die Sims 3“ ist der Guide „The Sims 3“, nicht „The Sims 3: Pets“,
+    # auch wenn die Spieledatenbank Pets für passender hält (echter Fall aus dem Stream).
+    com.streamer_titles = lambda: [{"np_id": "NP_S3", "name": "Die\xa0Sims™\xa03", "platform": "PS3"}]
+
+    async def meant(q):
+        return {"name": "The Sims 3: Pets", "names": ["The Sims 3: Pets"]}
+    com.igdb.meant = meant
+    assert ask(com, "!platinfo die sims 3").startswith("🏆 The Sims 3 – Platin: Schwierigkeit 3/10")
 
 
 def test_commands_show_rarity_from_archive(tmp_path):

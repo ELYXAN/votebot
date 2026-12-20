@@ -43,7 +43,8 @@ FUZZY_MIN = 92                   # Ähnlichkeit, ab der ein Guide-Name als gleic
 # „… Trophy Guide“, „… Trophy Guide & Roadmap“, „… Platinum Walkthrough“ …
 _SUFFIX = re.compile(r"[\s\-–—:|]*(?:(?:trophy|trophies|platinum|plat|100\s*%|overall|complete)\s+)?"
                      r"(?:guide|walkthrough)(?:\s*(?:&|and|\+)\s*roadmap)?\s*$", re.I)
-_SKIP = re.compile(r"\b(?:collectibles?|collectables?|supplement|multiplayer|online|missable|secrets?)\b", re.I)
+# Reine Sammel-Guides („… Collectibles Guide“), nicht Spiele mit dem Wort im Namen.
+_COLLECTIBLES = re.compile(r"\bcollect[ia]bles?\s+(?:guide|walkthrough|locations?)\s*$", re.I)
 _DLC = re.compile(r"\bDLCs?\b", re.I)
 
 
@@ -186,8 +187,11 @@ class GuideDB:
             if not isinstance(entry, dict):
                 continue
             g = Guide(str(key), entry)
-            if not g.difficulty or not g.name or _SKIP.search(g.name):
-                continue                    # ohne Wertung (z. B. reine Sammel-Guides)
+            # Nur bewertete Guides: Sammel- und Begleit-Guides haben keine Wertung. Nicht nach
+            # Wörtern filtern – „Online“, „Secret“ oder „Multiplayer“ stehen auch in Spielnamen
+            # (The Elder Scrolls Online, Secret of Mana, Killzone 3 Multiplayer).
+            if not g.difficulty or not g.name or _COLLECTIBLES.search(entry.get("n") or ""):
+                continue
             if g.dlc:
                 dlc.append(g)
             else:

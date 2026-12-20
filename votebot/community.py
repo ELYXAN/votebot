@@ -29,6 +29,7 @@ zwischen, damit viele gleiche Befehle nicht viele Anfragen kosten.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import re
@@ -139,6 +140,7 @@ GROUPS = (
 )
 ARCHIVE_CMDS = {"ersteplat", "plats", "trophaeenzeit", "platnummer", "laengsteplat", "schnellsteplat", "rekordtag",
                 "platrekord", "streak", "nostalgie", "erstetrophaee"}
+FREE_GAP = 3.0                  # Mindestabstand bei Befehlen ohne PSN-Anfrage mit anderer Eingabe
 FREE_CMDS = {"psntop", "community", "hatplat", "hat100", "dauer", "platinfo", "info100"}
 PERIODS = {"heute": "day", "today": "day", "tag": "day", "woche": "week", "week": "week",
            "monat": "month", "month": "month", "jahr": "year", "year": "year"}
@@ -308,6 +310,7 @@ CHAT_MAX = 480                  # Twitch schneidet bei 500 Zeichen ab; etwas Luf
 REGION_WAIT = 8.0               # so lange wartet !hatplat höchstens auf neu gesuchte Regionen
 
 
+@functools.lru_cache(maxsize=200_000)   # !hatplat rechnet sonst alle Listen der Community neu
 def version_base(name: str) -> str:
     """Spielname ohne Fassungs-Zusatz: „Uncharted 3: Drake's Deception™ Remastered“ und
     „Uncharted 3: Drake's Deception™“ ergeben dasselbe. Zahlen bleiben, wenn sie nicht
@@ -380,6 +383,10 @@ def stack_labels(titles: list[dict], regions: dict[str, str] | None = None) -> d
             k += 1
         extras = [" ".join(w for w in ws[k:] if w.lower() not in ("remastered", "remaster"))[:32]
                   for ws in words]
+        if len({version_base(t.get("name", "")) for t in ts}) > 1:
+            # Nicht nur eine andere Edition, sondern ein anderer Name (englische und deutsche
+            # Liste: „Barbie and Her Sisters Puppy Rescue“ / „Barbie und ihre Schwestern …“).
+            extras = [""] * len(ts)
         same: dict[str, list[int]] = {}
         for i, e in enumerate(extras):
             same.setdefault(e.lower(), []).append(i)
@@ -621,11 +628,17 @@ class PSNCommunity:
         setup = name == "psn" and sub in ("link", "verknüpfen", "verknuepfen", "unlink", "trennen", "lösen", "loesen")
         if not setup:
             # Pause je Zuschauer UND Befehl: !stats direkt nach !plat geht, zweimal !stats nicht.
-            key, now = (uid, name), time.monotonic()
-            if now - self._last_cmd.get(key, -1e9) < float(self.conf.get("cooldown") or 0):
+            # Befehle ohne PSN-Anfrage (!hatplat …) sperren nur dieselbe Eingabe; ein anderes Spiel
+            # geht nach FREE_GAP Sekunden („!hatplat isaac“, dann „!hatplat the binding of isaac“).
+            now, pause = time.monotonic(), float(self.conf.get("cooldown") or 0)
+            keys = [((uid, name), pause)]
+            if name in FREE_CMDS:
+                keys = [((uid, name, " ".join(arg.lower().split())), pause), ((uid, name), min(pause, FREE_GAP))]
+            if any(now - self._last_cmd.get(k, -1e9) < wait for k, wait in keys):
                 log.info("PSN-Befehl %s von %s übersprungen (Pause je Zuschauer).", cmd, event.get("chatter_user_name"))
                 return None
-            self._last_cmd[key] = now
+            for k, _ in keys:
+                self._last_cmd[k] = now
         try:
             return (await getattr(self, f"cmd_{name}")(arg.strip(), event))[:MAX_MSG]
         except (NotLinked, NotReady, psn.PSNError) as e:
@@ -1167,7 +1180,22 @@ class PSNCommunity:
             meant = None
         if not meant:
             return local, None
-        hits = [t for t in titles if any(igdb.same_game(n, t.get("name", "")) for n in meant["names"])]
+        # Jeden Listennamen nur einmal vergleichen: Bei großen Communities stehen dieselben
+        # Spiele zigfach in den Listen (29.000 Listen, aber deutlich weniger Namen).
+        names = {t.get("name", "") for t in titles}
+        same = {n for n in names if any(igdb.same_game(m, n) for m in meant["names"])}
+        hits = [t for t in titles if t.get("name", "") in same]
+        if not hits:
+            # Das gemeinte Spiel hat keiner – vielleicht ein anderes, auf das die Eingabe genauso
+            # passt („gta“: San Andreas hat keiner, GTA V schon).
+            for other in meant.get("others") or []:
+                same = {n for n in names if any(igdb.same_game(m, n) for m in other["names"])}
+                if same:
+                    log.info("Spielsuche: „%s“ ist laut IGDB %s – hat keiner, nehme %s.",
+                             query, meant["name"], other["name"])
+                    meant = other
+                    hits = [t for t in titles if t.get("name", "") in same]
+                    break
         if hits:
             if local and local[0]["np_id"] not in {t["np_id"] for t in hits}:
                 log.info("Spielsuche: „%s“ ist laut IGDB %s, nicht %s.", query, meant["name"], local[0]["name"])
@@ -1324,7 +1352,10 @@ class PSNCommunity:
         pool = [t for link in self.store.links.values() for t in self.archive.get(link["account_id"]).titles]
         pool += list(self.streamer_titles() or [])
         hits, _ = await self._lookup(query, pool) if pool else ([], None)
-        names = [t["name"] for t in hits]
+        names = []
+        for t in hits:
+            # Deutsche Listennamen: „Die Sims 3“ heißt bei den Guides „The Sims 3“.
+            names += [t["name"], re.sub(r"^(?:die|der|das)\s+", "The ", t["name"], flags=re.I)]
         try:
             meant = await self.igdb.meant(query)
         except Exception as e:                          # nie einen Befehl an IGDB scheitern lassen

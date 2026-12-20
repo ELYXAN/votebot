@@ -15,6 +15,7 @@ alten Suche zurück, der Chat wartet höchstens wenige Sekunden.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import re
@@ -77,6 +78,7 @@ def year_of(query: str) -> tuple[str, int | None]:
     return (rest, int(m.group(1))) if rest else (query, None)
 
 
+@functools.lru_cache(maxsize=200_000)   # bei großen Communities zehntausende Listennamen
 def list_key(name: str) -> str:
     """Vergleichsform eines Spielnamens: klein, ohne ™/Satzzeichen, Zahlen arabisch,
     ohne Zusätze von Trophäenlisten."""
@@ -86,9 +88,10 @@ def list_key(name: str) -> str:
                     if w not in _LIST_NOISE and not (i and words[i - 1] == "playstation" and w in ("3", "4", "5")))
 
 
-def numbers(name: str) -> set[str]:
+@functools.lru_cache(maxsize=200_000)
+def numbers(name: str) -> frozenset[str]:
     """Wörter mit Ziffern in der Vergleichsform: {"5"} für "Grand Theft Auto V"."""
-    return {w for w in list_key(name).split() if any(c.isdigit() for c in w)}
+    return frozenset(w for w in list_key(name).split() if any(c.isdigit() for c in w))
 
 
 def same_game(a: str, b: str) -> bool:
@@ -231,10 +234,25 @@ class IGDB:
             return None
         q = list_key(text)
 
+        nums = numbers(text)
+
         def rank(g):
-            exact = any(list_key(n) == q for n in g["names"])
+            keys = [list_key(n) for n in g["names"]]
+            exact = q in keys
+            # Fängt ein Name mit der Eingabe an, ist das Spiel gemeint ("forza" = Forza Horizon,
+            # nicht "Star Wars: Il Potere della Forza"); bei mehreren das ohne fremde Zahl
+            # ("parappa the rapper" = Remastered, nicht Teil 2).
+            prefix = any(k.startswith(q + " ") for k in keys)
+            same_nums = any(numbers(n) == nums for n in g["names"])
             sim = max(matching.score(text, n) for n in g["names"])
-            return (exact, round(sim), g["popularity"])
-        best = max(games, key=rank)
-        exact, sim, _ = rank(best)
-        return best if exact or sim >= MEANT_MIN else None
+            return (exact, prefix, prefix and same_nums, round(sim), g["popularity"])
+        ranked = sorted(games, key=rank, reverse=True)
+        best = ranked[0]
+        exact, _, _, sim, _ = rank(best)
+        if not (exact or sim >= MEANT_MIN):
+            return None
+        # Weitere passende Spiele, falls das gemeinte in keiner Liste steht: „gta“ ist laut
+        # IGDB San Andreas (PS2), gespielt hat die Community aber GTA V.
+        others = [g for g in ranked[1:] if (rank(g)[0] or rank(g)[3] >= MEANT_MIN)
+                  and (not nums or any(numbers(n) == nums for n in g["names"]))]
+        return {**best, "others": others}

@@ -5,7 +5,7 @@ import tempfile
 import pytest
 from conftest import run
 
-from votebot import psn
+from votebot import community, psn
 from votebot.commands import ChatCommands
 from votebot.community import (LinkStore, PSNCommunity, RESERVE, crossed, next_step,
                                PLAT_STEPS, PLAT_EVERY, TROPHY_STEPS, TROPHY_EVERY)
@@ -193,6 +193,27 @@ def test_cooldown_and_switches(com):
     assert ask(com, "!stats")                # direkt nach dem Verknüpfen: geht sofort
     assert ask(com, "!plat")                 # anderer Befehl: geht auch
     assert ask(com, "!stats") is None        # derselbe Befehl gleich nochmal: gesperrt
+
+
+def test_free_commands_only_block_same_input(com, monkeypatch):
+    """!hatplat kostet keine PSN-Anfrage: ein anderes Spiel geht nach kurzer Zeit, dasselbe nicht."""
+    com.conf["cooldown"] = 60
+    clock = [1000.0]
+    monkeypatch.setattr(community.time, "monotonic", lambda: clock[0])
+    seen = []
+    async def fake(arg, event):
+        seen.append(arg)
+        return "ok"
+    com.cmd_hatplat = fake
+    assert ask(com, "!hatplat isaac") == "ok"
+    assert ask(com, "!hatplat the binding of isaac") is None     # zu schnell hintereinander
+    clock[0] += community.FREE_GAP
+    assert ask(com, "!hatplat the binding of isaac") == "ok"      # anderes Spiel: geht
+    clock[0] += 10
+    assert ask(com, "!hatplat  Isaac") is None                    # dieselbe Eingabe: volle Pause
+    clock[0] += 60
+    assert ask(com, "!hatplat isaac") == "ok"
+    assert seen == ["isaac", "the binding of isaac", "isaac"]
     com.conf["commands"]["psntop"] = False
     assert com.command("!psntop") is None
     com.conf["enabled"] = False

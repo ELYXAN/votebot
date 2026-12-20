@@ -102,3 +102,28 @@ def test_without_secret_or_network_falls_back(tmp_path):
     db, log = make(tmp_path, fail=True)
     assert run(db.search("fortnite")) is None
     assert not db.available                                               # kurze Pause nach Fehlern
+
+
+def test_meant_prefers_name_start_and_same_numbers(tmp_path):
+    """„forza“ ist Forza Horizon, nicht der italienische Name von Force Unleashed;
+    „parappa the rapper“ ohne Zahl ist die Remastered-Fassung, nicht Teil 2."""
+    games = [{"name": "Star Wars: The Force Unleashed", "total_rating_count": 900,
+              "alternative_names": [{"name": "Star Wars: Il Potere della Forza"}]},
+             {"name": "Forza Horizon 5", "total_rating_count": 400}]
+    db, _ = make(tmp_path, games=games)
+    assert run(db.meant("forza"))["name"] == "Forza Horizon 5"
+    games = [{"name": "PaRappa the Rapper 2", "total_rating_count": 50},
+             {"name": "PaRappa the Rapper Remastered", "total_rating_count": 10}]
+    (tmp_path / "b").mkdir()
+    db, _ = make(tmp_path / "b", games=games)
+    assert run(db.meant("parappa the rapper"))["name"] == "PaRappa the Rapper Remastered"
+
+
+def test_meant_lists_other_matching_games(tmp_path):
+    games = [{"name": "Grand Theft Auto: San Andreas", "total_rating_count": 4000, "alternative_names": [{"name": "GTA SA"}]},
+             {"name": "Grand Theft Auto V", "total_rating_count": 6000, "alternative_names": [{"name": "GTA 5"}]},
+             {"name": "Tetris", "total_rating_count": 9000}]
+    db, _ = make(tmp_path, games=games)
+    m = run(db.meant("gta"))
+    assert m["name"] == "Grand Theft Auto: San Andreas"
+    assert [g["name"] for g in m["others"]] == ["Grand Theft Auto V"]      # Tetris passt nicht

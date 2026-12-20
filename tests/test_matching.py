@@ -51,3 +51,10 @@ def test_short_missing_words_and_vintages():
     assert matching.best_match("nba 2k24", games, 70) is None
     assert matching.best_match("nba 2k25", games, 70)[0] == "NBA 2K25"
     assert matching.best_match("black ops 2 ps4", games, 70)[0] == "Call of Duty®: Black Ops II"
+
+
+def test_superscript_numbers_and_german_list_words():
+    from votebot import igdb
+    assert matching.normalize("Geometry Wars³: Dimensions") == "geometry wars 3 dimensions"
+    assert igdb.same_game("Geometry Wars 3: Dimensions", "Geometry Wars³: Dimensions")
+    assert igdb.list_key("Killzone 3 – Mehrspieler") == igdb.list_key("Killzone 3 Multiplayer")

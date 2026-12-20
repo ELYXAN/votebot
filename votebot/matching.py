@@ -33,12 +33,16 @@ EXTRA_WORDS = frozenset({
 
 _APOSTROPHES = re.compile(r"[´`'’‘]")
 _NON_WORD = re.compile(r"[^\w]+", re.UNICODE)
+# Deutsche Wörter in Sonys Listennamen: „Killzone 3 – Mehrspieler“ = „Killzone 3 Multiplayer“.
+_GERMAN = {"mehrspieler": "multiplayer"}
+_SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")   # „Geometry Wars³“ = „Geometry Wars 3“
 
 
 def normalize(text: str) -> str:
     """Kleinbuchstaben, Apostrophe entfernt, Satzzeichen zu Leerzeichen."""
     text = _APOSTROPHES.sub("", (text or "").lower())
-    return " ".join(_NON_WORD.sub(" ", text).replace("_", " ").split())
+    text = re.sub(r"([^\W\d_])([⁰¹²³⁴⁵⁶⁷⁸⁹])", r"\1 \2", text).translate(_SUPERSCRIPT)
+    return " ".join(_GERMAN.get(w, w) for w in _NON_WORD.sub(" ", text).replace("_", " ").split())
 
 
 _ROMAN = re.compile(r"^(?=[ivx]+$)(x{0,3})(ix|iv|v?i{0,3})$")

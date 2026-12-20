@@ -381,6 +381,13 @@ def test_stack_labels_mix_region_and_numbers():
     assert list(labels.values()) == ["PS4 EU", "PS4 EU/NA", "PS4 NA", "PS4 Liste 1"]
     labels = community.stack_labels(ts[:2], {"NP0": "EU", "NP1": "EU"})   # gleiche Region: durchzählen
     assert list(labels.values()) == ["PS4 Liste 1", "PS4 Liste 2"]
+    # Englische und deutsche Liste desselben Spiels (echter Fall): kein halber Name als Bezeichnung
+    ts = [{"np_id": "NPWR1", "name": "Barbie and Her Sisters Puppy Rescue", "platform": "PS3"},
+          {"np_id": "NPWR2", "name": "Barbie Und Ihre Schwestern Die Rettung der Welpen", "platform": "PS3"}]
+    assert list(community.stack_labels(ts).values()) == ["PS3 Liste 1", "PS3 Liste 2"]
+    ts = [{"np_id": "NPWR1", "name": "The Witcher 3: Wild Hunt", "platform": "PS4"},
+          {"np_id": "NPWR2", "name": "The Witcher 3: Wild Hunt – Game of the Year Edition", "platform": "PS4"}]
+    assert list(community.stack_labels(ts).values()) == ["PS4", "PS4 Game of the Year Edition"]
 
 
 def test_who_has_many_stacks_fit_in_chat(linked):
@@ -607,6 +614,22 @@ def test_game_database_decides_which_game(linked):
     add("1001", "NPWR02100_00", "SSX", "PS3", plat=False)
     assert ask(linked, "!hatplat ssx") == ("🏆 SSX platiniert · PS3 Liste 1: noch niemand (1 gespielt) · "
                                            "PS3 Liste 2: Lena (1 von 1)")
+
+    # Fälle aus den Stream-Logs: „gta“ meint laut IGDB San Andreas, das hat keiner – GTA V schon;
+    # Sony schreibt „Geometry Wars³“ und „Killzone 3 – Mehrspieler“.
+    answers["gta"] = [{"name": "Grand Theft Auto: San Andreas", "names": ["Grand Theft Auto: San Andreas", "GTA SA"],
+                       "year": 2004, "popularity": 4000},
+                      {"name": "Grand Theft Auto V", "names": ["Grand Theft Auto V", "GTA 5"], "year": 2013,
+                       "popularity": 6000}]
+    add("1002", "NP_GTA5", "Grand Theft Auto V", "PS4")
+    add("1001", "NP_GTA4", "GTA IV", "PS3")
+    assert ask(linked, "!hatplat gta").startswith("🏆 Grand Theft Auto V (PS4) platiniert: Lena")
+    add("1001", "NP_GW3", "Geometry Wars³: Dimensions", "PS4")
+    answers["geometry wars 3"] = [{"name": "Geometry Wars 3: Dimensions", "names": ["Geometry Wars 3: Dimensions"],
+                                   "year": 2014, "popularity": 30}]
+    assert "Geometry Wars³: Dimensions (PS4) platiniert: Zuschauer" in ask(linked, "!hatplat geometry wars 3")
+    add("1001", "NP_KZ3", "Killzone 3 – Mehrspieler", "PS3")
+    assert "Killzone 3 – Mehrspieler (PS3) platiniert" in ask(linked, "!hatplat Killzone 3 Multiplayer")
 
     async def down(q):
         return None
