@@ -198,3 +198,43 @@ def test_dlc_commands(tmp_path):
     out = ask(com, "!platinfo resident evil 4 separate ways")
     assert out == "🧩 Resident Evil 4 – Separate Ways (DLC): Schwierigkeit 5,5/10 (Guides 5–6) · ca. 12 Std. · 2 Durchgänge (2 Guides via PSNP+)"
     assert ask(com, "!100%info resident evil 4 separate ways") == out
+
+
+# Echter Fall: Demon's Souls (PS3, 2009) und das Remake (PS5, 2020) heißen gleich; ein PS3-Guide
+# von 2010 trägt in der Quelle die Spielnummer des Remakes.
+DS = {
+    "ds3": {"n": "Demon's Souls Trophy Guide", "g": [104, 475, 476], "r": [8, 2, 50], "d": OLD},
+    "ds-old/guide/": {"n": "Demon's Souls Trophy Guide", "g": [11792], "r": [8, 2, 100], "d": 1269216000000},
+    "ds5": {"n": "Demon's Souls Trophy Guide", "g": [11792], "r": [7, 1, 40], "d": NEW},
+    "ds5-pp/": {"n": "Demon’s Souls PS5 Trophy Guide", "g": [11792], "r": [7, 2, 50], "d": NEW + 1},
+}
+
+
+def test_same_name_old_and_remake_with_misfiled_guide(tmp_path):
+    db = make_db(tmp_path, DS)
+    new = db.find(["Demon's Souls"], {"PS3", "PS5"})
+    assert new.era == "new" and {g.key for g in new.base} == {"ds5", "ds5-pp/"}       # ohne den Guide von 2010
+    old = db.find(["Demon's Souls"], {"PS3"})
+    assert old.era == "old" and {g.key for g in old.base} == {"ds3", "ds-old/guide/"}
+    assert make_db(tmp_path).find(["Bloodborne"]).era is None                         # nur ein Spiel
+
+
+def test_platinfo_picks_version_from_query(tmp_path):
+    from test_community_archive import FakePSN, ask
+    from votebot.community import LinkStore, PSNCommunity
+    com = PSNCommunity({"psn_community": {"enabled": True, "cooldown": 0}}, FakePSN(),
+                       LinkStore(str(tmp_path / "psn_links.json")))
+    com.guides = make_db(tmp_path, DS)
+    lists = [{"np_id": "NPWR00245_00", "name": "Demon's Souls", "platform": "PS3"},
+             {"np_id": "NPWR20277_00", "name": "Demon's Souls", "platform": "PS5"},
+             {"np_id": "NPWR20277_00", "name": "Demon's Souls", "platform": "PS5"}]
+
+    async def names(arg, cmd):
+        return ["Demon's Souls"], arg.strip(), list(lists), None
+    com._game_names = names
+    out = ask(com, "!platinfo Demon's Souls")
+    assert out.startswith("🏆 Demon's Souls (PS5) – Platin: Schwierigkeit 7/10")
+    assert out.endswith("· PS3-Fassung: !platinfo Demon's Souls PS3")
+    assert ask(com, "!platinfo Demon's Souls PS3").startswith("🏆 Demon's Souls (PS3) – Platin: Schwierigkeit 8/10")
+    assert ask(com, "!platinfo Demon's Souls Remake").startswith("🏆 Demon's Souls (PS5)")
+    assert ask(com, "!100%info Demon's Souls PS5").startswith("💯 Demon's Souls (PS5) – 100 %")

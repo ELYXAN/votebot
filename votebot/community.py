@@ -1261,6 +1261,9 @@ class PSNCommunity:
             if meant:
                 return f"Niemand aus der Community hat {meant} gespielt."
             return f"Niemand aus der Community hat ein Spiel mit „{query[:60]}“ gespielt."
+        if not want and re.search(r"\bremake\b", query, re.I) and not any(
+                re.search(r"\bremake\b", t["name"], re.I) for t in hits):
+            want = "PS5"                            # „Demon's Souls Remake“: Sony nennt beide gleich
         bases = {version_base(t["name"]) for t in hits}
         group = [(l, t) for l, t in pool if version_base(t["name"]) in bases]
         game = min((t["name"] for _, t in group), key=len)
@@ -1350,9 +1353,57 @@ class PSNCommunity:
         """(Guides, angefragter Name, passende Sony-Listen der Community) zum Spiel aus ``arg``,
         ohne Spiel das Stream-Spiel. Kostet keine PSN-Anfrage."""
         await self.guides.ensure()
-        names, query, hits, _ = await self._game_names(arg, cmd)
-        platforms = {p for t in hits for p in psn.platforms(t.get("platform"))}
-        return self.guides.find(names, platforms), query, hits
+        # „Demon's Souls PS3“ / „Demon's Souls Remake“ wählen bei gleichnamigen Spielen die Fassung.
+        want, rest = split_word(arg, PLATFORM_ARGS)
+        if want and not rest:                       # „!platinfo ps4“ meint kein Spiel namens PS4
+            want, rest = None, arg
+        names, query, hits, _ = await self._game_names(rest, cmd)
+        found = hits
+        if hits:    # alle Fassungen gleichen Namens aus der Community, wie bei !hatplat
+            bases = {version_base(t["name"]) for t in hits}
+            seen = {t["np_id"] for t in hits}
+            hits = list(hits)
+            for link in self.store.links.values():
+                for t in self.archive.get(link["account_id"]).titles:
+                    if t["np_id"] not in seen and version_base(t["name"]) in bases:
+                        seen.add(t["np_id"])
+                        hits.append(t)
+        remake = bool(re.search(r"\bremake\b", rest, re.I)) and not any(
+            re.search(r"\bremake\b", t["name"], re.I) for t in hits)
+        if remake:
+            want = "PS5"
+        if want:
+            hits = [t for t in hits if want in psn.platforms(t.get("platform"))]
+        platforms = {p for t in hits for p in psn.platforms(t.get("platform"))} or ({want} if want else set())
+        if not want:
+            # Ohne Angabe gilt die Fassung, die mehr Leute aus der Community gespielt haben.
+            n_new = sum("PS5" in psn.platforms(t.get("platform")) for t in hits)
+            n_old = sum(bool(set(psn.platforms(t.get("platform"))) & {"PS3", "PSVITA"})
+                        and "PS5" not in psn.platforms(t.get("platform")) for t in hits)
+            if n_old > n_new:
+                platforms = {"PS3"}
+        gg = self.guides.find(names, platforms)
+        if not (gg and gg.era):     # nur ein Spiel dieses Namens: Seltenheit wie bisher
+            hits = [t for t in found if want in psn.platforms(t.get("platform"))] if want else found
+            hits = hits or found
+        if gg and gg.era:
+            # Seltenheit und Name nur von der gewählten Fassung, und die andere zum Nachfragen
+            def plats(t: dict) -> set[str]:
+                return set(psn.platforms(t.get("platform")))
+            old_gen = [t for t in hits if plats(t) and plats(t) <= {"PS3", "PSVITA"}]
+            if gg.era == "new":
+                mine, others = [t for t in hits if "PS5" in plats(t)], old_gen
+            else:
+                mine = old_gen or [t for t in hits if "PS5" not in plats(t)]
+                others = [t for t in hits if "PS5" in plats(t)]
+            other = sorted({p for t in others for p in plats(t)})
+            hits = mine
+            tag = "PS5" if gg.era == "new" else "/".join(PLATFORM_NAME.get(p, p) for p in sorted(
+                {p for t in mine for p in psn.platforms(t.get("platform"))})) or "Original"
+            gg.name = f"{gg.name} ({tag})"
+            if other and not want:
+                gg.other = PLATFORM_NAME.get(other[0], other[0])
+        return gg, query, hits
 
     async def _game_names(self, arg: str, cmd: str) -> tuple[list[str], str, list[dict], str | None]:
         """Namen, unter denen das Spiel aus ``arg`` (ohne: das Stream-Spiel) in englischen
@@ -1436,9 +1487,19 @@ class PSNCommunity:
         if plat is not None:
             out += f" · {pct(plat)} aller Spieler haben sie"
         out += f" ({plural(len(gg.base), 'Guide', 'Guides')} via PSNP+)"
+        out += self._other_version(gg, query, "platinfo")
         if len(out) > CHAT_MAX:
             out = out[:CHAT_MAX - 1] + "…"
         return out
+
+    @staticmethod
+    def _other_version(gg: psnguides.GameGuides, query: str, cmd: str) -> str:
+        """Hinweis auf die andere gleichnamige Fassung („· PS3-Fassung: !platinfo Demon's Souls PS3“)."""
+        other = gg.other
+        if not other or not query:
+            return ""
+        game = re.sub(r"\s*\bremake\b", "", query, flags=re.I).strip()
+        return f" · {other}-Fassung: !{cmd} {game[:40]} {other}"
 
     async def cmd_info100(self, arg: str, event: dict) -> str:
         try:
@@ -1451,6 +1512,7 @@ class PSNCommunity:
             return self._dlc_guide(gg)
         _, rare = self._rates(hits)
         tail = f" · höchstens {pct(rare)} haben alles" if rare is not None else ""
+        tail += self._other_version(gg, query, "100%info")
         if not gg.dlcs:
             if any(t.get("has_groups") for t in hits):
                 return (f"💯 {gg.name} – 100 %: Für die DLCs gibt es noch keinen Guide. "

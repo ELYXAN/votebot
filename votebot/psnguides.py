@@ -96,11 +96,16 @@ class GameGuides:
     """Alle Guides zu einem Spiel: Hauptspiel und je DLC. Bei ``dlc`` wurde direkt nach einem
     DLC gefragt: ``base`` sind dann dessen Guides, ``name`` ist „Spiel – DLC“."""
 
-    def __init__(self, name: str, base: list[Guide], dlcs: dict[str, list[Guide]], dlc: bool = False) -> None:
+    def __init__(self, name: str, base: list[Guide], dlcs: dict[str, list[Guide]], dlc: bool = False,
+                 era: str | None = None) -> None:
         self.name = name
         self.base = base
         self.dlcs = dlcs
         self.dlc = dlc
+        # Gibt es zwei gleichnamige Spiele (PS3-Original und PS5-Remake), sagt ``era``, welches
+        # gewählt wurde: "new" (PS5-Zeit) oder "old"; sonst None.
+        self.era = era
+        self.other: str | None = None       # Plattform der anderen Fassung, zum Nachfragen
 
 
 def _median(values: list[float]) -> float:
@@ -367,17 +372,25 @@ class GuideDB(DailyFile):
         for g in cands:
             key = next((k for k in groups if k & g.games), g.games)
             groups.setdefault(key, []).append(g)
-        options = list(groups.values())
-        if len(options) > 1 and platforms:
-            # Gibt es das Spiel in der Community auf PS5, ist die neue Fassung gemeint (Remake),
-            # gibt es es nur auf PS3/Vita, die alte.
-            if "PS5" in platforms:
-                options = [gs for gs in options if max(g.date for g in gs) >= PS5_ERA] or options
-            elif platforms <= {"PS3", "PSVITA", "Vita"}:
-                options = [gs for gs in options if min(g.date for g in gs) < PS5_ERA] or options
+        options, era = list(groups.values()), None
+        new = [gs for gs in options if max(g.date for g in gs) >= PS5_ERA]
+        old = [gs for gs in options if max(g.date for g in gs) < PS5_ERA]
+        if new and old:
+            # Zwei gleichnamige Spiele aus verschiedenen Zeiten (Original und Remake): Gibt es das
+            # Spiel in der Community auf PS5, ist die neue Fassung gemeint, nur auf PS3/Vita die alte.
+            if platforms and platforms <= {"PS3", "PSVITA"}:
+                options, era = old, "old"
+            else:
+                options, era = new, "new"
         base = max(options, key=lambda gs: (len(gs), max(g.date for g in gs)))
+        if era == "new":
+            # Guides von vor der PS5 können nicht zum Remake gehören, auch wenn die Quelle ihnen
+            # dessen Spielnummer gibt (bei Demon's Souls ein PS3-Guide von 2010).
+            base = [g for g in base if g.date >= PS5_ERA] or base
         games = frozenset().union(*(g.games for g in base))
         name = min((g.name for g in base), key=len)
+        if era == "old":
+            base = base + [g for gs in new for g in gs if g.date < PS5_ERA]
         # Dasselbe Spiel unter anderem Namen („Resident Evil 4 Remake“, „… (2023)“) zählt mit,
         # Sammlungen mit weiteren Spielen nicht.
         # Nur, wenn sich die Namen bloß durch Zusätze unterscheiden: Die Spielnummern der Quelle
@@ -386,9 +399,13 @@ class GuideDB(DailyFile):
         own = igdb.list_key(name)
         extra = [g for n in games for g in self._by_ids.get(n, [])
                  if g.games and g.games <= games and id(g) not in seen and not seen.add(id(g))
-                 and _same_game(own, igdb.list_key(g.name))]
+                 and _same_game(own, igdb.list_key(g.name))
+                 and (era is None or (g.date >= PS5_ERA) == (era == "new"))]
         base = base + extra
-        return GameGuides(name, base, self._dlcs_of(games, name))
+        dlcs = self._dlcs_of(games, name)
+        if era == "new":
+            dlcs = {k: v2 for k, v in dlcs.items() if (v2 := [d for d in v if d.date >= PS5_ERA])}
+        return GameGuides(name, base, dlcs, era=era)
 
     def _dlcs_of(self, games: frozenset, name: str) -> dict[str, list[Guide]]:
         dlcs: dict[str, list[Guide]] = {}
