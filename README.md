@@ -168,6 +168,10 @@ with more than 30 commands (see [Chat commands](#-chat-commands)). Some highligh
   [PSNP+](https://psnp-plus.huskycode.dev/) userscript; Tally checks for a new version once a day. `!100%info` lists
   every DLC separately and warns when a DLC is harder than the platinum. Guide names are English, so English game
   names work best.
+- `!unobtainable <game>` (also `!unerreichbar`): which trophies can no longer be earned, per platform and region,
+  with the reason (e.g. "Server abgeschaltet am 16.12.2021"), who in the community still got the platinum in time,
+  and announced server shutdowns. Data from the community-maintained lists of [PSNP+](https://psnp-plus.huskycode.dev/),
+  checked once a day.
 - `!streak`, `!rekordtag`, `!nostalgie`, `!platnummer 100`: stats that come from a **trophy archive** Tally
   builds for each linked viewer in the background.
 - **Live announcements:** during the stream Tally checks the viewers who are active in chat and announces
@@ -309,6 +313,7 @@ Most commands also take `@viewer` or a PSN ID to look at someone else. Periods a
 | `!hat100% <game> [PS3\|PS4\|PS5\|Vita]` | Who in the community completed the game to 100 %, DLC included |
 | `!platinfo [game]` | How hard the platinum is: difficulty 1–10, hours and playthroughs from trophy guides |
 | `!100%info [game]` | How hard 100 % is: difficulty and hours for the platinum and each DLC separately |
+| `!unobtainable [game]` | Trophies that can no longer be earned (server shutdowns …) and announced shutdowns |
 | `!dauer [game]` | How long the community needed for the platinum |
 | `!psntop` | Ranking of linked viewers by platinums |
 | `!community` | Totals across all linked viewers |
@@ -385,6 +390,7 @@ Everything stays **on your computer**, in the data folder (Windows: `%APPDATA%\T
 | `config.json`, `service_account.json`, `app_credentials.json` | Settings and **credentials** (Twitch tokens, PSN sign-in, API keys) |
 | `psn_links.json`, `psn_archive/` | Linked PSN accounts and their trophy archives |
 | `psn_guides.json` | Trophy guide ratings (difficulty, hours) from the PSNP+ guide collection, checked daily |
+| `psn_unobtainable.json`, `psn_shutdowns.json` | Unobtainable trophies and announced server shutdowns from PSNP+, checked daily |
 | `psn_regions.json` | Regions of PS4/PS5 trophy lists (stacks), with the game libraries used to find them |
 | `sessions.json`, `unmatched.json`, `suggestions.json`, `birthdays.json`, `deaths.json` | History, unrecognised inputs, suggestions, birthdays, death counter |
 | `backups/`, `gamelist_backups/` | Backups of the sheet and of Tally's own vote list |
@@ -443,6 +449,7 @@ votebot/
   psnarchive.py     Trophy archive of linked viewers
   psnregion.py      Regions (EU/NA/JP/Asia) of PS4/PS5 trophy list stacks
   psnguides.py      Guide difficulty and hours for !platinfo / !100%info (PSNP+ guide collection)
+  psnunobtainable.py Unobtainable trophies and server shutdowns for !unobtainable (PSNP+ lists)
   igdb.py           IGDB game database: which game does a PSN command mean
   alerts.py         Vote alerts for the OBS overlay (colour, rarity)
   deaths.py         Death counter (per game, session, automatic detection)

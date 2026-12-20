@@ -63,6 +63,10 @@ psn_regions.json
 psn_regions.json.tmp
 psn_guides.json
 psn_guides.json.tmp
+psn_unobtainable.json
+psn_unobtainable.json.tmp
+psn_shutdowns.json
+psn_shutdowns.json.tmp
 games.json
 gamelist_backups/
 

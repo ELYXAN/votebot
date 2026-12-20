@@ -38,7 +38,7 @@ from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable
 
 from . import config as cfg_mod
-from . import igdb, matching, psn, psnarchive, psnguides, psnregion
+from . import igdb, matching, psn, psnarchive, psnguides, psnregion, psnunobtainable
 from .psnarchive import plat_capable, started, to_ts
 from .logging_setup import get_logger
 
@@ -48,7 +48,7 @@ COMMANDS = ("psn", "stats", "plat", "letzteplats", "fortschritt", "letzte", "mei
             "ersteplat", "hatplat", "hat100", "plats", "trophaeenzeit", "platnummer", "fastfertig", "backlog", "gemeinsam",
             "laengsteplat", "schnellsteplat", "plattform", "rekordtag", "platrekord", "streak", "platquote",
             "nostalgie", "community", "erstetrophaee", "platdatum", "psnrang", "seltenheit", "dauer",
-            "platinfo", "info100")
+            "platinfo", "info100", "unobtainable")
 ALIASES = {
     "!psn": "psn", "!stats": "stats", "!psnstats": "stats", "!profil": "stats",
     "!plat": "plat", "!platin": "plat", "!platins": "plat",
@@ -83,6 +83,8 @@ ALIASES = {
     "!platinfo": "platinfo", "!platschwierigkeit": "platinfo", "!schwierigkeit": "platinfo",
     "!100%info": "info100", "!100info": "info100", "!info100": "info100", "!100schwierigkeit": "info100",
     "!100%schwierigkeit": "info100",
+    "!unobtainable": "unobtainable", "!unerreichbar": "unobtainable", "!unobtainables": "unobtainable",
+    "!nichterreichbar": "unobtainable",
     "!seltenheit": "seltenheit", "!rarity": "seltenheit", "!rarität": "seltenheit", "!raritaet": "seltenheit",
 }
 # Erklärungen für !befehle <befehl>: (So schreibt man ihn, was er macht)
@@ -126,6 +128,8 @@ HELP = {
                                       "(Schwierigkeit 1–10, Stunden, Durchgänge), ohne Spiel für das Stream-Spiel."),
     "info100": ("!100%info [Spiel]", "wie schwer 100 % sind, also mit allen DLCs: Schwierigkeit und Stunden für "
                                     "Platin und jede DLC einzeln, laut Trophäen-Guides."),
+    "unobtainable": ("!unobtainable [Spiel]", "welche Trophäen eines Spiels nicht mehr erreichbar sind (z. B. weil "
+                                              "die Server abgeschaltet wurden) und angekündigte Abschaltungen, laut PSNP+."),
     "seltenheit": ("!seltenheit [Spiel]", "die durchschnittliche Seltenheit der Trophäen eines Spiels, ohne Spiel die des Stream-Spiels."),
 }
 # Reihenfolge und Bereiche im Dashboard; „cost“: was ein Aufruf an PSN-Anfragen kostet.
@@ -135,13 +139,13 @@ GROUPS = (
                  "nostalgie", "laengsteplat", "schnellsteplat", "platquote")),
     ("Trophäen", ("letzte", "trophaeenzeit", "erstetrophaee", "rekordtag", "streak", "meilenstein")),
     ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat", "hat100", "dauer",
-                 "platinfo", "info100")),
+                 "platinfo", "info100", "unobtainable")),
     ("Community", ("psntop", "community")),
 )
 ARCHIVE_CMDS = {"ersteplat", "plats", "trophaeenzeit", "platnummer", "laengsteplat", "schnellsteplat", "rekordtag",
                 "platrekord", "streak", "nostalgie", "erstetrophaee"}
 FREE_GAP = 3.0                  # Mindestabstand bei Befehlen ohne PSN-Anfrage mit anderer Eingabe
-FREE_CMDS = {"psntop", "community", "hatplat", "hat100", "dauer", "platinfo", "info100"}
+FREE_CMDS = {"psntop", "community", "hatplat", "hat100", "dauer", "platinfo", "info100", "unobtainable"}
 PERIODS = {"heute": "day", "today": "day", "tag": "day", "woche": "week", "week": "week",
            "monat": "month", "month": "month", "jahr": "year", "year": "year"}
 PERIOD_LABEL = {"day": "heute", "week": "diese Woche", "month": "diesen Monat", "year": "dieses Jahr"}
@@ -531,6 +535,9 @@ class PSNCommunity:
         self._region_task: asyncio.Task | None = None
         # Schwierigkeit/Stunden aus Trophäen-Guides (PSNP+ Guide-Sammlung), täglich aufgefrischt
         self.guides = psnguides.GuideDB(os.path.join(os.path.dirname(self.store.path), "psn_guides.json"))
+        self.unobtainable = psnunobtainable.UnobtainableList(
+            os.path.join(os.path.dirname(self.store.path), "psn_unobtainable.json"))
+        self.shutdowns = psnunobtainable.ShutdownList(os.path.join(os.path.dirname(self.store.path), "psn_shutdowns.json"))
         self._region_wanted: dict[str, dict] = {}   # Listen, deren Region als Nächstes gesucht wird
         self.archive.extras = lambda: self.extras
         self._confirms: list[tuple[str, str]] = []     # (Twitch-Name, PSN-ID) zum gebündelten Bestätigen
@@ -1343,6 +1350,13 @@ class PSNCommunity:
         """(Guides, angefragter Name, passende Sony-Listen der Community) zum Spiel aus ``arg``,
         ohne Spiel das Stream-Spiel. Kostet keine PSN-Anfrage."""
         await self.guides.ensure()
+        names, query, hits, _ = await self._game_names(arg, cmd)
+        return self.guides.find(names), query, hits
+
+    async def _game_names(self, arg: str, cmd: str) -> tuple[list[str], str, list[dict], str | None]:
+        """Namen, unter denen das Spiel aus ``arg`` (ohne: das Stream-Spiel) in englischen
+        Sammlungen stehen kann: Sony-Listen der Community, IGDB-Namen, die Eingabe.
+        Dazu (Namen, Eingabe, Sony-Listen der Community, Name laut IGDB)."""
         query = arg.strip()
         if not query:
             cur = self.current_game() or {}
@@ -1363,7 +1377,7 @@ class PSNCommunity:
             meant = None
         names += (meant or {}).get("names") or []
         names.append(query)
-        return self.guides.find(list(dict.fromkeys(n for n in names if n))), query, hits
+        return list(dict.fromkeys(n for n in names if n)), query, hits, (meant or {}).get("name")
 
     def _rates(self, hits: list[dict]) -> tuple[float | None, float | None]:
         """Aus den Archiven: Seltenheit der Platin und der seltensten Trophäe bei jemandem mit 100 %
@@ -1447,6 +1461,91 @@ class PSNCommunity:
             more = len(gg.dlcs) - (len(parts) - 1)
             out = (head + " · " + " · ".join(parts) + f" · +{plural(more, 'weitere DLC', 'weitere DLCs')}"
                    + note + tail)
+        if len(out) > CHAT_MAX:
+            out = out[:CHAT_MAX - 1] + "…"
+        return out
+
+    async def cmd_unobtainable(self, arg: str, event: dict) -> str:
+        """Nicht mehr erreichbare Trophäen und angekündigte Server-Abschaltungen (PSNP+)."""
+        await asyncio.gather(self.unobtainable.ensure(), self.shutdowns.ensure())
+        try:
+            names, query, hits, meant = await self._game_names(arg, "unobtainable")
+        except NotReady as e:
+            return str(e)
+        if not self.unobtainable.ready:
+            if self.unobtainable.failed_at:
+                return "Die Liste unerreichbarer Trophäen ist gerade nicht erreichbar. Versuch es später nochmal."
+            return "Die Liste unerreichbarer Trophäen wird gerade geladen. Versuch es gleich nochmal."
+        entries = self.unobtainable.find(names)
+        now = time.time()
+        shut = self.shutdowns.find(names)
+        soon = [x for x in shut if x.at > now]
+        past = [x for x in shut if 0 < x.at <= now]
+        name = (entries[0].title if entries else (soon or past)[0].title if soon or past
+                else display_name(hits[0]["name"]) if hits else meant or query)
+        warn = ""
+        if soon:
+            at = min(x.at for x in soon)
+            plats = "/".join(dict.fromkeys(p for x in soon for p in x.platforms))
+            day = datetime.fromtimestamp(at).strftime("%d.%m.%Y")
+            warn = f"⚠️ Server-Abschaltung am {day} angekündigt" + (f" ({plats})" if plats else "")
+        if not entries:
+            if warn:
+                return f"{warn}: {name} – danach sind Online-Trophäen nicht mehr erreichbar. Bisher ist alles erreichbar."
+            if past:
+                day = datetime.fromtimestamp(max(x.at for x in past)).strftime("%d.%m.%Y")
+                return (f"⚠️ {name}: Die Server wurden am {day} abgeschaltet. Welche Trophäen dadurch nicht mehr "
+                        "erreichbar sind, ist bei PSNP+ noch nicht eingetragen.")
+            return f"✅ {name}: Bei PSNP+ sind keine unerreichbaren Trophäen gemeldet."
+
+        # Trophäenzahl und Platin je Plattform aus den Listen der Community (kostet nichts)
+        totals: dict[str, set[int]] = {}
+        has_plat: dict[str, bool] = {}
+        for t in hits:
+            d = t.get("defined") or {}
+            for p in psn.platforms(t.get("platform")):
+                p = PLATFORM_NAME.get(p, p)
+                totals.setdefault(p, set()).add(sum(int(d.get(k) or 0) for k in ("platinum", "gold", "silver", "bronze")))
+                has_plat[p] = has_plat.get(p, False) or bool(d.get("platinum"))
+
+        def part(e: psnunobtainable.Entry) -> str:
+            if e.whole:
+                return "komplett"
+            plats = [p for p in e.platforms if p != "VR"] or ["PS4"]
+            sums = set().union(*(totals.get(p, set()) for p in plats))
+            n = len(e.trophies)
+            txt = f"{n} von {next(iter(sums))} Trophäen" if len(sums) == 1 else plural(n, "Trophäe", "Trophäen")
+            if e.first and any(has_plat.get(p, True) for p in plats):
+                txt += ", keine Platin mehr"
+            return txt
+
+        groups: dict[tuple[str, str], list[str]] = {}
+        for e in sorted(entries, key=lambda e: (version_order("/".join(e.platforms)), e.region)):
+            groups.setdefault((part(e), psnunobtainable.reason(e.note)), []).append(e.label)
+        reasons = {r for _, r in groups}
+        same = len(reasons) == 1
+        parts = [f"{', '.join(dict.fromkeys(labels))}: {txt}" + ("" if same or not r else f" ({r})")
+                 for (txt, r), labels in groups.items()]
+        out = f"🚫 {name} – nicht mehr erreichbar · " + " · ".join(parts)
+        if same and next(iter(reasons)):
+            out += f" – {next(iter(reasons))}"
+        listed = {p for e in entries for p in e.platforms} | ({"PS4", "PS5"} if any("VR" in e.platforms for e in entries) else set())
+        fine = [p for p in ("PS5", "PS4", "PS3", "Vita") if p in totals and p not in listed]
+        if fine:                                    # GTA V: nur die PS3-Fassung ist betroffen
+            out += f" · {'/'.join(fine)}: alles erreichbar"
+
+        # Wer aus der Community die Platin noch rechtzeitig geholt hat
+        lost = {p for e in entries if e.whole or e.first for p in e.platforms}
+        ids = {t["np_id"] for t in hits
+               if {PLATFORM_NAME.get(p, p) for p in psn.platforms(t.get("platform"))} & (lost | ({"PS4"} if "VR" in lost else set()))}
+        got = sorted({link.get("twitch") or "?" for link in self.store.links.values()
+                      for t in self.archive.get(link["account_id"]).titles
+                      if t["np_id"] in ids and (t.get("earned") or {}).get("platinum")}, key=str.lower)
+        if got:
+            where = f" auf {'/'.join(p for p in ('PS5', 'PS4', 'PS3', 'Vita', 'VR') if p in lost)}" if fine else ""
+            out += f" · Platin{where} noch geholt: {', '.join(got[:5])}" + (f" +{len(got) - 5}" if len(got) > 5 else "")
+        if warn:
+            out += f" · {warn}"
         if len(out) > CHAT_MAX:
             out = out[:CHAT_MAX - 1] + "…"
         return out
@@ -2010,6 +2109,8 @@ class PSNCommunity:
                 setattr(self, name, None)
         await self.archive.stop()
         await self.guides.stop()
+        await self.unobtainable.stop()
+        await self.shutdowns.stop()
 
     # --- Dashboard -----------------------------------------------------------
     def snapshot(self) -> dict:

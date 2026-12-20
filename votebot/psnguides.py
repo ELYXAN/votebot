@@ -141,8 +141,14 @@ def hours_text(h: float) -> str:
     return f"ca. {round(h):g} Std."
 
 
-class GuideDB:
-    """Guide-Sammlung: laden, täglich auffrischen, Spiele nachschlagen."""
+class DailyFile:
+    """Eine Datei von PSNP+, die höchstens einmal am Tag neu geladen wird (mit ETag) und in
+    ``path`` liegt. Unterklassen setzen ``url``, ``label``, ``data_key`` und bauen in
+    ``_index`` ihr Verzeichnis; ist der Server nicht erreichbar, bleibt die alte Fassung."""
+
+    url = URL
+    label = "Guide-Sammlung"
+    data_key = "guides"
 
     def __init__(self, path: str, session_factory=None) -> None:
         self.path = path
@@ -152,11 +158,22 @@ class GuideDB:
         self.fetched_at = 0.0           # … der zuletzt geladenen Fassung
         self.failed_at = 0.0
         self._raw: dict = {}
-        self._base: dict[str, list[Guide]] = {}     # list_key -> Hauptspiel-Guides
-        self._dlc: list[Guide] = []
-        self._keys: list[str] = []
         self._task: asyncio.Task | None = None
+        self._index({})
         self._load()
+
+    def _index(self, raw: dict) -> None:
+        self._raw = raw
+
+    @property
+    def ready(self) -> bool:
+        return bool(self._raw)
+
+    def _valid(self, raw) -> bool:
+        return isinstance(raw, dict) and bool(raw)
+
+    def _count(self) -> int:
+        return len(self._raw)
 
     # --- Speicher ------------------------------------------------------------
     def _load(self) -> None:
@@ -166,19 +183,85 @@ class GuideDB:
         except FileNotFoundError:
             return
         except (OSError, ValueError) as e:
-            log.error("Guide-Sammlung konnte nicht gelesen werden: %s", e)
+            log.error("%s konnte nicht gelesen werden: %s", self.label, e)
             return
         self.etag = data.get("etag") or ""
         self.checked_at = float(data.get("checked_at") or 0)
         self.fetched_at = float(data.get("fetched_at") or 0)
-        self._index(data.get("guides") or {})
+        self._index(data.get(self.data_key) or {})
 
     def _save(self) -> None:
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"etag": self.etag, "checked_at": self.checked_at, "fetched_at": self.fetched_at,
-                       "source": URL, "guides": self._raw}, f, ensure_ascii=False)
+                       "source": self.url, self.data_key: self._raw}, f, ensure_ascii=False)
         os.replace(tmp, self.path)
+
+    # --- Auffrischen ---------------------------------------------------------
+    def due(self, now: float | None = None) -> bool:
+        now = now or time.time()
+        if self.failed_at and now - self.failed_at < RETRY_AFTER:
+            return False
+        return now - self.checked_at >= CHECK_EVERY
+
+    async def refresh(self) -> bool:
+        """Neue Fassung holen, falls es eine gibt. True = Daten geändert."""
+        headers = {"If-None-Match": self.etag} if self.etag and self.ready else {}
+        try:
+            async with self.session_factory() as s:
+                async with s.get(self.url, headers=headers) as r:
+                    if r.status == 304:
+                        self.checked_at, self.failed_at = time.time(), 0.0
+                        self._save()
+                        log.debug("%s unverändert.", self.label)
+                        return False
+                    if r.status != 200:
+                        raise RuntimeError(f"HTTP {r.status}")
+                    buf = bytearray()                # read(n) liefert nur den ersten Block
+                    async for chunk in r.content.iter_chunked(1 << 16):
+                        buf += chunk
+                        if len(buf) > MAX_BYTES:
+                            raise RuntimeError("Datei zu groß")
+                    body = bytes(buf)
+                    etag = r.headers.get("ETag") or ""
+            raw = json.loads(body.decode("utf-8"))
+            if not self._valid(raw):
+                raise RuntimeError("unerwartetes Format")
+        except Exception as e:                      # nie einen Befehl daran scheitern lassen
+            self.failed_at = time.time()
+            log.warning("%s konnte nicht geladen werden (%s), nutze %s.", self.label, e,
+                        "die gespeicherte Fassung" if self.ready else "keine")
+            return False
+        self._index(raw)
+        self.etag, self.checked_at, self.fetched_at, self.failed_at = etag, time.time(), time.time(), 0.0
+        self._save()
+        log.info("%s geladen: %d Einträge.", self.label, self._count())
+        return True
+
+    async def ensure(self) -> None:
+        """Vor einem Befehl: ist die Fassung älter als einen Tag, im Hintergrund auffrischen.
+        Gibt es noch gar keine Daten, kurz auf den ersten Download warten."""
+        if not self.due():
+            return
+        if not self._task or self._task.done():
+            self._task = asyncio.create_task(self.refresh())
+        if not self.ready:
+            try:
+                await asyncio.wait_for(asyncio.shield(self._task), FIRST_WAIT)
+            except asyncio.TimeoutError:
+                pass
+
+    async def stop(self) -> None:
+        if self._task and not self._task.done():
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+
+
+class GuideDB(DailyFile):
+    """Guide-Sammlung: laden, täglich auffrischen, Spiele nachschlagen."""
 
     def _index(self, raw: dict) -> None:
         base: dict[str, list[Guide]] = {}
@@ -204,71 +287,12 @@ class GuideDB:
     def ready(self) -> bool:
         return bool(self._base)
 
+    def _count(self) -> int:
+        return self.status()["guides"]
+
     def status(self) -> dict:
         return {"guides": sum(len(v) for v in self._base.values()) + len(self._dlc),
                 "fetched_at": self.fetched_at, "checked_at": self.checked_at}
-
-    # --- Auffrischen ---------------------------------------------------------
-    def due(self, now: float | None = None) -> bool:
-        now = now or time.time()
-        if self.failed_at and now - self.failed_at < RETRY_AFTER:
-            return False
-        return now - self.checked_at >= CHECK_EVERY
-
-    async def refresh(self) -> bool:
-        """Neue Fassung holen, falls es eine gibt. True = Daten geändert."""
-        headers = {"If-None-Match": self.etag} if self.etag and self.ready else {}
-        try:
-            async with self.session_factory() as s:
-                async with s.get(URL, headers=headers) as r:
-                    if r.status == 304:
-                        self.checked_at, self.failed_at = time.time(), 0.0
-                        self._save()
-                        log.debug("Guide-Sammlung unverändert.")
-                        return False
-                    if r.status != 200:
-                        raise RuntimeError(f"HTTP {r.status}")
-                    buf = bytearray()                # read(n) liefert nur den ersten Block
-                    async for chunk in r.content.iter_chunked(1 << 16):
-                        buf += chunk
-                        if len(buf) > MAX_BYTES:
-                            raise RuntimeError("Datei zu groß")
-                    body = bytes(buf)
-                    etag = r.headers.get("ETag") or ""
-            raw = json.loads(body.decode("utf-8"))
-            if not isinstance(raw, dict) or not raw:
-                raise RuntimeError("unerwartetes Format")
-        except Exception as e:                      # nie einen Befehl daran scheitern lassen
-            self.failed_at = time.time()
-            log.warning("Guide-Sammlung konnte nicht geladen werden (%s), nutze %s.", e,
-                        "die gespeicherte Fassung" if self.ready else "keine")
-            return False
-        self._index(raw)
-        self.etag, self.checked_at, self.fetched_at, self.failed_at = etag, time.time(), time.time(), 0.0
-        self._save()
-        log.info("Guide-Sammlung geladen: %d Guides mit Wertung.", self.status()["guides"])
-        return True
-
-    async def ensure(self) -> None:
-        """Vor einem Befehl: ist die Fassung älter als einen Tag, im Hintergrund auffrischen.
-        Gibt es noch gar keine Daten, kurz auf den ersten Download warten."""
-        if not self.due():
-            return
-        if not self._task or self._task.done():
-            self._task = asyncio.create_task(self.refresh())
-        if not self.ready:
-            try:
-                await asyncio.wait_for(asyncio.shield(self._task), FIRST_WAIT)
-            except asyncio.TimeoutError:
-                pass
-
-    async def stop(self) -> None:
-        if self._task and not self._task.done():
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
 
     # --- Nachschlagen --------------------------------------------------------
     def find(self, names: list[str]) -> GameGuides | None:
