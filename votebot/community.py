@@ -37,7 +37,7 @@ from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable
 
 from . import config as cfg_mod
-from . import igdb, matching, psn, psnarchive
+from . import igdb, matching, psn, psnarchive, psnguides, psnregion
 from .psnarchive import plat_capable, started, to_ts
 from .logging_setup import get_logger
 
@@ -46,7 +46,8 @@ log = get_logger("votebot.community")
 COMMANDS = ("psn", "stats", "plat", "letzteplats", "fortschritt", "letzte", "meilenstein", "vergleich", "psntop",
             "ersteplat", "hatplat", "hat100", "plats", "trophaeenzeit", "platnummer", "fastfertig", "backlog", "gemeinsam",
             "laengsteplat", "schnellsteplat", "plattform", "rekordtag", "platrekord", "streak", "platquote",
-            "nostalgie", "community", "erstetrophaee", "platdatum", "psnrang", "seltenheit", "dauer")
+            "nostalgie", "community", "erstetrophaee", "platdatum", "psnrang", "seltenheit", "dauer",
+            "platinfo", "info100")
 ALIASES = {
     "!psn": "psn", "!stats": "stats", "!psnstats": "stats", "!profil": "stats",
     "!plat": "plat", "!platin": "plat", "!platins": "plat",
@@ -78,6 +79,8 @@ ALIASES = {
     "!platdatum": "platdatum",
     "!psnrang": "psnrang", "!psnrank": "psnrang",
     "!dauer": "dauer", "!platdauer": "dauer", "!platzeit": "dauer",
+    "!platinfo": "platinfo", "!platschwierigkeit": "platinfo", "!schwierigkeit": "platinfo",
+    "!100info": "info100", "!100%info": "info100", "!info100": "info100", "!100schwierigkeit": "info100",
     "!seltenheit": "seltenheit", "!rarity": "seltenheit", "!rarität": "seltenheit", "!raritaet": "seltenheit",
 }
 # Erklärungen für !befehle <befehl>: (So schreibt man ihn, was er macht)
@@ -117,6 +120,10 @@ HELP = {
     "psnrang": ("!psnrang", "deine Plätze in den Community-Ranglisten (Platins, Trophäen, Level)."),
     "dauer": ("!dauer [Spiel]", "wie lange die Community bis zur Platin gebraucht hat (ab der ersten Trophäe), "
                                 "ohne Spiel für das Stream-Spiel."),
+    "platinfo": ("!platinfo [Spiel]", "wie schwer die Platin ist und wie lange sie dauert, laut Trophäen-Guides "
+                                      "(Schwierigkeit 1–10, Stunden, Durchgänge), ohne Spiel für das Stream-Spiel."),
+    "info100": ("!100info [Spiel]", "wie schwer 100 % sind, also mit allen DLCs: Schwierigkeit und Stunden für "
+                                    "Platin und jede DLC einzeln, laut Trophäen-Guides."),
     "seltenheit": ("!seltenheit [Spiel]", "die durchschnittliche Seltenheit der Trophäen eines Spiels, ohne Spiel die des Stream-Spiels."),
 }
 # Reihenfolge und Bereiche im Dashboard; „cost“: was ein Aufruf an PSN-Anfragen kostet.
@@ -125,12 +132,13 @@ GROUPS = (
     ("Platins", ("plat", "letzteplats", "ersteplat", "platnummer", "platdatum", "plats", "platrekord",
                  "nostalgie", "laengsteplat", "schnellsteplat", "platquote")),
     ("Trophäen", ("letzte", "trophaeenzeit", "erstetrophaee", "rekordtag", "streak", "meilenstein")),
-    ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat", "hat100", "dauer")),
+    ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat", "hat100", "dauer",
+                 "platinfo", "info100")),
     ("Community", ("psntop", "community")),
 )
 ARCHIVE_CMDS = {"ersteplat", "plats", "trophaeenzeit", "platnummer", "laengsteplat", "schnellsteplat", "rekordtag",
                 "platrekord", "streak", "nostalgie", "erstetrophaee"}
-FREE_CMDS = {"psntop", "community", "hatplat", "hat100", "dauer"}
+FREE_CMDS = {"psntop", "community", "hatplat", "hat100", "dauer", "platinfo", "info100"}
 PERIODS = {"heute": "day", "today": "day", "tag": "day", "woche": "week", "week": "week",
            "monat": "month", "month": "month", "jahr": "year", "year": "year"}
 PERIOD_LABEL = {"day": "heute", "week": "diese Woche", "month": "diesen Monat", "year": "dieses Jahr"}
@@ -295,13 +303,15 @@ def rate_tier(rate: float) -> str:
 
 
 PLATFORM_NAME = {"PSVITA": "Vita", "PSPC": "PC"}
+CHAT_MAX = 480                  # Twitch schneidet bei 500 Zeichen ab; etwas Luft lassen
+REGION_WAIT = 8.0               # so lange wartet !hatplat höchstens auf neu gesuchte Regionen
 
 
 def version_base(name: str) -> str:
     """Spielname ohne Fassungs-Zusatz: „Uncharted 3: Drake's Deception™ Remastered“ und
     „Uncharted 3: Drake's Deception™“ ergeben dasselbe. Zahlen bleiben, wenn sie nicht
     hinter „PlayStation“ stehen („Uncharted 4“ bleibt Uncharted 4)."""
-    words = matching.normalize(name).split()
+    words = igdb.strip_trophy_words(matching.normalize(name).split())
     out = []
     for i, w in enumerate(words):
         if w in ("remastered", "remaster", "ps3", "ps4", "ps5", "psvita", "vita", "playstation"):
@@ -309,7 +319,95 @@ def version_base(name: str) -> str:
         if w in ("4", "5") and i and words[i - 1] == "playstation":
             continue
         out.append(w)
+    # Editions-Zusatz am Ende: „The Witcher 3: Wild Hunt – Game of the Year Edition“ ist
+    # dasselbe Spiel wie „The Witcher 3: Wild Hunt“, nur eine eigene Trophäenliste.
+    changed = True
+    while changed and len(out) > 1:
+        changed = False
+        for tail in EDITION_TAILS:
+            if len(out) > len(tail) and out[-len(tail):] == list(tail):
+                del out[-len(tail):]
+                changed = True
+                break
     return " ".join(out)
+
+
+# Zusätze, die nur eine Fassung bezeichnen (normalisiert, als Wortfolge am Namensende)
+EDITION_TAILS = tuple(tuple(p.split()) for p in (
+    "game of the year edition", "game of the year", "goty edition", "goty", "complete edition",
+    "definitive edition", "enhanced edition", "ultimate edition", "deluxe edition", "gold edition",
+    "standard edition", "directors cut", "edition"))
+
+
+def _name_words(name: str) -> list[str]:
+    """Wörter eines Listennamens in Originalschreibweise, ohne ™/®/Satzzeichen."""
+    return re.findall(r"[^\W_]+(?:['’][^\W_]+)*", name or "")
+
+
+def stack_labels(titles: list[dict], regions: dict[str, str] | None = None) -> dict[str, str]:
+    """np_id -> Kurzname jeder Trophäenliste, in Anzeige-Reihenfolge.
+
+    Gibt es auf einer Plattform nur eine Liste, ist das der Plattform-Name („PS4“).
+    Mehrere Listen auf derselben Plattform (Game of the Year Edition, Regionen EU/NA/Asien)
+    unterscheidet der Teil des Namens, in dem sie sich unterscheiden („PS4 Game of the
+    Year Edition“). Heißen sie gleich, entscheidet die Region aus ``regions`` (np_id ->
+    „EU“, „EU/NA“, nur PS4/PS5, siehe psnregion), sonst werden sie durchgezählt
+    („PS3 Liste 1“). Gezählt wird nach der Listen-ID, das ist ungefähr die Reihenfolge,
+    in der Sony die Listen angelegt hat."""
+    regions = regions or {}
+    uniq: dict[str, dict] = {}
+    for t in titles:
+        uniq.setdefault(t["np_id"], t)
+    by_platform: dict[str, list[dict]] = {}
+    for t in uniq.values():
+        by_platform.setdefault(version_label(t), []).append(t)
+    out: dict[str, str] = {}
+    for label in sorted(by_platform, key=version_order):
+        # Bekannte Regionen zuerst (EU, NA, JP, Asien), dann die übrigen nach Listen-ID
+        ts = sorted(by_platform[label], key=lambda t: (psnregion.region_rank(regions.get(t["np_id"], "")), t["np_id"]))
+        if len(ts) == 1:
+            out[ts[0]["np_id"]] = label
+            continue
+        words = []
+        for t in ts:                                   # „SSX-TROPHÄENSET“ unterscheidet sich nicht von „SSX“
+            ws = _name_words(t.get("name", ""))
+            keep = igdb.drop_trophy_words([matching.normalize(w) for w in ws])
+            words.append([w for w, k in zip(ws, keep) if k])
+        low = [[w.lower() for w in ws] for ws in words]
+        k = 0
+        while all(len(ws) > k for ws in low) and len({ws[k] for ws in low}) == 1:
+            k += 1
+        extras = [" ".join(w for w in ws[k:] if w.lower() not in ("remastered", "remaster"))[:32]
+                  for ws in words]
+        same: dict[str, list[int]] = {}
+        for i, e in enumerate(extras):
+            same.setdefault(e.lower(), []).append(i)
+        names = [f"{label} {e}".strip() for e in extras]
+        for idxs in same.values():
+            if len(idxs) == 1:
+                continue
+            regs = [regions.get(ts[i]["np_id"], "") for i in idxs]
+            n = 0
+            for i, r in zip(idxs, regs):
+                if r and regs.count(r) == 1:
+                    names[i] += f" {r}"
+                else:
+                    n += 1
+                    names[i] += f" Liste {n}"
+        for t, name in zip(ts, names):
+            out[t["np_id"]] = name
+    return out
+
+
+_TROPHY_TAIL = re.compile(r"[\s\-–—:]*(?:trophäen(?:set|satz|sammlung)?|trophaeen\w*|trophy\s+set|trophies)\s*$", re.I)
+_TROPHY_HEAD = re.compile(r"^\s*(?:trophäen|trophies)\s+(?:für|for)\s+", re.I)
+
+
+def display_name(name: str) -> str:
+    """Listenname ohne Trophäen-Zusatz für Antworten: „SSX-TROPHÄENSET“ -> „SSX“,
+    „Trophäen für The Elder Scrolls Online“ -> „The Elder Scrolls Online“."""
+    out = _TROPHY_HEAD.sub("", _TROPHY_TAIL.sub("", (name or "").strip())).strip()
+    return out or (name or "").strip()
 
 
 def version_label(t: dict) -> str:
@@ -419,6 +517,13 @@ class PSNCommunity:
         self.archive.hold = lambda: bool(self.pending_links)
         # Spieledatenbank: welches Spiel meint die Eingabe? (aus ohne Twitch-Secret)
         self.igdb = igdb.IGDB(lambda: self.cfg, os.path.join(os.path.dirname(self.store.path), "igdb_cache.json"))
+        # Regionen von Stacks (PS4/PS5): EU, NA, JP, Asien
+        self.regions = psnregion.Regions(os.path.join(os.path.dirname(self.store.path), "psn_regions.json"),
+                                         lambda: self.psn, lambda n: self.psn.spare(n, self.reserve))
+        self._region_task: asyncio.Task | None = None
+        # Schwierigkeit/Stunden aus Trophäen-Guides (PSNP+ Guide-Sammlung), täglich aufgefrischt
+        self.guides = psnguides.GuideDB(os.path.join(os.path.dirname(self.store.path), "psn_guides.json"))
+        self._region_wanted: dict[str, dict] = {}   # Listen, deren Region als Nächstes gesucht wird
         self.archive.extras = lambda: self.extras
         self._confirms: list[tuple[str, str]] = []     # (Twitch-Name, PSN-ID) zum gebündelten Bestätigen
         self._confirm_task: asyncio.Task | None = None
@@ -678,6 +783,7 @@ class PSNCommunity:
         link = self.store.unlink(uid)
         if link and not self.store.by_account(link.get("account_id")):
             self.archive.drop(link.get("account_id"))
+            self.regions.drop_account(link.get("account_id"))
         return link
 
     async def _link(self, raw: str, event: dict, queued: bool = False) -> str:
@@ -1122,15 +1228,18 @@ class PSNCommunity:
         bases = {version_base(t["name"]) for t in hits}
         group = [(l, t) for l, t in pool if version_base(t["name"]) in bases]
         game = min((t["name"] for _, t in group), key=len)
-        versions: dict[str, list[tuple[dict, dict]]] = {}
+        game = display_name(game)                   # „SSX“ statt Sonys „SSX-TROPHÄENSET“
+        labels = stack_labels([t for _, t in group], await self._stack_regions(group))
+        versions: dict[str, list[tuple[dict, dict]]] = {label: [] for label in labels.values()}
         for l, t in group:
-            versions.setdefault(version_label(t), []).append((l, t))
+            versions[labels[t["np_id"]]].append((l, t))
         icon, verb = ("🏆", "platiniert") if plat else ("💯", "auf 100 % gebracht")
         if want:
             versions = {k: v for k, v in versions.items() if any(want in psn.platforms(t["platform"]) for _, t in v)}
             if not versions:
                 return (f"{icon} {game} hat aus der Community noch niemand auf {PLATFORM_NAME.get(want, want)} "
-                        f"gespielt, nur auf " + ", ".join(sorted({version_label(t) for _, t in group})) + ".")
+                        f"gespielt, nur auf " + ", ".join(dict.fromkeys(version_label(t) for _, t in sorted(
+                            group, key=lambda r: version_order(version_label(r[1]))))) + ".")
 
         def tally(rows: list[tuple[dict, dict]]) -> tuple[list[str], int]:
             who = sorted({l.get("twitch") or l["online_id"] for l, t in rows if done(t)}, key=str.lower)
@@ -1144,12 +1253,171 @@ class PSNCommunity:
                         f"({plural(played, 'Zuschauer hat', 'Zuschauer haben')} es gespielt).")
             return (f"{icon} {game} ({label}) {'platiniert' if plat else 'auf 100 %'}: " + ", ".join(who)
                     + f" ({fmt(len(who))} von {plural(played, 'Spieler', 'Spielern')} aus der Community)")
-        parts = []
-        for label in sorted(versions, key=version_order):
-            who, played = tally(versions[label])
-            parts.append(f"{label}: " + (", ".join(who) + f" ({fmt(len(who))} von {fmt(played)})" if who
-                                         else f"noch niemand ({fmt(played)} gespielt)"))
-        return f"{icon} {game} {'platiniert' if plat else 'auf 100 %'} · " + " · ".join(parts)
+        head = f"{icon} {game} {'platiniert' if plat else 'auf 100 %'} · "
+        parts, nobody = [], []
+        for label, rows in versions.items():            # schon in Anzeige-Reihenfolge
+            who, played = tally(rows)
+            if who:
+                parts.append(f"{label}: " + ", ".join(who) + f" ({fmt(len(who))} von {fmt(played)})")
+            else:
+                parts.append(f"{label}: noch niemand ({fmt(played)} gespielt)")
+                nobody.append(label)
+        out = head + " · ".join(parts)
+        if len(out) > CHAT_MAX and nobody:
+            # Viele Listen (Stacks): die ohne Erfolg nur noch aufzählen
+            parts = [p for p in parts if not p.endswith(" gespielt)")]
+            rest = ", ".join(nobody) if len(nobody) <= 3 else plural(len(nobody), "weiteren Liste", "weiteren Listen")
+            out = head + " · ".join(parts + ["noch niemand auf " + rest])
+        if len(out) > CHAT_MAX:
+            out = out[:CHAT_MAX - 1].rstrip(" ,·") + "…"
+        return out
+
+    async def _stack_regions(self, group: list[tuple[dict, dict]]) -> dict[str, str]:
+        """Regionen der Listen in ``group`` (np_id -> „EU“ …). Fehlen welche für PS4/PS5-Listen,
+        die sich eine Plattform mit einer anderen Liste teilen, sucht Tally sie (dauerhaft
+        gespeichert). Die Antwort wartet darauf höchstens REGION_WAIT Sekunden, der Rest
+        läuft im Hintergrund weiter und steht beim nächsten Mal bereit."""
+        lists: dict[str, dict] = {}
+        for link, t in group:
+            e = lists.setdefault(t["np_id"], {"name": t["name"], "platform": t["platform"], "owners": []})
+            if link["account_id"] not in e["owners"]:
+                e["owners"].append(link["account_id"])
+        per_label: dict[str, int] = {}
+        for e in lists.values():
+            key = version_label(e)
+            per_label[key] = per_label.get(key, 0) + 1
+        wanted = {np: e for np, e in lists.items()
+                  if per_label[version_label(e)] > 1 and psnregion.ps4_or_ps5(e["platform"]) and self.regions.due(np)}
+        if wanted:
+            self._region_wanted.update(wanted)
+            task = self._region_task
+            if not task or task.done():
+                task = self._region_task = asyncio.create_task(self._region_worker())
+            try:
+                await asyncio.wait_for(asyncio.shield(task), REGION_WAIT)
+            except asyncio.TimeoutError:
+                log.info("PSN-Regionen: Suche dauert länger, Antwort ohne Region (läuft im Hintergrund weiter).")
+            except Exception as e:                      # nie einen Befehl daran scheitern lassen
+                log.warning("PSN-Regionen: Suche fehlgeschlagen: %s", e)
+        return {np: r for np in lists if (r := self.regions.region(np))}
+
+    async def _region_worker(self) -> None:
+        """Arbeitet die gewünschten Listen nacheinander ab, auch solche, die während einer
+        laufenden Suche dazukommen."""
+        while self._region_wanted:
+            batch = dict(self._region_wanted)
+            self._region_wanted.clear()
+            await self.regions.resolve(batch)
+
+    # --- Schwierigkeit aus Trophäen-Guides -------------------------------------
+    async def _guide_game(self, arg: str, cmd: str) -> tuple[psnguides.GameGuides | None, str, list[dict]]:
+        """(Guides, angefragter Name, passende Sony-Listen der Community) zum Spiel aus ``arg``,
+        ohne Spiel das Stream-Spiel. Kostet keine PSN-Anfrage."""
+        await self.guides.ensure()
+        query = arg.strip()
+        if not query:
+            cur = self.current_game() or {}
+            query = cur.get("name") or ""
+            if not query:
+                raise NotReady(f"Gerade läuft kein Spiel im Trophy-Tracker. So geht's: !{cmd} <Spiel>")
+        pool = [t for link in self.store.links.values() for t in self.archive.get(link["account_id"]).titles]
+        pool += list(self.streamer_titles() or [])
+        hits, _ = await self._lookup(query, pool) if pool else ([], None)
+        names = [t["name"] for t in hits]
+        try:
+            meant = await self.igdb.meant(query)
+        except Exception as e:                          # nie einen Befehl an IGDB scheitern lassen
+            log.warning("IGDB-Abfrage fehlgeschlagen: %s", e)
+            meant = None
+        names += (meant or {}).get("names") or []
+        names.append(query)
+        return self.guides.find(list(dict.fromkeys(n for n in names if n))), query, hits
+
+    def _rates(self, hits: list[dict]) -> tuple[float | None, float | None]:
+        """Aus den Archiven: Seltenheit der Platin und der seltensten Trophäe bei jemandem mit 100 %
+        (= höchstens so viele haben alles). None, wenn es keiner aus der Community hat."""
+        ids = {t["np_id"] for t in hits}
+        plat = rare = None
+        for link in self.store.links.values():
+            arc = self.archive.get(link["account_id"])
+            for t in arc.titles:
+                if t["np_id"] not in ids:
+                    continue
+                rec = arc.games.get(t["np_id"]) or {}
+                rows = [r for r in rec.get("t") or [] if r[3] is not None]
+                p = next((r[3] for r in rows if r[1] == "platinum"), None)
+                if p is not None:
+                    plat = p if plat is None else max(plat, p)          # häufigste Fassung zählt
+                if (t.get("progress") or 0) >= 100 and rows:
+                    low = min(r[3] for r in rows)
+                    rare = low if rare is None else max(rare, low)
+        return plat, rare
+
+    def _guide_missing(self, query: str) -> str:
+        if not self.guides.ready:
+            if self.guides.failed_at:
+                return "Die Guide-Daten sind gerade nicht erreichbar. Versuch es später nochmal."
+            return "Die Guide-Daten werden gerade geladen. Versuch es gleich nochmal."
+        return (f"Zu „{query[:60]}“ kenne ich keinen Trophäen-Guide mit Schwierigkeit. "
+                "Die Guides sind englisch, mit dem englischen Spielnamen klappt es oft.")
+
+    @staticmethod
+    def _guide_part(guides: list, runs: bool = True) -> str:
+        out = [psnguides.difficulty_text(guides), psnguides.hours_text(psnguides.hours(guides))]
+        n = psnguides.runs(guides) if runs else 0
+        if n:
+            out.append(plural(n, "Durchgang", "Durchgänge"))
+        return " · ".join(x for x in out if x)
+
+    async def cmd_platinfo(self, arg: str, event: dict) -> str:
+        try:
+            gg, query, hits = await self._guide_game(arg, "platinfo")
+        except NotReady as e:
+            return str(e)
+        if not gg:
+            return self._guide_missing(query)
+        out = f"🏆 {gg.name} – Platin: Schwierigkeit {self._guide_part(gg.base)}"
+        plat, _ = self._rates(hits)
+        if plat is not None:
+            out += f" · {pct(plat)} aller Spieler haben sie"
+        out += f" ({plural(len(gg.base), 'Guide', 'Guides')} via PSNP+)"
+        if len(out) > CHAT_MAX:
+            out = out[:CHAT_MAX - 1] + "…"
+        return out
+
+    async def cmd_info100(self, arg: str, event: dict) -> str:
+        try:
+            gg, query, hits = await self._guide_game(arg, "100info")
+        except NotReady as e:
+            return str(e)
+        if not gg:
+            return self._guide_missing(query)
+        _, rare = self._rates(hits)
+        tail = f" · höchstens {pct(rare)} haben alles" if rare is not None else ""
+        if not gg.dlcs:
+            if any(t.get("has_groups") for t in hits):
+                return (f"💯 {gg.name} – 100 %: Für die DLCs gibt es noch keinen Guide. "
+                        f"Platin: {self._guide_part(gg.base)}{tail}")
+            return f"💯 {gg.name} – 100 % ist hier die Platin (keine DLC-Guides): {self._guide_part(gg.base)}{tail}"
+        total = psnguides.hours(gg.base) + sum(psnguides.hours(v) for v in gg.dlcs.values())
+        hardest = max([psnguides.difficulty(gg.base)] + [psnguides.difficulty(v) for v in gg.dlcs.values()])
+        head = f"💯 {gg.name} – 100 %: Schwierigkeit bis {psnguides._num(hardest)}/10"
+        if total:
+            head += f" · zusammen {psnguides.hours_text(total)}"
+        parts = [f"Platin {self._guide_part(gg.base, runs=False)}"]
+        harder = [k for k, v in gg.dlcs.items() if psnguides.difficulty(v) > psnguides.difficulty(gg.base)]
+        for name, guides in gg.dlcs.items():
+            parts.append(f"{name} {self._guide_part(guides, runs=False)}")
+        note = (" · ⚠️ schwerer als die Platin: " + ", ".join(harder)) if harder else ""
+        out = head + " · " + " · ".join(parts) + note + tail
+        while len(out) > CHAT_MAX and len(parts) > 2:     # viele DLCs: hinten kürzen
+            parts.pop()
+            more = len(gg.dlcs) - (len(parts) - 1)
+            out = (head + " · " + " · ".join(parts) + f" · +{plural(more, 'weitere DLC', 'weitere DLCs')}"
+                   + note + tail)
+        if len(out) > CHAT_MAX:
+            out = out[:CHAT_MAX - 1] + "…"
+        return out
 
     async def cmd_dauer(self, arg: str, event: dict) -> str:
         """Echte Platin-Zeiten der Community: von der ersten Trophäe bis zur Platin,
@@ -1165,7 +1433,11 @@ class PSNCommunity:
                 if meant:
                     return f"Niemand aus der Community hat {meant} gespielt."
                 return f"Niemand aus der Community hat ein Spiel mit „{arg[:60]}“ gespielt."
-            game, ids = hits[0]["name"], {t["np_id"] for t in hits}
+            # Alle Fassungen und Listen des Spiels (GOTY, Regionen), je Zuschauer zählt die kürzeste
+            bases = {version_base(t["name"]) for t in hits}
+            game = hits[0]["name"]
+            game = display_name(game)
+            ids = {t["np_id"] for t in hits} | {t["np_id"] for _, t in pool if version_base(t["name"]) in bases}
         else:
             cur = self.current_game() or {}
             if not cur.get("np_id"):
@@ -1695,7 +1967,7 @@ class PSNCommunity:
         self.archive.start()
 
     async def stop(self) -> None:
-        for name in ("_task", "_link_task"):
+        for name in ("_task", "_link_task", "_region_task"):
             task = getattr(self, name)
             if task:
                 task.cancel()
@@ -1705,6 +1977,7 @@ class PSNCommunity:
                     pass
                 setattr(self, name, None)
         await self.archive.stop()
+        await self.guides.stop()
 
     # --- Dashboard -----------------------------------------------------------
     def snapshot(self) -> dict:

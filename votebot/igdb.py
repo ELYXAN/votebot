@@ -41,8 +41,26 @@ CACHE_EMPTY_DAYS = 7
 MEANT_MIN = 60.0
 _YEAR = re.compile(r"\b(19[89]\d|20[0-4]\d)\b")
 # Zusätze in Trophäenlisten-Namen, die IGDB nicht kennt ("Battlefield 4™-Trophäen")
-_LIST_NOISE = {"trophäen", "trophaeen", "trophies", "trophy", "ps3", "ps4", "ps5", "psvita", "vita",
-               "playstation", "edition", "standard", "digital", "deluxe"}
+_LIST_NOISE = {"ps3", "ps4", "ps5", "psvita", "vita", "playstation", "edition", "standard", "digital", "deluxe"}
+# Wörter für „Trophäenliste“ in Listennamen („SSX-TROPHÄENSET“, „"KNACK 2"-Trophäensatz“, „Aer Trophy Set“)
+TROPHY_WORDS = {"trophäen", "trophaeen", "trophies", "trophy", "trophäenset", "trophaeenset", "trophyset",
+                "trophäensatz", "trophaeensatz", "trophäensammlung", "trophaeensammlung"}
+
+
+def drop_trophy_words(words: list[str]) -> list[bool]:
+    """Welche (normalisierten) Wörter eines Listennamens bleiben: ohne „Trophäen“, „Trophy Set“,
+    „Trophäen für …“ am Anfang. Bliebe nichts übrig („Trophy Set“), bleibt alles."""
+    keep = []
+    for i, w in enumerate(words):
+        prev = words[i - 1] if i else ""
+        keep.append(not (w in TROPHY_WORDS
+                         or (w == "set" and prev in TROPHY_WORDS)
+                         or (i == 1 and prev in TROPHY_WORDS and w in ("für", "fur", "for", "in", "von"))))
+    return keep if any(keep) else [True] * len(words)
+
+
+def strip_trophy_words(words: list[str]) -> list[str]:
+    return [w for w, k in zip(words, drop_trophy_words(words)) if k]
 
 
 def cache_path() -> str:
@@ -62,7 +80,7 @@ def year_of(query: str) -> tuple[str, int | None]:
 def list_key(name: str) -> str:
     """Vergleichsform eines Spielnamens: klein, ohne ™/Satzzeichen, Zahlen arabisch,
     ohne Zusätze von Trophäenlisten."""
-    words = matching._arabic(matching.normalize(name)).split()
+    words = strip_trophy_words(matching._arabic(matching.normalize(name)).split())
     # "PlayStation®3 Edition": die 3 gehört zur Plattform, nicht zum Spielnamen
     return " ".join(w for i, w in enumerate(words)
                     if w not in _LIST_NOISE and not (i and words[i - 1] == "playstation" and w in ("3", "4", "5")))

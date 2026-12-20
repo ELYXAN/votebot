@@ -59,6 +59,10 @@ psn_archive/
 # Zwischenspeicher der Spieledatenbank IGDB
 igdb_cache.json
 igdb_cache.json.tmp
+psn_regions.json
+psn_regions.json.tmp
+psn_guides.json
+psn_guides.json.tmp
 games.json
 gamelist_backups/
 

@@ -47,7 +47,7 @@ SHUTDOWN_IF_OLDER = 3600           # beim Beenden sichern, wenn die letzte Siche
 # Dateien und Ordner im Datenordner, die in die Sicherung gehören.
 DATA_FILES = ("psn_links.json", "birthdays.json", "deaths.json", "suggestions.json", "sessions.json",
               "played_rows.json", "unmatched.json", "trophy_manual.json", "Vote_IDs.csv", "inaccurate_games.csv",
-              "games.json", "events.json", "yt_points.json")
+              "games.json", "events.json", "yt_points.json", "psn_regions.json")
 DATA_DIRS = ("psn_archive", "backups", "gamelist_backups")
 SECRET_FILES = ("service_account.json",)
 # Geheime Felder der config.json (zusätzlich zu config.SECRET_PATHS).

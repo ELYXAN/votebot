@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from conftest import run
 
-from votebot import community, matching, psn, psnarchive
+from votebot import community, matching, psn, psnarchive, psnregion
 from votebot.community import LinkStore, PSNCommunity, duration, period_start
 
 NOW = datetime.now().replace(microsecond=0)
@@ -79,6 +79,21 @@ class FakePSN(psn.PSNClient):
 
     async def get(self, url, params=None):
         self.calls.append(url)
+        if "/gamelist/v2/users/" in url:                 # Spielebibliothek (Regionen)
+            acc = url.split("/users/")[1].split("/")[0]
+            games = getattr(self, "library", {}).get(acc, [])
+            return {"titles": games, "totalItemCount": len(games)}
+        if (params or {}).get("npTitleIds"):              # Spiel-ID -> Trophäenliste, nur eigene Listen
+            acc = url.split("/users/")[1].split("/")[0]
+            mine = getattr(self, "owned", {}).get(acc, set())
+            return {"titles": [{"npTitleId": t, "trophyTitles": [{"npCommunicationId": np}
+                                                               for np in [self.tid_np.get(t)] if np in mine]}
+                               for t in params["npTitleIds"].split(",")]}
+        if "/catalog/v2/titles/" in url:                  # Store: nur Produkte der eigenen Region
+            prefix = {"DE": "EP", "US": "UP", "JP": "JP", "HK": "HP"}[params["country"]]
+            return {"items": [{"id": 1, "titleIds": list(self.tid_np),
+                               "products": [{"id": f"{prefix}1234-{t}-GAME000000000000"}
+                                            for t, p in self.tid_store.items() if p == prefix]}]}
         if "/profile2" in url:
             online = url.split("/users/")[1].split("/")[0].lower()
             if online not in ACC:
@@ -283,6 +298,99 @@ def test_who_has_splits_versions(linked):
     assert "2 Zuschauer" in ask(linked, "!community") and "🏆 4 Platins" in ask(linked, "!community")
     out = ask(linked, "!psnrang")
     assert "Platins Platz 1" in out and "Level Platz 2" in out
+
+
+def test_who_has_splits_stacks(linked):
+    """Mehrere Listen auf derselben Plattform (GOTY, Regionen) getrennt zählen: eine andere
+    Edition beim Namen, gleichnamige Listen durchgezählt."""
+    def add(acc, np_id, name, platform, plat):
+        linked.archive.get(acc).titles.append(
+            {"np_id": np_id, "name": name, "platform": platform, "progress": 100 if plat else 10,
+             "earned": {"platinum": int(plat)}, "defined": {"platinum": 1}})
+    add("1001", "NPWR07000_00", "The Witcher 3: Wild Hunt", "PS4", True)
+    add("1002", "NPWR09000_00", "The Witcher 3: Wild Hunt – Game of the Year Edition", "PS4", True)
+    add("1002", "NPWR22000_00", "The Witcher 3: Wild Hunt – Complete Edition", "PS5", False)
+    out = ask(linked, "!hatplat witcher 3")
+    assert out == ("🏆 The Witcher 3: Wild Hunt platiniert · PS4: Zuschauer (1 von 1) · "
+                   "PS4 Game of the Year Edition: Lena (1 von 1) · PS5: noch niemand (1 gespielt)")
+    # Gleichnamige Listen (Regionen): Sony nennt keine Region, also durchzählen
+    add("1001", "NPWR05139_00", "Saints Row IV", "PS3", True)
+    add("1002", "NPWR04738_00", "Saints Row IV", "PS3", True)
+    add("1002", "NPWR05139_00", "Saints Row IV", "PS3", True)
+    out = ask(linked, "!hatplat saints row iv")
+    assert out == "🏆 Saints Row IV platiniert · PS3 Liste 1: Lena (1 von 1) · PS3 Liste 2: Lena, Zuschauer (2 von 2)"
+    assert "Liste" not in ask(linked, "!hatplat witcher 3 ps5")
+    # !dauer zählt alle Listen des Spiels mit
+    assert "noch niemand aus der Community platiniert" not in ask(linked, "!dauer witcher 3")
+
+
+def test_stack_regions_from_library_and_store(linked):
+    """Gleichnamige PS4-Listen: Region über Spielebibliothek, Zuordnung und Store (EU/NA),
+    dauerhaft gespeichert und nur einmal abgefragt."""
+    def add(acc, np_id, plat):
+        linked.archive.get(acc).titles.append(
+            {"np_id": np_id, "name": "The Witcher 3: Wild Hunt", "platform": "PS4", "progress": 100,
+             "earned": {"platinum": int(plat)}, "defined": {"platinum": 1}})
+    add("1001", "NPWR07000_00", True)
+    add("1002", "NPWR07001_00", True)
+    concept = {"titleIds": ["CUSA00527_00", "CUSA00654_00", "PPSA03456_00"]}
+    fake = linked.psn
+    fake.library = {"1001": [{"titleId": "CUSA00527_00", "name": "The Witcher 3: Wild Hunt", "concept": concept}],
+                    "1002": [{"titleId": "CUSA00654_00", "name": "The Witcher 3: Wild Hunt – Game of the Year "
+                                                                "Edition", "concept": concept}]}
+    fake.owned = {"1001": {"NPWR07000_00"}, "1002": {"NPWR07001_00"}}
+    fake.tid_np = {"CUSA00527_00": "NPWR07000_00", "CUSA00654_00": "NPWR07001_00", "PPSA03456_00": "NPWR22000_00"}
+    fake.tid_store = {"CUSA00527_00": "EP", "CUSA00654_00": "UP", "PPSA03456_00": "EP"}
+    n = len(fake.calls)
+    out = ask(linked, "!hatplat witcher 3")
+    assert out == "🏆 The Witcher 3: Wild Hunt platiniert · PS4 EU: Zuschauer (1 von 1) · PS4 NA: Lena (1 von 1)"
+    new = fake.calls[n:]
+    assert len(new) == 8 and sum("/catalog/" in c for c in new) == 4   # 2 Bibliotheken, 2 Zuordnungen, 4 Stores
+    n = len(fake.calls)
+    assert ask(linked, "!hat100% witcher 3").startswith("💯 The Witcher 3: Wild Hunt auf 100 % · PS4 EU: Zuschauer")
+    assert len(fake.calls) == n                                         # aus dem Speicher
+    # Übersteht einen Neustart
+    again = psnregion.Regions(linked.regions.path, lambda: fake)
+    assert again.region("NPWR07000_00") == "EU" and again.region("NPWR07001_00") == "NA"
+    # Zuschauer getrennt: seine Bibliothek ist weg, die Regionen der Listen bleiben
+    ask(linked, "!psn unlink", uid="7", name="Lena")
+    again = psnregion.Regions(linked.regions.path, lambda: fake)
+    assert "1002" not in again.libraries and again.region("NPWR07001_00") == "NA"
+
+
+def test_stack_regions_unknown_falls_back_to_numbers(linked):
+    """Bibliothek verborgen: weiter „Liste 1/2“, und nicht bei jeder Anfrage neu suchen."""
+    for acc, np_id in (("1001", "NPWR10000_00"), ("1002", "NPWR10001_00")):
+        linked.archive.get(acc).titles.append(
+            {"np_id": np_id, "name": "Stranded Deep", "platform": "PS4", "progress": 100,
+             "earned": {"platinum": 1}, "defined": {"platinum": 1}})
+
+    async def private(url, params=None):
+        linked.psn.calls.append(url)
+        raise psn.PSNPrivateError("privat")
+    linked.psn.get = private
+    assert "PS4 Liste 1: Zuschauer (1 von 1) · PS4 Liste 2: Lena" in ask(linked, "!hatplat stranded deep")
+    n = len(linked.psn.calls)
+    ask(linked, "!hatplat stranded deep")
+    assert len(linked.psn.calls) == n
+
+
+def test_stack_labels_mix_region_and_numbers():
+    ts = [{"np_id": f"NP{i}", "name": "Fall Guys", "platform": "PS4"} for i in range(4)]
+    labels = community.stack_labels(ts, {"NP0": "EU", "NP1": "NA", "NP2": "EU/NA"})
+    assert list(labels.values()) == ["PS4 EU", "PS4 EU/NA", "PS4 NA", "PS4 Liste 1"]
+    labels = community.stack_labels(ts[:2], {"NP0": "EU", "NP1": "EU"})   # gleiche Region: durchzählen
+    assert list(labels.values()) == ["PS4 Liste 1", "PS4 Liste 2"]
+
+
+def test_who_has_many_stacks_fit_in_chat(linked):
+    for i in range(30):
+        linked.archive.get("1001").titles.append(
+            {"np_id": f"NPWR{20000 + i}_00", "name": "Fall Guys", "platform": "PS4", "progress": 50,
+             "earned": {"platinum": int(i == 7)}, "defined": {"platinum": 1}})
+    out = ask(linked, "!hatplat fall guys")
+    assert len(out) <= community.CHAT_MAX
+    assert out == ("🏆 Fall Guys platiniert · PS4 Liste 8: Zuschauer (1 von 1) · noch niemand auf 29 weiteren Listen")
 
 
 def test_rarity(linked):
@@ -492,7 +600,32 @@ def test_game_database_decides_which_game(linked):
     linked.archive.get("1002").titles = [t for t in linked.archive.get("1002").titles if "ORTNITE" not in t["name"]]
     assert ask(linked, "!hatplat fortnight") == "Niemand aus der Community hat Fortnite gespielt."
 
+    # Sony nennt manche Listen „SSX-TROPHÄENSET“ (echter Fall aus dem Chat): das ist trotzdem SSX
+    answers["ssx"] = [{"name": "SSX", "names": ["SSX", "SSX: Deadly Descents"], "year": 2012, "popularity": 50}]
+    add("1002", "NPWR02503_00", "SSX-TROPHÄENSET", "PS3")
+    assert ask(linked, "!hatplat ssx") == "🏆 SSX (PS3) platiniert: Lena (1 von 1 Spieler aus der Community)"
+    add("1001", "NPWR02100_00", "SSX", "PS3", plat=False)
+    assert ask(linked, "!hatplat ssx") == ("🏆 SSX platiniert · PS3 Liste 1: noch niemand (1 gespielt) · "
+                                           "PS3 Liste 2: Lena (1 von 1)")
+
     async def down(q):
         return None
     linked.igdb.search = down                    # IGDB nicht erreichbar: alte Suche
     assert "Skyrim (PS3) platiniert" in ask(linked, "!hatplat skyrim")
+
+
+def test_region_mapping_skips_ids_without_trophies(tmp_path):
+    """Sony lehnt die ganze Zuordnung ab, wenn eine Spiel-ID keine Trophäen hat, und nennt sie."""
+    calls = []
+
+    class Client:
+        async def get(self, url, params=None):
+            ids = params["npTitleIds"].split(",")
+            calls.append(ids)
+            if "CUSA00002_00" in ids:
+                raise psn.PSNNotFound("Resource not found (npTitleId='CUSA00002_00')")
+            return {"titles": [{"npTitleId": t, "trophyTitles": [{"npCommunicationId": "NPWR1_00"}]} for t in ids]}
+    r = psnregion.Regions(str(tmp_path / "r.json"), lambda: Client())
+    run(r._map("1", ["CUSA00001_00", "CUSA00002_00", "CUSA00003_00"]))
+    assert calls == [["CUSA00001_00", "CUSA00002_00", "CUSA00003_00"], ["CUSA00001_00", "CUSA00003_00"]]
+    assert set(r.titles) == {"CUSA00001_00", "CUSA00003_00"} and r.no_trophies == {"CUSA00002_00"}

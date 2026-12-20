@@ -52,7 +52,7 @@ Everything is set up and controlled in a **local web dashboard**. You never edit
 ## 🚀 Quick start
 
 - **Windows:** download `Tally-Setup-<version>.exe` from the
-  [latest release](https://github.com/ELYXAN/votebot/releases/latest) and run it. No Python needed.
+  [latest release](https://github.com/ELYXAN/tally-releases/releases/latest) and run it. No Python needed.
 - **Linux / macOS** (needs [Python 3](https://www.python.org/downloads/); tests and the Windows build use 3.13):
 
   ```bash
@@ -157,10 +157,17 @@ Viewers link their PSN account once with `!psn link <PSN name>`. After that they
 with more than 30 commands (see [Chat commands](#-chat-commands)). Some highlights:
 
 - `!hatplat <game>` / `!hat100% <game>`: who in the community has platinumed or 100 %-completed a game,
-  separately for each version (PS3, PS4, remaster …). Tally uses the **IGDB game database** to tell what game
+  separately for each version (PS3, PS4, remaster …) and each trophy list (stack). For PS4/PS5 stacks Tally
+  finds the region (EU, NA, JP, Asia) from the viewer's game library and the PlayStation Store; PS3/Vita stacks
+  and delisted games are numbered ("Liste 1", "Liste 2"). Tally uses the **IGDB game database** to tell what game
   is meant ("skyrim" = "The Elder Scrolls V: Skyrim", "need for speed 2015"), so similar-sounding names don't
   produce wrong answers.
 - `!dauer <game>`: how long the community needed for the platinum.
+- `!platinfo <game>` / `!100info <game>`: how hard the platinum and 100 % are. Difficulty (1–10), hours and
+  playthroughs come from trophy guides (PSNProfiles, PowerPyx, PlayStationTrophies, Knoef …) as collected by the
+  [PSNP+](https://psnp-plus.huskycode.dev/) userscript; Tally checks for a new version once a day. `!100info` lists
+  every DLC separately and warns when a DLC is harder than the platinum. Guide names are English, so English game
+  names work best.
 - `!streak`, `!rekordtag`, `!nostalgie`, `!platnummer 100`: stats that come from a **trophy archive** Tally
   builds for each linked viewer in the background.
 - **Live announcements:** during the stream Tally checks the viewers who are active in chat and announces
@@ -300,6 +307,8 @@ Most commands also take `@viewer` or a PSN ID to look at someone else. Periods a
 | `!seltenheit [game]` | Average rarity of a game's trophies |
 | `!hatplat <game> [PS3\|PS4\|PS5\|Vita]` | Who in the community platinumed the game, per version |
 | `!hat100% <game> [PS3\|PS4\|PS5\|Vita]` | Who in the community completed the game to 100 %, DLC included |
+| `!platinfo [game]` | How hard the platinum is: difficulty 1–10, hours and playthroughs from trophy guides |
+| `!100info [game]` | How hard 100 % is: difficulty and hours for the platinum and each DLC separately |
 | `!dauer [game]` | How long the community needed for the platinum |
 | `!psntop` | Ranking of linked viewers by platinums |
 | `!community` | Totals across all linked viewers |
@@ -375,6 +384,8 @@ Everything stays **on your computer**, in the data folder (Windows: `%APPDATA%\T
 |---|---|
 | `config.json`, `service_account.json`, `app_credentials.json` | Settings and **credentials** (Twitch tokens, PSN sign-in, API keys) |
 | `psn_links.json`, `psn_archive/` | Linked PSN accounts and their trophy archives |
+| `psn_guides.json` | Trophy guide ratings (difficulty, hours) from the PSNP+ guide collection, checked daily |
+| `psn_regions.json` | Regions of PS4/PS5 trophy lists (stacks), with the game libraries used to find them |
 | `sessions.json`, `unmatched.json`, `suggestions.json`, `birthdays.json`, `deaths.json` | History, unrecognised inputs, suggestions, birthdays, death counter |
 | `backups/`, `gamelist_backups/` | Backups of the sheet and of Tally's own vote list |
 | `tally.log` | Log file (Windows) |
@@ -430,6 +441,8 @@ votebot/
   tracker.py        Trophy tracker (polling loop, PS3 ticks, overlay data)
   community.py      PSN community: chat commands, links, live announcements
   psnarchive.py     Trophy archive of linked viewers
+  psnregion.py      Regions (EU/NA/JP/Asia) of PS4/PS5 trophy list stacks
+  psnguides.py      Guide difficulty and hours for !platinfo / !100info (PSNP+ guide collection)
   igdb.py           IGDB game database: which game does a PSN command mean
   alerts.py         Vote alerts for the OBS overlay (colour, rarity)
   deaths.py         Death counter (per game, session, automatic detection)
