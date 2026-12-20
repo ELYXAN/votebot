@@ -1351,7 +1351,8 @@ class PSNCommunity:
         ohne Spiel das Stream-Spiel. Kostet keine PSN-Anfrage."""
         await self.guides.ensure()
         names, query, hits, _ = await self._game_names(arg, cmd)
-        return self.guides.find(names), query, hits
+        platforms = {p for t in hits for p in psn.platforms(t.get("platform"))}
+        return self.guides.find(names, platforms), query, hits
 
     async def _game_names(self, arg: str, cmd: str) -> tuple[list[str], str, list[dict], str | None]:
         """Namen, unter denen das Spiel aus ``arg`` (ohne: das Stream-Spiel) in englischen
@@ -1415,6 +1416,12 @@ class PSNCommunity:
             out.append(plural(n, "Durchgang", "Durchgänge"))
         return " · ".join(x for x in out if x)
 
+    def _dlc_guide(self, gg: psnguides.GameGuides) -> str:
+        """Antwort, wenn direkt nach einem DLC gefragt wurde (DLCs haben keine eigene Platin)."""
+        out = (f"🧩 {gg.name} (DLC): Schwierigkeit {self._guide_part(gg.base)}"
+               f" ({plural(len(gg.base), 'Guide', 'Guides')} via PSNP+)")
+        return out if len(out) <= CHAT_MAX else out[:CHAT_MAX - 1] + "…"
+
     async def cmd_platinfo(self, arg: str, event: dict) -> str:
         try:
             gg, query, hits = await self._guide_game(arg, "platinfo")
@@ -1422,6 +1429,8 @@ class PSNCommunity:
             return str(e)
         if not gg:
             return self._guide_missing(query)
+        if gg.dlc:
+            return self._dlc_guide(gg)
         out = f"🏆 {gg.name} – Platin: Schwierigkeit {self._guide_part(gg.base)}"
         plat, _ = self._rates(hits)
         if plat is not None:
@@ -1438,6 +1447,8 @@ class PSNCommunity:
             return str(e)
         if not gg:
             return self._guide_missing(query)
+        if gg.dlc:
+            return self._dlc_guide(gg)
         _, rare = self._rates(hits)
         tail = f" · höchstens {pct(rare)} haben alles" if rare is not None else ""
         if not gg.dlcs:

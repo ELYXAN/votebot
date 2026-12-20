@@ -1,0 +1,2134 @@
+# Englische Texte für das Dashboard: deutsch<TAB>englisch. Danach: python tools/build_i18n.py
+"{}" ist raus (war Platz #{} mit {} Votes).	"{}" is out (was #{} with {} votes).
+"{}" ist zurück (Platz #{}).	"{}" is back (#{}).
+(mehrere mit Komma trennen)	(separate several with commas)
+(nicht gesetzt)	(not set)
+, und Tally gibt im Chat Bescheid	, and Tally lets the chat know
+. Bis dahin läuft alles andere normal, nur Votes zählen noch nicht (eingelöste Vote-Belohnungen erstattet Tally).	. Until then everything else works as usual, only votes don't count yet (Tally refunds redeemed vote rewards).
+: verbinde ein	: connect a
+Ab sofort zählen Votes wieder einfach. Das Ende wird im Chat angekündigt.	Votes count single again from now on. The end is announced in chat.
+Abbrechen	Cancel
+Abgedreht	Recorded
+Abgelehnt. Die Punkte konnten nicht erstattet werden (Einlösung bei Twitch nicht mehr offen).	Rejected. The points could not be refunded (the redemption is no longer open on Twitch).
+Ablehnen	Reject
+AI-Einstellungen gespeichert.	AI settings saved.
+Aktiv	Active
+Alle Votes und Spiele seitdem gehen verloren.\n\nDer aktuelle Stand wird vorher gesichert, du kannst also zurück.	All votes and games since then will be lost.\n\nThe current state is backed up first, so you can go back.
+Alle {} anzeigen	Show all {}
+Alle {} Sessions anzeigen	Show all {} sessions
+Alle {} Sicherungen anzeigen	Show all {} backups
+Alles bereit – Tally zählt mit, sobald die ersten Votes reinkommen.	All set – Tally starts counting as soon as the first votes come in.
+Alles erkannt. Hier landen Eingaben, zu denen kein Spiel passt.	Everything recognized. Inputs that match no game end up here.
+als Nächstes	next
+Als Spiel aufnehmen	Add as game
+Auf geht’s! Mal sehen, welches Spiel sich heute nach oben kämpft.	Here we go! Let's see which game fights its way to the top today.
+Ausführliches Log ausgeschaltet.	Verbose log turned off.
+Ausführliches Log eingeschaltet.	Verbose log turned on.
+Belohnungen	Rewards
+Bereinigen	Clean up
+Bereit für den Stream? Der Chat ist bestimmt schon gespannt.	Ready for the stream? Chat is surely excited already.
+Besprochene Spiele	Games discussed
+Bitte ein Datum wählen.	Please pick a date.
+Bitte ein Spiel auswählen.	Please pick a game.
+Bot konnte nicht gestoppt werden	Bot could not be stopped
+Bot konnte nicht starten	Bot could not start
+Buchung löschen	Delete booking
+Buchung löschen?	Delete booking?
+Buchung von {} gelöscht.	Booking by {} deleted.
+Das Dashboard schließt sich, der Bot stoppt und Votes werden nicht mehr gezählt.\n\n{}	The dashboard closes, the bot stops and votes are no longer counted.\n\n{}
+Das Setup ersetzt die Programmdateien …	The installer is replacing the program files …
+Das Spiel verschwindet aus der Abstimmung und wird in die Hall of Fame eingetragen. Zurückholen ist jederzeit möglich.	The game leaves the vote and is added to the Hall of Fame. You can bring it back at any time.
+Dashboard	Dashboard
+Datum der Folge	Episode date
+Dein Stream ist gerade live auf Twitch.	Your stream is live on Twitch right now.
+Dein Stream ist gerade nicht live.	Your stream is not live right now.
+Der Abend gehört dir – Zeit für ein paar richtig gute Votes.	The evening is yours – time for some really good votes.
+Der Bot wird dabei gestoppt, die Session-Statistik beginnt neu. Einstellungen bleiben erhalten.	This stops the bot and restarts the session statistics. Settings are kept.
+Die Buchung von {} (PSN: {}) wird aus der Trophy-Hour-Liste gelöscht.\n\nDie Kanalpunkte werden dabei nicht erstattet.	The booking by {} (PSN: {}) will be deleted from the Trophy Hour list.\n\nThe channel points are not refunded.
+Die Folge mit {} gilt wieder als offen. Datum und besprochene Spiele werden aus der Zeile gelöscht.	The episode with {} counts as open again. Date and discussed games are removed from the row.
+Die Kanalpunkte wurden zurückgegeben. Zuordnen zählt keine Votes nach.	The channel points were refunded. Assigning won't add the votes afterwards.
+Die PSN-Anmeldung von {} {}. Einmal erneuern dauert etwa eine halbe Minute.	The PSN sign-in of {} {}. Renewing it takes about half a minute.
+Die Punkte für „{}“ werden im Sheet wieder abgezogen. Die Kanalpunkte bekommt der Zuschauer nicht zurück.	The points for “{}” are subtracted in the sheet again. The viewer does not get the channel points back.
+Die Session verschwindet aus dem Verlauf. Die Votes im Sheet bleiben unverändert.	The session is removed from the history. The votes in the sheet stay unchanged.
+Du bist live – der Chat wartet schon auf die ersten Votes.	You're live – chat is already waiting for the first votes.
+Du hast die neueste Version ({}).	You have the latest version ({}).
+Echtzeit-Verbindung steht gerade nicht. Votes werden alle 2 Sekunden abgefragt.	Real-time connection is down right now. Votes are polled every 2 seconds.
+Einlöser und PSN-ID ausfüllen.	Fill in redeemer and PSN ID.
+Eintrag löschen	Delete entry
+Episch	Epic
+Event läuft und wurde im Chat angekündigt.	Event is running and was announced in chat.
+Fertig: Tally {} läuft. Seite wird neu geladen …	Done: Tally {} is running. Reloading the page …
+Folge mit {} am {} eingetragen.	Episode with {} on {} saved.
+Früh dran heute – der Kaffee ist hoffentlich schon fertig.	Early today – hopefully the coffee is ready.
+für	for
+Für diese Folge ist kein besprochenes Spiel eingetragen.	No discussed game is saved for this episode.
+für Tally. Unter	for Tally. Under
+Für Votes braucht Tally eine	For votes, Tally needs a
+Gestoppt	Stopped
+Gute Votes heute! Behalte hier im Blick, wer gerade aufholt.	Good votes today! Keep an eye on who is catching up.
+Guten Abend! Perfekte Zeit für einen Stream voller Votes.	Good evening! Perfect time for a stream full of votes.
+Guten Morgen! Schön, dass du schon so früh vorbeischaust.	Good morning! Nice of you to drop by so early.
+Hallo! Schön, dich zu sehen – hier ist dein aktueller Überblick.	Hello! Good to see you – here's your current overview.
+Hey! Alles bereit für später, oder gibt’s noch etwas vorzubereiten?	Hey! All set for later, or is there something left to prepare?
+Häufig	Common
+Im Schnitt {} Punkte pro Einlösung · {} Punkte: {}	On average {} points per redemption · {} points: {}
+Im Vergleich zum Durchschnitt der letzten {} ({} Votes)	Compared to the average of the last {} ({} votes)
+ist abgelaufen	has expired
+ist neu. Ähnlich: {}.	is new. Similar: {}.
+Jede Einlösung erscheint hier sofort mit Uhrzeit.	Every redemption shows up here right away with its time.
+Jetzt aktualisieren	Update now
+Kein Blatt „{}“ in der Mappe. Lege ein Tabellenblatt mit diesem Namen an, mit den Spalten Einlöser, PSN ID, Folgennummer, Datum der Folge und zuletzt besprochenes Game.	No sheet “{}” in the spreadsheet. Create a sheet with this name and the columns Einlöser, PSN ID, Folgennummer, Datum der Folge and zuletzt besprochenes Game.
+keine Kanalpunkte-Belohnung	no channel points reward
+Keine laufende Session	No session running
+Keine offenen Buchungen.	No open bookings.
+Keine offenen Vorschläge.	No open suggestions.
+Keine Sessions in diesem Zeitraum.	No sessions in this period.
+Keine Sessions {}.	No sessions {}.
+Keine Spiele geladen	No games loaded
+Konnte gerade nicht geladen werden.	Couldn't be loaded right now.
+Lass die Votes rollen! Jede Einlösung erscheint hier sofort.	Let the votes roll! Every redemption shows up here right away.
+Legendär	Legendary
+legst du neue an oder lässt deine bestehenden mitzählen.	you create new ones or let your existing ones count.
+Live	Live
+Los geht’s! Deine Community hat bestimmt schon fleißig gevotet.	Let's go! Your community has surely been voting busily.
+läuft heute ab	expires today
+läuft in {} Tagen ab	expires in {} days
+läuft morgen ab	expires tomorrow
+Löschen	Delete
+Mit seinen Votes zurück in die Abstimmung	Back into the vote with its votes
+Moin! Ein guter Moment, um alles für den nächsten Stream vorzubereiten.	Hi there! A good moment to get everything ready for the next stream.
+Na, was steht heute an? Die Rangliste wartet schon auf dich.	So, what's up today? The leaderboard is waiting for you.
+Nachtschicht! Ein letzter Blick auf die Rangliste vor dem Schlafen?	Night shift! One last look at the leaderboard before bed?
+Namen prüfen und ergänzen, dann „Zum Sheet hinzufügen“. „{}“ wird danach automatisch zugeordnet.	Check and complete the name, then “Add to sheet”. “{}” is then assigned automatically.
+Neues Spiel	New game
+Nicht geändert	Not changed
+Noch eine Runde vor dem Schlafengehen? Tally ist jedenfalls noch wach.	One more round before bed? Tally is still awake, anyway.
+Noch keine Folge eingetragen.	No episode saved yet.
+Noch keine Sicherung. Die erste entsteht beim ersten Vote des Tages.	No backup yet. The first one is made with the first vote of the day.
+Noch keine Spiele eingetragen.	No games added yet.
+Noch keine Spiele mit Votes.	No games with votes yet.
+Noch keine Votes in dieser Session.	No votes in this session yet.
+Noch wach? Dann lass uns schauen, was die Votes heute gemacht haben.	Still up? Then let's see what the votes did today.
+Noch zählt	So far,
+oder nutze Tallys eigene Liste unter	or use Tally's own list under
+Offline	Offline
+ohne Spiel	without game
+Ohne Spiel speichern?	Save without a game?
+Pausiert	Paused
+Plattform	Platform
+Prüfung nicht möglich: {}	Check not possible: {}
+Punkte wurden nicht erstattet. Beim Zuordnen zählen diese Votes nachträglich.	Points were not refunded. When assigned, these votes count afterwards.
+Random Vote: „von“ darf nicht größer als „bis“ sein.	Random Vote: “from” must not be larger than “to”.
+Rückgängig	Undo
+rückgängig	undo
+Schön, dich zu sehen – lass uns schauen, wie die Votes stehen.	Good to see you – let's see how the votes are doing.
+Schönen Abend! Mal sehen, welches Spiel heute die meisten Votes holt.	Have a nice evening! Let's see which game gets the most votes today.
+Schönen Freitag! Der perfekte Abend für einen langen Stream.	Happy Friday! The perfect evening for a long stream.
+Schönen Nachmittag! Zeit, schon mal einen Blick auf die Votes zu werfen.	Good afternoon! Time to take a first look at the votes.
+Schönes Wochenende! Endlich Zeit für eine ausgiebige Session.	Happy weekend! Finally time for a long session.
+Selten	Rare
+Session	Session
+Session löschen	Delete session
+Session löschen?	Delete session?
+Session zurücksetzen?	Reset session?
+Session-Votes, Verteilung und Zähler beginnen wieder bei null. Die Votes im Sheet bleiben unverändert.	Session votes, distribution and counters start from zero again. The votes in the sheet stay unchanged.
+Sheet auf den Stand vom {} zurücksetzen?	Reset the sheet to the state of {}?
+Speichern	Save
+Spiel steht nicht mehr im Sheet	Game is no longer in the sheet
+Spiel zum Zuordnen	Game to assign
+Spiele	Games
+Spiele mit Votes	Games with votes
+Spielname	Game name
+Späte Runde heute? Die Nachtschicht hat oft die treuesten Zuschauer.	Late round today? The night shift often has the most loyal viewers.
+Starten	Start
+Stoppen	Stop
+Stream ist offline – Tally stoppt in {} Min.	Stream is offline – Tally stops in {} min.
+Stumm	Muted
+Tally beendet sich, das Setup übernimmt …	Tally is quitting, the installer takes over …
+Tally konnte nicht beendet werden	Tally could not be quit
+Tally lädt das Setup von GitHub, prüft es und startet danach neu. Das dauert etwa eine Minute.\n\n	Tally downloads the installer from GitHub, verifies it and then restarts. This takes about a minute.\n\n
+Tally läuft als Dienst. Wieder starten mit: systemctl --user start votebot	Tally runs as a service. Start it again with: systemctl --user start votebot
+Tally {} ist verfügbar	Tally {} is available
+Tally {} ist verfügbar.	Tally {} is available.
+Tally {} jetzt installieren?	Install Tally {} now?
+Top-Spiele	Top games
+Top-Voter	Top voters
+Trotzdem speichern	Save anyway
+Twitch nicht erreichbar: {}	Twitch not reachable: {}
+Twitch-Kanal	Twitch channel
+Umbuchen	Move
+Ungewöhnlich	Uncommon
+Verwerfen	Discard
+Viel Spaß beim Stream! Tally zählt jeden Vote live für dich mit.	Have fun streaming! Tally counts every vote live for you.
+Vorgeschlagen als kurzes Spiel, eingetragen sind aber {} Stunden.	Suggested as a short game, but {} hours are entered.
+Vote für "{}" (+{}) eingereiht.	Vote for "{}" (+{}) queued.
+Vote zurücknehmen?	Take back vote?
+Vote-Liste	Vote list
+Voter	Voters
+Votes	Votes
+Votes je {} Minuten	Votes per {} minutes
+Votes kommen in Echtzeit über Twitch EventSub an.	Votes arrive in real time via Twitch EventSub.
+Was ist neu?	What's new?
+Was zocken wir als Nächstes? Die Rangliste hat da so eine Idee.	What are we playing next? The leaderboard has an idea.
+Weniger	Less
+Wieder starten mit: python run.py	Start again with: python run.py
+Wieder starten über das Startmenü oder die Desktop-Verknüpfung.	Start again from the Start menu or the desktop shortcut.
+Wiederhergestellt: {} Spiele, {} Votes.	Restored: {} games, {} votes.
+Wiederherstellen	Restore
+Willkommen zurück! Hier ist alles, was seit dem letzten Mal passiert ist.	Welcome back! Here's everything that happened since last time.
+Wird eingetragen…	Saving…
+Wirklich ein kurzes Spiel?	Really a short game?
+wurde noch nicht besprochen.	hasn't been discussed yet.
+wurde schon besprochen{}, zuletzt am {} mit {}.	has been discussed before{}, last on {} with {}.
+Wähle oben einen längeren Zeitraum.	Choose a longer period above.
+Zeilen ohne gültigen Spielnamen und ohne Votes werden aus dem Google Sheet entfernt.\n\nZeilen mit Votes bleiben stehen.	Rows without a valid game name and without votes are removed from the Google Sheet.\n\nRows with votes stay.
+Zuordnen	Assign
+Zurück in die Abstimmung?	Back into the vote?
+Zurück in die Warteschlange	Back into the queue
+Zurück in die Warteschlange?	Back into the queue?
+Zurückholen	Bring back
+Zurücknehmen	Take back
+Zurücksetzen	Reset
+Zurücksetzen fehlgeschlagen	Reset failed
+{} Dieses Fenster kann geschlossen werden.	{} You can close this window.
+{} in das Feld übernehmen	Put {} into the field
+{} ist eingetragen ({}. Folge, Platz {}).	{} is booked (episode {}, position {}).
+{} Punkte bei "{}" zurückgenommen.	{} points taken back from "{}".
+{} Punkte von "{}" auf "{}" umgebucht (jetzt Platz #{}).	{} points moved from "{}" to "{}" (now #{}).
+{} steht wieder in der Warteschlange.	{} is back in the queue.
+{} · {} Spiele · {} Votes	{} · {} games · {} votes
+· klicken zum Ändern	· click to change
+· neu: {}	· new: {}
+· Prüfsumme wird geprüft …	· verifying checksum …
+· Prüfung nicht möglich	· check not possible
+· wird geladen … {} %	· downloading … {} %
+· zuletzt geprüft	· last checked
+Ähnlich in der Liste:	Similar in the list:
+ältere Eingabe	older input
+– Sheet mit {} geteilt?	– sheet shared with {}?
+„{}“ ist jetzt in der Voting-Liste.	“{}” is now in the vote list.
+„{}“ kommt mit seinen Votes zurück in die Voting-Liste.	“{}” comes back into the vote list with its votes.
+„{}“ von {} wird nicht aufgenommen. Die Kanalpunkte werden erstattet{}.	“{}” by {} is not added. The channel points are refunded{}.
+„{}“ wurde noch in keiner Folge besprochen.	“{}” hasn't been discussed in any episode yet.
+„{}“ zählt künftig für "{}".	“{}” counts for "{}" from now on.
+✓ Verbunden mit "{}".	✓ Connected to "{}".
+Bronze	Bronze
+Der Verlauf beginnt mit dem ersten Vote.	The history starts with the first vote.
+Die meistgevoteten Spiele des Streams erscheinen hier.	The stream's most voted games appear here.
+Gold	Gold
+Hier siehst du, welche Belohnungen eingelöst werden.	Here you see which rewards are being redeemed.
+je {} Minuten	per {} minutes
+jetzt	now
+Mit dem ersten Vote einer Session wächst hier die Kurve.	The curve grows here with a session's first vote.
+Noch kein Verlauf	No history yet
+Noch keine Daten.	No data yet.
+Noch keine Sessions.	No sessions yet.
+Noch keine Voter in dieser Session.	No voters in this session yet.
+Noch keine Votes im Sheet.	No votes in the sheet yet.
+Platin	Platinum
+Silber	Silver
+Sobald Spiele Votes haben, steht hier die Rangliste.	Once games have votes, the leaderboard shows up here.
+Vote	Vote
+Wer einlöst, landet hier mit Votes und Spielen.	Whoever redeems shows up here with votes and games.
+{} Votes · {} Einlösungen · {} Voter	{} votes · {} redemptions · {} voters
+{} Votes · {} Einlösung{}	{} votes · {} redemption{}
+Abo	Sub
+Ausgeblendet im Overlay	Hidden in the overlay
+Mod	Mod
+Streamer	Streamer
+, lege sie hier neu mit Tally an: Twitch erlaubt nur der Anwendung, die eine Belohnung angelegt hat, Einlösungen zu bestätigen oder Punkte zu erstatten. Hat die alte denselben Namen, benenne sie auf Twitch vorher um oder lösche sie.	, create it again here with Tally: Twitch only lets the application that created a reward confirm redemptions or refund points. If the old one has the same name, rename or delete it on Twitch first.
+Auf Twitch anlegen	Create on Twitch
+Auf Twitch öffnen →	Open on Twitch →
+Aufnehmen	Add
+Automatische Erkennung läuft	Automatic detection running
+Bei jeder Einlösung wird neu gewürfelt, der Chat zeigt die gewürfelten Punkte an. Den Bereich legst du unter	Every redemption rolls again, the chat shows the rolled points. You set the range under
+Belohnung „{}“ auf Twitch angelegt und mit Tally verknüpft.	Reward “{}” created on Twitch and linked to Tally.
+Beta	Beta
+Bucht eine Trophy-Hour-Folge	Books a Trophy Hour episode
+Buchungen in der Warteschlange	Bookings in the queue
+Das hat nicht geklappt	That didn't work
+Discord	Discord
+ein. Mit Automatik legt Tally die Belohnung ausgeblendet an und zeigt sie erst am Adventssonntag.	. With automatic mode Tally creates the reward hidden and only shows it on Advent Sunday.
+Einrichtung	Setup
+Einstellungen	Settings
+Einstellungen → Allgemein → Random Vote	Settings → General → Random Vote
+Einträge filtern	Filter entries
+Erhöhen	Increase
+erstattet die Kanalpunkte.	refunds the channel points.
+Gewicht (zählt als … Votes)	Weight (counts as … votes)
+Gib deine PSN-ID ein. Du kommst in die Warteschlange für die Trophy Hour.	Enter your PSN ID. You'll join the queue for the Trophy Hour.
+höchstens {}× pro Stream (insgesamt)	at most {}× per stream (in total)
+höchstens {}× pro Stream, je Zuschauer {}×	at most {}× per stream, {}× per viewer
+Kein Treffer	No match
+Live-Chat	Live chat
+Live-Log	Live log
+Name auf Twitch	Name on Twitch
+Neue Version verfügbar	New version available
+Neue Warnungen oder Fehler	New warnings or errors
+Offene Events und nicht erkannte Eingaben	Open events and unrecognized inputs
+Offene Spielvorschläge	Open game suggestions
+Pro Zuschauer und Stream	Per viewer and stream
+Random Vote (zufällige Punkte)	Random Vote (random points)
+Sie wurden von Hand oder mit einer anderen Anwendung angelegt. Für normale Kanal-Belohnungen (z. B. „Hydrate“) ist das egal, sie funktionieren wie bisher.	They were created by hand or with another application. For normal channel rewards (e.g. “Hydrate”) this doesn't matter, they work as before.
+Soll eine davon für Tally zählen	If one of them should count for Tally
+Spiele → Vorschläge	Games → Suggestions
+Spielname eingeben. Am Adventssonntag zählt dein Vote mehrfach!	Enter a game name. On Advent Sunday your vote counts several times!
+Spielname eingeben. Dein Vote zählt eine zufällige Anzahl Punkte!	Enter a game name. Your vote counts a random number of points!
+Spielvorschlag (kurzes Spiel), wird von dir geprüft	Game suggestion (short game), reviewed by you
+Spielvorschlag (längeres Spiel), wird von dir geprüft	Game suggestion (longer game), reviewed by you
+Tally meldet sich nicht zurück. Bitte Tally von Hand starten und die Seite neu laden.	Tally isn't responding. Please start Tally by hand and reload the page.
+Tracking läuft	Tracking running
+Trophy-Tracker	Trophy Tracker
+trägt das Spiel mit 0 Votes ein,	adds the game with 0 votes,
+Typ	Type
+Verlauf	History
+Verringern	Decrease
+Vorschlag Platin Playlist (kurzes Spiel)	Platinum playlist suggestion (short game)
+Vorschlag Platin Playlist (längeres Spiel)	Platinum playlist suggestion (longer game)
+Vote (zählt ins Sheet)	Vote (counts in the sheet)
+Weihnachtsvote	Christmas vote
+Weihnachtsvote (zählt an den Adventssonntagen)	Christmas vote (counts on Advent Sundays)
+Weihnachtsvote, zählt an den Adventssonntagen	Christmas vote, counts on Advent Sundays
+Welches kurze Spiel (bis ca. 15 Stunden) soll in die Platin Playlist? Der Streamer prüft deinen Vorschlag, bei Ablehnung gibt es die Punkte zurück.	Which short game (up to about 15 hours) should go into the platinum playlist? The streamer reviews your suggestion, you get the points back if it's rejected.
+Welches Spiel soll in die Platin Playlist? Der Streamer prüft deinen Vorschlag, bei Ablehnung gibt es die Punkte zurück.	Which game should go into the platinum playlist? The streamer reviews your suggestion, you get the points back if it's rejected.
+Wie oft die Belohnung pro Stream eingelöst werden kann. Leer lassen = unbegrenzt. Twitch setzt die Grenze durch; ändern kannst du sie später jederzeit bei der verknüpften Belohnung.	How often the reward can be redeemed per stream. Leave empty = unlimited. Twitch enforces the limit; you can change it later at any time on the linked reward.
+Wie oft jeder Zuschauer pro Stream einlösen kann (leer = unbegrenzt)	How often each viewer can redeem per stream (empty = unlimited)
+Wie oft pro Stream insgesamt einlösbar (leer = unbegrenzt)	How often it can be redeemed per stream in total (empty = unlimited)
+Zufällige Punkte	Random points
+Zuschauer geben beim Einlösen ihre PSN-ID ein. Tally trägt die Buchung in das Blatt „Trophy Hour Liste“ ein und nennt im Chat den Platz in der Warteschlange.	Viewers enter their PSN ID when redeeming. Tally writes the booking to the sheet “Trophy Hour Liste” and posts the queue position in chat.
+Zuschauer geben einen Spielnamen ein. Der Vorschlag landet unter	Viewers enter a game name. The suggestion lands under
+Zuschauer stellen beim Einlösen eine Frage, der AI-Bot antwortet im Chat. Braucht einen OpenAI-Key (Einstellungen → AI-Chat).	Viewers ask a question when redeeming, the AI bot answers in chat. Needs an OpenAI key (Settings → AI chat).
+Zählt nur an den vier Adventssonntagen, von Advent zu Advent mehr Votes. Punkte und Automatik stellst du unter	Counts only on the four Advent Sundays, more votes each Advent. You set points and automatic mode under
+{} auf deinem Kanal stammen nicht von Tally	{} on your channel weren't created by Tally
+{}× / Stream, {}× / Zuschauer	{}× / stream, {}× / viewer
+{}× / Zuschauer	{}× / viewer
+{}× pro Zuschauer und Stream	{}× per viewer and stream
+!fortschritt Spiel	!fortschritt game
+(gerade {}: {} von {})	(currently {}: {} of {})
+, dazu {} mit je {}	, plus {} with {} each
+. Fertig in {} (geschätzt, Zuschauer werden der Reihe nach geladen).	. Done in {} (estimated, viewers are loaded one after another).
+. Solange du offline bist, lädt das Konto des Trophy-Trackers mit.	. While you're offline, the Trophy Tracker's account helps loading.
+1 verknüpfter Zuschauer ist	1 linked viewer is
+1 Verknüpfung wartet	1 link waiting
+1 Zuschauer	1 viewer
+Aktiv · {} im Chat	Active · {} in chat
+Alle Abfragen der Zuschauer laufen über {}. Dein Trophy-Tracker	All viewer requests go through {}. Your Trophy Tracker
+Alles aktuell. Danach lädt Tally nur noch Spiele mit neuen Trophäen.	All up to date. From now on Tally only loads games with new trophies.
+Anzahl der Platins und die letzte Platin mit Datum und Seltenheit.	Number of platinums and the latest platinum with date and rarity.
+Archiv	Archive
+auf freie PSN-Anfragen. Tally erledigt sie der Reihe nach und sagt im Chat Bescheid:	for free PSN requests. Tally handles them in order and lets the chat know:
+Ausgeschaltet	Turned off
+Bitte den kopierten Inhalt der Token-Seite einfügen.	Please paste the copied content of the token page.
+Braucht das Trophäen-Archiv: nur für verknüpfte Zuschauer	Needs the trophy archive: only for linked viewers
+Die Community teilt sich das Konto mit dem Trophy-Tracker. Die letzten {} Anfragen (gestreift) bleiben immer für den Tracker frei.	The community shares the account with the Trophy Tracker. The last {} requests (striped) are always kept free for the tracker.
+Die drei zuletzt verdienten Trophäen mit Seltenheit. Kostet die meisten Anfragen (bis zu 6).	The three most recently earned trophies with rarity. Costs the most requests (up to 6).
+Die fünf Spiele, in denen am wenigsten Trophäen zur Platin fehlen. Bei Spielen mit DLC zählt nur das Hauptspiel.	The five games with the fewest trophies missing for the platinum. For games with DLC only the base game counts.
+Die PSN-Community ist ausgeschaltet.	The PSN community is turned off.
+Die Trophäen sind nicht öffentlich. Tally versucht es später erneut.	The trophies are not public. Tally will try again later.
+Die Zuschauer fragen danach wieder über das Konto des Trophy-Trackers ab. Verknüpfungen und Archive bleiben erhalten.	Afterwards viewers use the Trophy Tracker's account again. Links and archives are kept.
+Die Zuschauer fragen gerade über das Konto des Trophy-Trackers ab und teilen sich dessen Anfragen.	Viewers currently use the Trophy Tracker's account and share its requests.
+Durchschnittliche Seltenheit aller Trophäen eines Spiels (Anteil der PSN-Spieler, die sie haben), dazu Hauptspiel, Platin und seltenste Trophäe. Ohne Spiel: das Spiel im Trophy-Tracker.	Average rarity of all trophies of a game (share of PSN players who have them), plus base game, platinum and rarest trophy. Without a game: the game in the Trophy Tracker.
+Echte Platin-Zeiten aus deiner Community: Mittelwert, schnellste und längste Platin im Spiel, gemessen von der ersten Trophäe bis zur Platin (Kalenderzeit, keine Spielstunden). Ohne Spiel: das Spiel im Trophy-Tracker. Kostet keine PSN-Anfrage.	Real platinum times from your community: average, fastest and longest platinum in the game, measured from the first trophy to the platinum (calendar time, not hours played). Without a game: the game in the Trophy Tracker. Costs no PSN request.
+Eingeschaltet	Turned on
+Fortschritt im Spiel, das du gerade spielst (aus dem Trophy-Tracker), oder	Progress in the game you're playing right now (from the Trophy Tracker), or
+Ganzes Profil: Level und Fortschritt, Trophäen je Typ, Zahl der Spiele, Ø-Completion, Spiele auf 100 %.	Whole profile: level and progress, trophies per type, number of games, average completion, games at 100 %.
+Gemeinsam mit dem Trophy-Tracker	Shared with the Trophy Tracker
+Gerade ist niemand davon im Chat aktiv.	None of them is active in chat right now.
+hat damit seine eigenen Anfragen und bleibt auch dann frei, wenn im Chat viel los ist.	then has its own requests and stays free even when chat is busy.
+Höchstens {} Anfragen je 15 Minuten, im Stream {}	At most {} requests per 15 minutes, {} during the stream
+im Chat	in chat
+Jedes Konto hat bei Sony sein eigenes Kontingent. Tally bleibt bei höchstens 250 Anfragen je Konto und 15 Minuten.	Each account has its own quota at Sony. Tally stays at no more than 250 requests per account and 15 minutes.
+Jetzt neu abfragen	Refresh now
+Kein PSN-Konto verbunden	No PSN account connected
+Konto	Account
+Konto zum Laden hinzufügen	Add account for loading
+Kurzübersicht: Level, Trophäen, Platins. Mit	Quick overview: level, trophies, platinums. With
+Lädt gerade bei {}, Platin-Spiele zuerst.	Currently loading {}, platinum games first.
+Lädt Platin-Spiele: {} von {}	Loading platinum games: {} of {}
+Lösen	Unlink
+lösen sie es.	they unlink it.
+Mit dem eigenen Community-Konto höchstens {} Anfragen je 15 Minuten, live wie offline (gerade {})	With its own community account at most {} requests per 15 minutes, live and offline (currently {})
+Mit einem zweiten PSN-Konto (z. B. einem Nebenkonto) hat die Community doppelt so viel Platz und der Tracker bleibt immer frei.	With a second PSN account (e.g. an alt account) the community has twice the room and the tracker always stays free.
+Noch ein Konto hinzufügen	Add another account
+Noch hat sich niemand verknüpft. Sobald du die Community einschaltest, geht das im Chat mit	Nobody has linked yet. Once you turn on the community, viewers do that in chat with
+Noch keine Ansagen in dieser Session.	No announcements in this session yet.
+Noch nichts geladen	Nothing loaded yet
+noch nie	never
+noch ~{} Min.	~{} min left
+noch ~{} Std.	~{} h left
+Pause, noch {} Min.	Paused, {} min left
+Pause, noch {} Min.: {}	Paused, {} min left: {}
+Platins	Platinums
+PSN: {} · Level {} · {} Trophäen · geprüft {}	PSN: {} · Level {} · {} trophies · checked {}
+PSN: {} · noch nicht abgefragt	PSN: {} · not checked yet
+Rechnet mit gespeicherten Daten	Uses stored data
+Sobald sich Zuschauer verknüpfen, lädt Tally hier ihre Trophäen-Historie.	Once viewers link, Tally loads their trophy history here.
+Tally lädt die Trophäen-Historie bald im Hintergrund.	Tally will load the trophy history in the background soon.
+Tally löscht dessen Token. Geladene Historien bleiben erhalten, es lädt nur langsamer weiter.	Tally deletes its token. Loaded histories are kept, loading just continues more slowly.
+Trennen	Disconnect
+Verbinde mit PSN …	Connecting to PSN …
+Verbunden als {}. Die Community nutzt ab jetzt dieses Konto.	Connected as {}. The community uses this account from now on.
+verknüpfen Zuschauer ihr Konto, mit	viewers link their account, with
+Verknüpfung gelöst.	Link removed.
+Verknüpfung lösen	Unlink
+Verknüpfung lösen?	Unlink?
+Verknüpfung von {} lösen	Unlink {}
+Wartet: Der Bot läuft gerade nicht.	Waiting: the bot isn't running right now.
+Wartet: Du bist gerade nicht live.	Waiting: you're not live right now.
+Was bis zur nächsten Platin-Marke, Trophäen-Marke und zum nächsten Level fehlt.	What's missing until the next platinum milestone, trophy milestone and the next level.
+Zusatzkonto	Extra account
+Zuschauer verknüpfen sich selbst im Chat mit !psn link DeinPSNName.	Viewers link themselves in chat with !psn link YourPSNName.
+{} (PSN: {}) kann sich danach im Chat neu verknüpfen.	{} (PSN: {}) can link again in chat afterwards.
+{} gerade im Chat aktiv.	{} active in chat right now.
+{} lädt ab jetzt Historien mit.	{} now helps loading histories.
+{} neu abfragen	Refresh {}
+{} neu abgefragt.	{} refreshed.
+{} verknüpfte Zuschauer sind	{} linked viewers are
+{} Verknüpfungen warten	{} links waiting
+{} von {} Anfragen auf {} Konten (letzte 15 Minuten)	{} of {} requests on {} accounts (last 15 minutes)
+{} von {} Anfragen in 15 Min.	{} of {} requests in 15 min.
+{} von {} in den letzten 15 Minuten	{} of {} in the last 15 minutes
+{} von {} Spielen geladen	{} of {} games loaded
+{} von {} Spielen geladen, alle Platins sind da	{} of {} games loaded, all platinums are in
+{} Zuschauer	{} viewers
+⚠️ Anmeldung läuft bald ab, bitte neu verbinden	⚠️ Sign-in expires soon, please reconnect
+⚠️ Die Anmeldung läuft bald ab, bitte neu verbinden.	⚠️ The sign-in expires soon, please reconnect.
+\n\nDiese Sicherung enthält keine Zugangsdaten: Deine jetzigen Anmeldungen bleiben erhalten.	\n\nThis backup contains no credentials: your current sign-ins are kept.
+Aus	Off
+Aus · letzte Sicherung {}	Off · last backup {}
+Bitte bei Twitch und PSN neu anmelden, falls nötig.	Please sign in to Twitch and PSN again if needed.
+Deine Daten sind gerade {} groß (ohne Zugangsdaten). Wiederherstellen startet Tally neu und spielt die Sicherung dabei ein. Den aktuellen Stand sichert Tally vorher selbst.	Your data is currently {} (without credentials). Restoring restarts Tally and loads the backup while doing so. Tally backs up the current state itself first.
+Den aktuellen Stand sichert Tally vorher im Datenordner (Unterordner „vor-wiederherstellung“), du kannst also zurück.	Tally first backs up the current state in the data folder (subfolder “vor-wiederherstellung”), so you can go back.
+Die Sicherung enthält dann deine Twitch- und PSN-Anmeldung, API-Schlüssel und das Google-Dienstkonto. Wer die Datei hat, kann diese Zugänge nutzen. Gib sie nicht weiter.	The backup then contains your Twitch and PSN sign-in, API keys and the Google service account. Anyone with the file can use these accesses. Don't share it.
+Die Sicherung konnte nicht hochgeladen werden.	The backup could not be uploaded.
+Die Sicherung wird beim Start eingespielt. Der Dienst startet gleich von selbst neu …	The backup is loaded on startup. The service restarts by itself in a moment …
+Die Sicherung wird beim Start eingespielt. Die Seite lädt neu, sobald Tally wieder da ist …	The backup is loaded on startup. The page reloads as soon as Tally is back …
+In diesem Ordner liegt noch keine Sicherung.	There's no backup in this folder yet.
+in Kürze	shortly
+Kein OneDrive-, Google-Drive- oder Dropbox-Ordner gefunden. Jeder andere Ordner geht auch, z. B. auf einer zweiten Festplatte.	No OneDrive, Google Drive or Dropbox folder found. Any other folder works too, e.g. on a second drive.
+Mitsichern	Include
+Noch keine Sicherung	No backup yet
+Ordner übernommen.	Folder applied.
+Sobald ein Ordner gewählt ist, erscheinen hier die Sicherungen.	Once a folder is chosen, the backups appear here.
+Tally startet dafür neu und ersetzt Einstellungen und Daten durch den Stand der Sicherung. Der Bot stoppt kurz.\n\n	Tally restarts for this and replaces settings and data with the backup's state. The bot stops briefly.\n\n
+Tally startet neu	Tally is restarting
+Unbekannter Fehler.	Unknown error.
+Wähle zuerst einen Ordner (unten).	Choose a folder first (below).
+· beschädigt	· damaged
+· mit Zugangsdaten	· with credentials
+· nächste {}	· next {}
+Adresse	Address
+Aktiv, sobald der Death Counter eingeschaltet ist.	Active as soon as the Death Counter is turned on.
+Alle Spiele zusammen:	All games together:
+Alt	Alt
+Chat	Chat
+Der Rahmen ist zu klein. Zieh ihn um den ganzen Schriftzug.	The frame is too small. Drag it around the whole text.
+Der Session-Zähler startet wieder bei 0. Die Zähler der Spiele bleiben, wie sie sind.\n\nEine neue Session beginnt auch von selbst, wenn 4 Stunden lang kein Tod gezählt wurde.	The session counter starts at 0 again. The game counters stay as they are.\n\nA new session also starts by itself when no death was counted for 4 hours.
+Der Stand ({} {}) und alle Todesbilder dieses Spiels werden gelöscht.	The count ({} {}) and all death images of this game will be deleted.
+Der Zähler steht schon bei 0.	The counter is already at 0.
+Diese Session: noch keiner	This session: none yet
+Einfg	Ins
+Ende	End
+Entf	Del
+Erkannt	Detected
+Für Fehlzählungen.	For miscounts.
+Für {} ist noch kein Todesbild gespeichert.	No death image saved for {} yet.
+Gespeichert, aber das Kürzel benutzt schon ein anderes Programm.	Saved, but another program already uses this shortcut.
+Hole Standbild aus OBS …	Getting screenshot from OBS …
+Im Trophy-Tracker ist gerade kein Spiel gewählt.	No game is selected in the Trophy Tracker right now.
+Jetzt die Quelle mit dem Spielbild wählen.	Now choose the source with the game picture.
+kein Kürzel	no shortcut
+Kein Schriftzug zu sehen? Einfach neu aufnehmen.	No text visible? Just capture again.
+Kürzel entfernen	Remove shortcut
+Leertaste	Space
+Live-Wert des Vergleichs. Im Spiel liegt er meist weit unten und springt beim Todesbildschirm nach oben.	Live value of the comparison. In game it's usually far down and jumps up on the death screen.
+Nimm das Bild auf, während der Schriftzug zu sehen ist.	Capture the picture while the text is visible.
+Noch kein Tod gezählt. Viel Glück!	No death counted yet. Good luck!
+Num	Num
+Nur in der Windows-Version	Windows version only
+Ohne Spiel	Without game
+Ohne Todesbild erkennt Tally in diesem Spiel keine Tode mehr automatisch.	Without a death image Tally no longer detects deaths in this game automatically.
+Passt der Rahmen? Dann speichern – oder neu ziehen.	Does the frame fit? Then save – or drag again.
+Pause	Pause
+Rollen	Scroll
+Server-Passwort	Server password
+Strg	Ctrl
+Tasten drücken … (Esc bricht ab)	Press keys … (Esc cancels)
+Tastenkürzel	Keyboard shortcut
+Tod	death
+Tode	deaths
+Todesbild gelöscht.	Death image deleted.
+Todesbild löschen	Delete death image
+Todesbild löschen?	Delete death image?
+Umschalt	Shift
+Verbinde mit OBS …	Connecting to OBS …
+Wer oder was den Tod gemeldet hat.	Who or what reported the death.
+Win	Win
+Wird angezeigt, sobald OBS verbunden, eine Quelle gewählt und ein Todesbild gespeichert ist.	Shown as soon as OBS is connected, a source is chosen and a death image is saved.
+Wirkt systemweit, auch wenn OBS oder ein anderes Programm im Vordergrund ist.	Works system-wide, even when OBS or another program is in the foreground.
+Wählen	Choose
+Zieh mit der Maus einen Rahmen eng um den Schriftzug.	Drag a tight frame around the text with the mouse.
+Zähler für {}	Counter for {}
+Zähler für {} ist aktiv.	Counter for {} is active.
+Zähler für {} löschen?	Delete counter for {}?
+Zähler gelöscht.	Counter deleted.
+Zähler geändert.	Counter changed.
+Zähler löschen	Delete counter
+Zähler ändern	Change counter
+· {} % Übereinstimmung	· {} % match
+Übernehmen	Apply
+– Quelle wählen –	– choose source –
+⚠️ Dieses Kürzel benutzt schon ein anderes Programm. Bitte ein anderes wählen.	⚠️ Another program already uses this shortcut. Please choose another one.
+⚠️ Dieses Kürzel geht nicht.	⚠️ This shortcut doesn't work.
+💀 Tod erkannt und gezählt!	💀 Death detected and counted!
+💀 Würde jetzt zählen (automatisches Zählen ist aus).	💀 Would count now (automatic counting is off).
+Beginnt mit https://discord.com/api/webhooks/	Starts with https://discord.com/api/webhooks/
+Bitte zuerst die Webhook-URL aus Discord einfügen.	Please paste the webhook URL from Discord first.
+Die Zusammenfassung „{}“ wird so wie in der Vorschau in den verbundenen Kanal gepostet.	The summary “{}” is posted to the connected channel just like in the preview.
+Führt zu deinem eigenen Link.	Leads to your own link.
+Führt zu deinem Google Sheet.	Leads to your Google Sheet.
+Kein Google Sheet verbunden: Trag unten einen Link ein.	No Google Sheet connected: enter a link below.
+Neue Adresse speichern	Save new address
+Nicht verbunden	Not connected
+Noch keine Session	No session yet
+Noch keine Session mit Votes. Nach dem ersten Vote erscheint hier die Vorschau.	No session with votes yet. The preview appears here after the first vote.
+Posten	Post
+Prüfe bei Discord …	Checking with Discord …
+Tally	Tally
+Tally postet dann nichts mehr. Den Webhook in Discord kannst du anschließend unter Kanal bearbeiten → Integrationen löschen.	Tally then stops posting. You can delete the webhook in Discord afterwards under Edit Channel → Integrations.
+Testnachricht gesendet. Schau im Kanal nach.	Test message sent. Check the channel.
+Verbinden	Connect
+Verbunden	Connected
+Verbunden mit dem Webhook „{}“. Für einen anderen Kanal einfach eine neue Adresse einfügen.	Connected to the webhook “{}”. For another channel just paste a new address.
+Verbunden mit „{}“. Schick zur Probe eine Testnachricht.	Connected to “{}”. Send a test message to try it.
+Webhook	Webhook
++ Weiteres Spiel	+ Another game
+Alle Event-Regeln sind ausgeschaltet.	All event rules are turned off.
+Alle noch offenen Votes in diese Zeile	All remaining votes into this row
+Alle Votes verteilt	All votes assigned
+Beispiel: {} Bits = {} Votes. Mehrere Cheers kurz hintereinander werden ein Event, Reste unter {} Bits sammelt Tally pro Zuschauer.	Example: {} bits = {} votes. Several cheers in quick succession become one event, Tally collects remainders below {} bits per viewer.
+Damit die geänderten Regeln greifen, stoppe Tally einmal und starte es wieder.	For the changed rules to take effect, stop Tally once and start it again.
+Das Event von {} ist wieder offen.	The event from {} is open again.
+Dem Broadcaster-Konto fehlt die Berechtigung, den Chat zu lesen. Bitte in der Einrichtung neu anmelden.	The broadcaster account lacks permission to read the chat. Please sign in again in the setup.
+Die Echtzeit-Verbindung zu Twitch ist gerade unterbrochen. Subs und Bits aus dieser Zeit kommen nicht an, Tally verbindet sich neu.	The real-time connection to Twitch is interrupted right now. Subs and bits from this time won't arrive, Tally is reconnecting.
+Die Test-Sub-Bombe liegt jetzt oben in der Warteschlange.	The test sub bomb is now at the top of the queue.
+Die {} offenen Votes von {} verfallen. Unter „Zuletzt erledigt“ kannst du das Event zurückholen.	The {} open votes from {} expire. You can bring the event back under “Recently done”.
+Event	Event
+Event von {} verwerfen	Discard event from {}
+Event-Regeln aus	Event rules off
+Gerade ist nichts offen. Neue Subs und Bits erscheinen hier automatisch.	Nothing open right now. New subs and bits show up here automatically.
+Geschenk-Sub	Gift sub
+Gespeichert. Gilt für neue Events.	Saved. Applies to new events.
+Im Chat gefragt: „{}“	Asked in chat: “{}”
+Nachfragen	Ask
+Neue Subs und Bits kommen erst an, wenn Tally läuft.	New subs and bits only arrive while Tally is running.
+Noch offen: {}.	Still open: {}.
+Prime	Prime
+Rest	Remainder
+Spiel	Game
+Spiel wählen …	Choose game …
+Spiel {}	Game {}
+Sub	Sub
+Sub-Bombe	Sub bomb
+Subs und Bits kommen in Echtzeit an.	Subs and bits arrive in real time.
+Subs und Bits konnten nicht abonniert werden. Tally versucht es beim nächsten Verbindungsaufbau erneut.	Couldn't subscribe to subs and bits. Tally tries again on the next connection.
+Subs und Bits warten hier, bis du ihre Votes einem oder mehreren Spielen zuordnest.	Subs and bits wait here until you assign their votes to one or more games.
+Test	Test
+Test: Im Chat stünde „{}“	Test: chat would show “{}”
+Twitch nicht verbunden	Twitch not connected
+Verbuchen	Book
+Verbucht für {}: {}.{}	Booked for {}: {}.{}
+von {} offen	of {} open
+Votes für dieses Event	Votes for this event
+Votes für Spiel {}	Votes for game {}
+Votes von {} ändern	Change votes of {}
+Votes ändern	Change votes
+Zum Beispiel als Bonus oder wenn eine Regel nicht passt.{}	For example as a bonus or when a rule doesn't fit.{}
+{} auf Zuordnung, zusammen {} Votes. Frag nach den Wunschspielen und verteile die Votes.	{} waiting for assignment, {} votes in total. Ask for the wanted games and assign the votes.
+{} bekommt jetzt {} Votes.	{} now gets {} votes.
+{} zu viel	{} too many
+\n\nVor dem ersten Schreiben sichert Tally das Blatt im Datenordner.	\n\nBefore writing for the first time, Tally backs up the sheet in the data folder.
+Ab sofort verbucht Tally jeden Vote in seiner eigenen Liste. Das Google Sheet schreibt der Vote-Bot dann nicht mehr selbst.	From now on Tally books every vote in its own list. The vote bot then no longer writes the Google Sheet itself.
+Abgleichen	Sync
+Alle Plattformen	All platforms
+Art	Kind
+Aus dem Sheet entfernt	Removed from the sheet
+Aus dem Sheet übernommen	Taken from the sheet
+Automatischer Abgleich an.	Automatic sync on.
+Automatischer Abgleich aus.	Automatic sync off.
+Bearbeiten	Edit
+Bedeutung von Spalte {}	Meaning of column {}
+Bei {} sind die Votes im Sheet neuer. Tally übernimmt sie vorher, z. B. {}.	For {} the votes in the sheet are newer. Tally takes them first, e.g. {}.
+Bei {} übernimmt Tally die Votes aus dem Sheet.	For {} Tally takes the votes from the sheet.
+Beim Abgleich übernimmt Tally deshalb die Votes aus dem Sheet und schreibt alles andere zurück. Oben unter „Votes zählen“ kannst du Tally die Votes selbst zählen lassen.	When syncing, Tally therefore takes the votes from the sheet and writes everything else back. Above under “Count votes” you can let Tally count the votes itself.
+Besonderheiten	Notes
+Bestehende Liste übernehmen →	Import existing list →
+Cover	Cover
+Das Spiel verschwindet aus Tallys Liste. Dein Google Sheet bleibt unverändert.	The game is removed from Tally's list. Your Google Sheet stays unchanged.
+Datei	File
+Dauer	Length
+Dein Vote-Bot zählt in dieses Blatt.	Your vote bot counts into this sheet.
+Der Spielname fehlt.	The game name is missing.
+Die ersten {} Plätze	The top {} places
+Die Verbindung zum Google Sheet unter „Google Sheet“ wird getrennt. Dein Sheet selbst bleibt unverändert, es wird nichts daraus gelöscht.	The connection to the Google Sheet under “Google Sheet” is removed. Your sheet itself stays unchanged, nothing is deleted from it.
+eingefügtem Text	pasted text
+Ersetzen	Replace
+Es ist kein Vote-Sheet eingerichtet. Tally zählt mit dem Stand seiner Liste weiter.	No vote sheet is set up. Tally keeps counting with the state of its list.
+Fehlen im Sheet und werden eingetragen: {}{}.	Missing in the sheet and will be added: {}{}.
+Fehler	Error
+Fehler {}	Error {}
+Feld	field
+Feldern	fields
+Folgeprojekte	Follow-up projects
+Füge den Link zur Tabelle ein.	Paste the link to the spreadsheet.
+Guide	Guide
+Hinweis	Note
+Hinweis: Es ist kein Google Sheet als Ausgabe eingerichtet. Deine Zuschauer sehen neue Votes dann nicht im Sheet. Das richtest du unter „Google Sheet“ ein.	Note: no Google Sheet is set up as output. Your viewers then won't see new votes in the sheet. You set that up under “Google Sheet”.
+Hinweise	Notes
+Hinzufügen	Add
+In Tally gelöscht, fallen aus dem Sheet: {}.	Deleted in Tally, removed from the sheet: {}.
+In {} unterscheidet sich das Sheet von Tallys Liste. Tallys Wert überschreibt das Sheet.	In {} the sheet differs from Tally's list. Tally's value overwrites the sheet.
+Jetzt abgleichen?	Sync now?
+Kein Spiel passt zur Suche.	No game matches the search.
+Keine Kopfzeile	No header row
+Liste löschen	Delete list
+Liste wird gerade benutzt	List is in use
+Löschen fehlgeschlagen	Delete failed
+Neu aus dem Sheet: {}{}.	New from the sheet: {}{}.
+neue Spiele	new games
+Neue Spiele aus dem Sheet	New games from the sheet
+neues Spiel	new game
+Noch kein Google-Zugang eingerichtet (Einrichtung → Google Sheet)	No Google access set up yet (Setup → Google Sheet)
+Noch keine Spiele.	No games yet.
+Noch leer. Übernimm deine bestehende Liste oder füge Spiele von Hand hinzu.	Still empty. Import your existing list or add games by hand.
+Noch nie, es wurde noch nichts geschrieben.	Never, nothing has been written yet.
+Nur im Sheet und neu für Tally: {}{}.	Only in the sheet and new to Tally: {}{}.
+Schwierigkeitsgrad	Difficulty
+Spalten	Columns
+Spiel bearbeiten	Edit game
+Spiel hinzufügen	Add game
+Spiel wird	game will be
+Spiele werden	games will be
+Spielen	games
+Tally legt vorher eine Sicherung im Ordner „gamelist_backups“ an.	Tally first creates a backup in the folder “gamelist_backups”.
+Tally liest das Blatt …	Tally is reading the sheet …
+Tally liest die Liste ein …	Tally is reading the list …
+Tally richtet die Tabelle ein …	Tally is setting up the spreadsheet …
+Tally schreibt nicht mehr in dieses Sheet. Sheet und Tallys Liste bleiben unverändert.	Tally no longer writes to this sheet. The sheet and Tally's list stay unchanged.
+Tally sichert vorher die Liste und das Vote-Sheet.	Tally backs up the list and the vote sheet first.
+Tally vergleicht Sheet und Liste …	Tally is comparing sheet and list …
+Tally verwirft seine Vote-Liste mit {}. Danach kannst du neu übernehmen oder von vorn anfangen.	Tally discards its vote list with {}. Afterwards you can import again or start from scratch.
+Tally zählt die Votes gerade in dieser Liste. Schalte oben bei „Votes zählen“ zuerst auf „Im Google Sheet“ zurück, dann kannst du die Liste löschen.	Tally is currently counting the votes in this list. First switch “Count votes” above back to “In the Google Sheet”, then you can delete the list.
+Tally zählt die Votes jetzt selbst.	Tally now counts the votes itself.
+Tally zählt die Votes selbst	Tally counts the votes itself
+Tally zählt die Votes selbst in dieser Liste und trägt sie wenige Sekunden später ins Google Sheet ein. Das Sheet ist nur noch Anzeige für deine Zuschauer.	Tally counts the votes itself in this list and writes them to the Google Sheet a few seconds later. The sheet is only a display for your viewers.
+Tally zählt die Votes selbst in dieser Liste. Es ist kein Google Sheet als Ausgabe eingerichtet, deine Zuschauer sehen den Stand also nur über Chat-Befehle und die OBS-Einblendung.	Tally counts the votes itself in this list. No Google Sheet is set up as output, so your viewers only see the standings via chat commands and the OBS overlay.
+Tally überträgt seine Votes vorher ins Vote-Sheet: {} mit geänderten Votes{}.	Tally first transfers its votes to the vote sheet: {} with changed votes{}.
+Tallys Liste hat schon {} Spiele. Sie wird durch die eingelesene Liste ersetzt.\n\nDer bisherige Stand wird vorher gesichert.	Tally's list already has {} games. It will be replaced by the imported list.\n\nThe previous state is backed up first.
+Tallys Liste und dein Vote-Sheet stimmen überein.	Tally's list and your vote sheet match.
+Umgeschaltet, aber das Sheet konnte nicht aktualisiert werden: {}	Switched, but the sheet couldn't be updated: {}
+Umschalten	Switch
+und schreibt sie wenige Sekunden nach jedem Vote in dieses Blatt.	and writes them to this sheet a few seconds after each vote.
+und {} weitere	and {} more
+Vorher schreibt Tally seinen aktuellen Stand ein letztes Mal ins Sheet.	First Tally writes its current state to the sheet one last time.
+Vorlage eingerichtet und Liste eingetragen.	Template set up and list written.
+Vorlage eingerichtet, der erste Abgleich ist fehlgeschlagen.	Template set up, the first sync failed.
+Vote-Liste gelöscht.	Vote list deleted.
+Vote-Liste löschen?	Delete vote list?
+Votes aus dem Sheet	Votes from the sheet
+Votes in Tallys Liste zählen?	Count votes in Tally's list?
+Votes landen dann wieder direkt im Google Sheet.	Votes then go directly into the Google Sheet again.
+Votes landen wie bisher direkt in deinem Google Sheet. Diese Liste ändert sich im Stream nicht.	Votes go directly into your Google Sheet as before. This list doesn't change during the stream.
+Votes landen wieder im Google Sheet.	Votes go into the Google Sheet again.
+Zeilen übersprungen	rows skipped
+Ziel-Sheet festgelegt. Noch ist nichts geschrieben.	Target sheet set. Nothing has been written yet.
+Zurück zum Google Sheet?	Back to the Google Sheet?
+{} aus dem Sheet übernimmt Tally.	Tally takes {} from the sheet.
+{} in Sheet und Tally geändert. Tallys Wert gewinnt.	{} changed in sheet and Tally. Tally's value wins.
+{} Minuten	{} minutes
+{} Spiele übernommen.	{} games imported.
+{} Spiele, {}. Übernommen aus {}{} am {}.	{} games, {}. Imported from {}{} on {}.
+· {} geschrieben, {} aus dem Sheet{}	· {} written, {} from the sheet{}
+Änderung	change
+Änderungen	changes
+öffnen ↗	open ↗
+„{}“ gelöscht.	“{}” deleted.
+„{}“ hinzugefügt.	“{}” added.
+„{}“ löschen?	Delete “{}”?
+… und {} weitere	… and {} more
+!top · !rang <Spiel> · !votes · !info · !th · !tally. Wirkt nach dem nächsten Bot-Start.	!top · !rang <game> · !votes · !info · !th · !tally. Takes effect after the next bot start.
+!top, !rang, !info, !votes, !deaths, !trophies und !befehle, solange Tally läuft. Jede Antwort kostet 50 Einheiten vom Tageskontingent. PSN-Befehle gibt es vorerst nur auf Twitch.	!top, !rang, !info, !votes, !deaths, !trophies and !befehle, while Tally is running. Each answer costs 50 units of the daily quota. PSN commands are only available on Twitch for now.
+(gleiches Projekt wie der API-Schlüssel) die	(same project as the API key) the
+(z. B. „die 5 verschenkten Subs“),	(e.g. “the 5 gifted subs”),
+), die Kanal-Adresse oder direkt der Link zum Livestream. Mit verbundenem YouTube-Konto (unten) kannst du das leer lassen.	), the channel address or the direct link to the livestream. With a connected YouTube account (below) you can leave this empty.
++ Befehl hinzufügen	+ Add command
+, Höhe	, height
+, mit denen sich teurere Befehle bezahlen lassen.	, which can pay for more expensive commands.
+, und die Quelle unter deine Facecam ziehen:	, and drag the source below your facecam:
+, z. B. dem Schriftzug „YOU DIED“. Passt es, zählt Tally einen Tod. Das klappt am besten bei Spielen mit festem Todesbildschirm (Souls-likes).	, e.g. the text “YOU DIED”. If it matches, Tally counts a death. This works best for games with a fixed death screen (Souls-likes).
+, „Audio über OBS steuern“ anhaken.	, tick “Control audio via OBS”.
+. Das ist deine eigene App.	. That's your own app.
+. Dort siehst du alle Belohnungen deines Kanals, legst neue an, lässt bestehende mitzählen, änderst Kosten und Grenzen oder löschst sie.	. There you see all rewards of your channel, create new ones, let existing ones count, change costs and limits or delete them.
+. Drücke	. Press
+. Nach dem nächsten Sync übernimmt Tally den echten PSN-Stand.	. After the next sync Tally takes the real PSN state.
+. Wie oft das geht, legst du je Befehl fest. Wer im Chat aktiv ist, sammelt nebenbei	. You set how often that works per command. Whoever is active in chat collects
+1. Quelle wählen	1. Choose source
+1. Verbindung zu OBS	1. Connection to OBS
+10 Minuten nach dem Streamende stoppt Tally Bot und Trophy-Tracker. Geht der Stream vorher wieder live (z. B. nach einem Absturz), läuft alles weiter.	10 minutes after the stream ends Tally stops the bot and the Trophy Tracker. If the stream goes live again before that (e.g. after a crash), everything keeps running.
+2. Todesbild für „	2. Death image for “
+3. Ergebnis prüfen	3. Check the result
+: Bei einem Tippfehler gibt es keine automatische Erstattung (der Vote landet unter „Nicht erkannt“), und die Einlösung bleibt in deiner Twitch-Warteschlange stehen. Name, Kosten und Löschen gehen dort über Twitch. Willst du alles in Tally, leg die Belohnung hier neu an und lösch die alte auf Twitch.	: on a typo there's no automatic refund (the vote lands under “Not recognized”), and the redemption stays in your Twitch queue. Name, cost and deleting are done on Twitch there. If you want everything in Tally, create the reward here again and delete the old one on Twitch.
+@Zuschauer	@viewer
+Ab diesem Wert zählt ein Tod (50–98 %). Zählt Tally zu oft, höher stellen; verpasst es Tode, niedriger.	From this value a death counts (50–98 %). If Tally counts too often, raise it; if it misses deaths, lower it.
+Abfrage-Takt	Polling interval
+Abklingzeit	Cooldown
+Abstand	Interval
+Abstand zwischen zwei Runden (5–120). Kürzer meldet schneller, kostet aber mehr Anfragen.	Time between two rounds (5–120). Shorter reports faster but costs more requests.
+Adresse und Port	Address and port
+Aktiv für	Active for
+Aktiv im Chat	Active in chat
+Aktualisieren	Refresh
+Aktuelles Spiel	Current game
+Alle	All
+Alle 12 Stunden	Every 12 hours
+Alle 3 Tage	Every 3 days
+Alle 6 Stunden	Every 6 hours
+Alle anderen sehen bei	Everyone else sees with
+Alle auf 0	All to 0
+Alle bisherigen Stream-Sessions mit Votes, Votern und den beliebtesten Spielen.	All past stream sessions with votes, voters and the most popular games.
+Alle Kanalpunkte-Belohnungen deines Kanals an einem Ort. Leg fest, welche für Tally zählen, ändere Kosten und Grenzen, schalte sie an oder aus oder lösche sie. Bestehende Belohnungen musst du nicht löschen: Tally kann sie einfach mitzählen.	All channel points rewards of your channel in one place. Decide which ones count for Tally, change costs and limits, turn them on or off or delete them. You don't need to delete existing rewards: Tally can simply count them too.
+Alle privaten Fenster (Inkognito) teilen sich	All private windows (incognito) share
+Alle Spiele mit Trophäenliste, zuletzt gespielte zuerst. Ein Spiel erscheint hier, sobald du es einmal gestartet hast (PS3: nach dem ersten Sync).	All games with a trophy list, most recently played first. A game appears here once you've started it (PS3: after the first sync).
+Alle Tally-Einblendungen in OBS	All Tally overlays in OBS
+Alle testen	Test all
+Alle wie viele Minuten?	Every how many minutes?
+Alle Zuschauer	All viewers
+Alles	Everything
+Alles, was Tally gerade tut: Votes, Chat-Nachrichten, Verbindungen und Fehler. Neue Zeilen erscheinen sofort.	Everything Tally is doing right now: votes, chat messages, connections and errors. New lines appear right away.
+Allgemein	General
+Als Todesbild speichern	Save as death image
+an oder verbinde unten unter „Konto für die Community“ ein eigenes PSN-Konto (z. B. ein Nebenkonto) nur für die Abfragen der Zuschauer.	or connect a separate PSN account (e.g. an alt account) below under “Account for the community” just for viewer requests.
+an und trage dann weiter unten bei	and then enter further below at
+Andere Programme (z. B. ein Makro deiner Tastatur) können einen Tod auch über diese Adresse zählen:	Other programs (e.g. a keyboard macro) can also count a death via this address:
+Anderes Spiel erkannt.	Different game detected.
+Anderes Spiel …	Other game …
+Animation bei jedem Tod	Animation on every death
+Anmeldung gültig	Sign-in valid
+Anmeldung. Schließe nach jedem Konto alle privaten Fenster, bevor du dich mit dem nächsten anmeldest, oder nutze getrennte Browser-Profile. Fügst du trotzdem den Token des falschen Kontos ein, merkt Tally das und ändert nichts.	sign-in. Close all private windows after each account before signing in with the next one, or use separate browser profiles. If you still paste the token of the wrong account, Tally notices and changes nothing.
+Anzahl	Count
+Anzahl Spiele	Number of games
+Anzeigedauer	Display time
+API-Schlüssel	API key
+auf	on
+Auf der Seite steht nur eine Zeile wie	The page only shows a line like
+Auf Twitch öffnen ↗	Open on Twitch ↗
+Aufbewahren	Keep
+Aus Datei wiederherstellen	Restore from file
+Aus dem Google Sheet neu laden	Reload from the Google Sheet
+aus dem Trophy-Tracker	from the Trophy Tracker
+Aus einer Tabelle kopiert oder eine Zeile pro Spiel, z. B. 12 Bloodborne Elden Ring - 7 Astro Bot	Copied from a spreadsheet or one line per game, e.g. 12 Bloodborne Elden Ring - 7 Astro Bot
+Ausblenden	Hide
+Ausführlich	Verbose
+Ausgeblendete Nachrichten erscheinen nicht im OBS-Overlay. Im Chat-Verlauf hier bleiben sie blass sichtbar, mit dem Grund daneben. Änderungen gelten für neue Nachrichten und speichern sich sofort.	Hidden messages don't appear in the OBS overlay. In the chat history here they stay visible but faded, with the reason next to them. Changes apply to new messages and save right away.
+Ausprobieren	Try it
+Aussehen	Appearance
+Automatisch	Automatic
+Automatisch zählen	Count automatically
+Autostart	Autostart
+Bearbeiter	Editors
+Befehl	Command
+Befehle	Commands
+Bei jeder Einlösung wird in diesem Bereich gewürfelt (Grenzen inklusive).	Every redemption rolls within this range (limits included).
+Bei PlayStation anmelden	Sign in to PlayStation
+Bei Streamstart starten	Start when the stream starts
+beim Start und alle 6 Stunden auf GitHub	on startup and every 6 hours on GitHub
+Bekannte Chat-Bots wie StreamElements, Nightbot, Moobot, Fossabot, Streamlabs, Sery_Bot, SoundAlerts, Ko-fi und viele mehr.	Known chat bots like StreamElements, Nightbot, Moobot, Fossabot, Streamlabs, Sery_Bot, SoundAlerts, Ko-fi and many more.
+Bekommt jeder, der gerade als aktiv gilt.	Everyone who currently counts as active gets this.
+Belohnung auf Twitch	Reward on Twitch
+Belohnungen auf deinem Kanal	Rewards on your channel
+Belohnungen verwaltest du jetzt an einer Stelle: unter	You now manage rewards in one place: under
+Bereiche	Areas
+Beschriftung	Label
+bestimmt Ton und Animation (Loot-Schema: Häufig, Ungewöhnlich, Selten, Episch, Legendär). Die	sets sound and animation (loot scheme: Common, Uncommon, Rare, Epic, Legendary). The
+Bis zur nächsten Version ausblenden	Hide until the next version
+Bist du offline, macht der Tracker 10 Minuten nach Streamende Pause und fragt PSN erst wieder, wenn du live gehst. Der Bot läuft dabei weiter, „Jetzt abfragen“ geht immer. Braucht den verbundenen Streamer-Account (Einrichtung), sonst fragt Tally durchgehend.	When you're offline, the tracker pauses 10 minutes after the stream ends and only asks PSN again when you go live. The bot keeps running, “Check now” always works. Needs the connected streamer account (Setup), otherwise Tally keeps polling.
+Bits	Bits
+Bits in die Warteschlange	Bits into the queue
+Bot beim Start von Tally automatisch starten.	Start the bot automatically when Tally starts.
+Bots	Bots
+Breite	Width
+Browser	Browser
+Browserquelle anlegen, ganz oben in der Szene: Breite	Create a browser source at the very top of the scene: width
+Buchung von Hand eintragen	Add booking by hand
+Chat-Befehle	Chat commands
+Chat-Befehle auf YouTube beantworten	Answer chat commands on YouTube
+Client-ID	Client ID
+Client-Secret	Client secret
+Clients	Clients
+Completion	Completion
+Dafür muss bei deinem Hauptkonto unter	For this, on your main account under
+dahinter das eines verknüpften Zuschauers, mit einer PSN-ID ein beliebiges öffentliches Profil. Tally speichert Antworten einige Minuten zwischen, damit gleiche Fragen keine neuen PSN-Anfragen kosten. Befehle mit	after it, that of a linked viewer, with a PSN ID any public profile. Tally caches answers for a few minutes so the same questions don't cost new PSN requests. Commands with
+Danke im Chat nach dem Zuordnen	Thank you in chat after assigning
+Darstellung	Appearance
+Das Aussehen des Dashboards. Gilt für diesen Browser, die Overlays in OBS bleiben unverändert.	The look of the dashboard. Applies to this browser, the overlays in OBS stay unchanged.
+Das Server-Passwort aus OBS. Es bleibt nur auf diesem PC.	The server password from OBS. It stays on this PC only.
+Das Setup läuft im Hintergrund. Die Seite lädt neu, sobald Tally wieder da ist.	The installer runs in the background. The page reloads as soon as Tally is back.
+Datei auswählen	Choose file
+Datensicherung	Backup
+Dauer der Einblendung	Overlay duration
+Dein Layout bleibt: Tally hält sich an deine Spalten. Formeln in anderen Blättern, die dieses Blatt lesen, laufen weiter.	Your layout stays: Tally sticks to your columns. Formulas in other sheets that read this sheet keep working.
+Dein PSN-Avatar im Farbverlauf-Ring.	Your PSN avatar in the gradient ring.
+deine eigentliche PSN-ID ein.	your actual PSN ID.
+Deine Spiele auf PSN	Your games on PSN
+Deine Spieleliste ist leer.	Your game list is empty.
+Deine Zuschauer verknüpfen einmal ihr PSN-Konto und fragen dann ihre Trophäen per Chat-Befehl ab. Neue Platins und Meilensteine meldet Tally während des Streams von selbst.	Your viewers link their PSN account once and then check their trophies with chat commands. Tally announces new platinums and milestones by itself during the stream.
+Den Session-Zähler auf 0 setzen	Set the session counter to 0
+Der Death Counter ist ausgeschaltet.	The Death Counter is turned off.
+Der Hintergrund ist durchsichtig. Tally muss auf demselben PC laufen wie OBS. Änderungen unten übernimmt das Overlay sofort, ohne die Quelle neu zu laden.	The background is transparent. Tally must run on the same PC as OBS. The overlay applies changes below right away, without reloading the source.
+Der Hintergrund ist durchsichtig. Änderungen unten übernimmt das Overlay sofort, ohne die Quelle neu zu laden.	The background is transparent. The overlay applies changes below right away, without reloading the source.
+Der Totenkopf wackelt, die Zahl rollt hoch und ein rotes „+1“ steigt auf.	The skull wobbles, the number rolls up and a red “+1” rises.
+Der Weihnachtsvote ist eine Kanalpunkte-Belohnung, die an den vier Adventssonntagen zählt und von Advent zu Advent mehr Votes bringt. Mit Automatik blendet Tally ihn am Adventssonntag auf Twitch ein und danach wieder aus. Ein Stream über Mitternacht zählt bis 6 Uhr morgens noch zum Sonntag.	The Christmas vote is a channel points reward that counts on the four Advent Sundays and brings more votes each Advent. With automatic mode Tally shows it on Twitch on Advent Sunday and hides it afterwards. A stream past midnight still counts as Sunday until 6 a.m.
+Die	The
+Die Adresse ist wie ein Passwort für den Kanal: Wer sie kennt, kann dort schreiben. Gib sie nicht weiter. Tally speichert sie nur auf diesem Rechner.	The address is like a password for the channel: anyone who knows it can post there. Don't share it. Tally stores it on this computer only.
+Die Anmeldung braucht Tally nur, weil Sony Trophäen ausschließlich an angemeldete Programme herausgibt. Du musst also nicht dein Hauptkonto verbinden: Melde dich in den Schritten unten mit einem	Tally only needs the sign-in because Sony only hands out trophies to signed-in programs. So you don't have to connect your main account: in the steps below, sign in with a
+Die Echtzeit-Verbindung zu Twitch steht gerade nicht. Belohnungen, die nicht von Tally stammen, zählt Tally erst wieder, sobald sie steht.	The real-time connection to Twitch is down right now. Tally only counts rewards not created by Tally again once it's back.
+die Geburtstags-Votes für ein Spiel ihrer Wahl gutschreiben. Das geht bewusst nur hier im Panel: Eine Kanalpunkte-Belohnung könnte jeder Zuschauer einlösen.	credit the birthday votes to a game of their choice. This deliberately only works here in the panel: any viewer could redeem a channel points reward.
+Die Karte dreht sich um und zeigt die neue Trophäe, beim Zurückdrehen zählt sie hoch – nichts wird überdeckt. Bei „Nur Einblendung“ fährt die Trophäe von links ins Bild.	The card flips and shows the new trophy, counting up when it flips back – nothing is covered. With “Pop-up only” the trophy slides in from the left.
+Die neuesten Einlösungen dieser Session.	The newest redemptions of this session.
+Die PS3 schickt Trophäen erst zu PSN, wenn sie synchronisiert (Trophäensammlung öffnen → Dreieck → „Mit dem Server synchronisieren“). Damit das Overlay trotzdem live mitzählt, kannst du erhaltene Trophäen hier	The PS3 only sends trophies to PSN when it syncs (open Trophy Collection → Triangle → “Sync with server”). So the overlay still counts live, you can
+Die Quelle ist unsichtbar und erscheint nur, wenn eine Platin fällt: großer Pokal, Konfetti und Fanfare für etwa 11 Sekunden.	The source is invisible and only appears when a platinum pops: big trophy, confetti and fanfare for about 11 seconds.
+Die Tabelle muss für Tallys Dienstkonto freigegeben sein, wie bei der Einrichtung. Tally liest nur, es schreibt nichts hinein.	The spreadsheet must be shared with Tally's service account, as during setup. Tally only reads, it doesn't write anything.
+Die Voting-Liste pflegen: Vorschläge aus dem Chat prüfen, gespielte Spiele in die Hall of Fame verschieben und neue Spiele aufnehmen.	Maintain the vote list: review suggestions from chat, move played games to the Hall of Fame and add new games.
+Die Warteschlange für den Podcast: Buchungen aus den Kanalpunkten abhaken und nachsehen, welche Spiele schon besprochen wurden.	The queue for the podcast: tick off bookings from channel points and look up which games have already been discussed.
+Die zehn Spiele mit den meisten Votes im Google Sheet.	The ten games with the most votes in the Google Sheet.
+Diese Adresse eintragen und	Enter this address and
+Dunkel	Dark
+Durchschnittlicher Fortschritt über alle deine Spiele, wie bei PSNProfiles. Kostet je Abruf eine weitere PSN-Anfrage.	Average progress across all your games, like on PSNProfiles. Costs one more PSN request per check.
+Eigene Namen, mit Komma getrennt. Gilt für alle Plattformen.	Custom names, separated by commas. Applies to all platforms.
+Ein laufendes Vote-Event (×2/×3) zählt auch hier	A running vote event (×2/×3) counts here too
+ein Projekt anlegen und „YouTube Data API v3“ aktivieren.	create a project and enable “YouTube Data API v3”.
+ein.	.
+Einblendung bei neuer Trophäe	Overlay on new trophy
+Einblendungen mit Ton, wie eingestellt	Overlays with sound, as configured
+Eine	A
+eine	a
+Eine weitere Browserquelle anlegen: Breite	Create another browser source: width
+einen Discord-Kanal. Die Vorschau unten funktioniert schon jetzt.	a Discord channel. The preview below already works.
+Eingaben, zu denen Tally kein Spiel gefunden hat.	Inputs for which Tally found no game.
+Einlesen	Import
+Einlöser (Twitch-Name)	Redeemer (Twitch name)
+Einlösungen	Redemptions
+einmal im Jahr	once a year
+Einmal je Spiel einrichten: Stirb im Spiel, klick auf „Standbild aufnehmen“, solange der Schriftzug zu sehen ist, und zieh einen Rahmen darum.	Set up once per game: die in the game, click “Capture screenshot” while the text is visible, and drag a frame around it.
+Einreihen	Queue
+einschalten, damit die Fanfare im Stream zu hören ist:	so the fanfare can be heard on stream:
+Einstellungen → Benutzer und Konten → Datenschutz → Trophäen	Settings → Users and Accounts → Privacy → Trophies
+Eintragen	Save
+Epische Einblendung in Twitch-Lila je Spiel, über die Vote-Einblendung im Stream.	Epic overlay in Twitch purple per game, via the vote overlay on stream.
+Erhalten	Earned
+erstattet die Punkte.	refunds the points.
+erstellen und Client-ID und Client-Secret hier einfügen.	and paste the client ID and client secret here.
+Erweitert	Advanced
+Event-Regeln	Event rules
+Extern	External
+Fahre in Discord mit der Maus über den Kanal, in den Tally posten soll, und klicke auf das Zahnrad (	In Discord, hover over the channel Tally should post to and click the gear (
+Faktor	Factor
+Fanfare	Fanfare
+Farbe	Color
+Filter	Filter
+Fragt sofort bei GitHub nach einer neuen Version.	Checks GitHub for a new version right away.
+Freischalten	Unlock
+Füge die Adresse unten ein und klicke auf „Verbinden“.	Paste the address below and click “Connect”.
+Füge hier den Link zur Tabelle ein:	Paste the link to the spreadsheet here:
+Für die Belohnung „AI-Chat“: Tally beantwortet die Frage des Zuschauers mit OpenAI. Ohne Key werden die Punkte erstattet.	For the “AI chat” reward: Tally answers the viewer's question with OpenAI. Without a key the points are refunded.
+Für Folgen, die nicht über die Kanalpunkte gebucht wurden. Die Buchung kommt ans Ende der Warteschlange.	For episodes not booked via channel points. The booking goes to the end of the queue.
+Geburtstage	Birthdays
+Geburtstags-Vote	Birthday vote
+Gefilterte Nachrichten blass im Verlauf zeigen (im Overlay fehlen sie immer)	Show filtered messages faded in the history (they're always missing from the overlay)
+Geht raus, wenn du bei einem Event auf	Is sent when you click
+Gelten nur im YouTube-Chat.	Only apply in YouTube chat.
+Gespieltes Spiel	Played game
+Gezählte Votes im Chat bestätigen	Confirm counted votes in chat
+Gib ihm einen Namen und ein Bild, so erscheint er im Kanal (z. B. „Tally“). Dann	Give it a name and a picture, that's how it appears in the channel (e.g. “Tally”). Then
+Gib sie über „Freigeben“ für diese Adresse als	Share it via “Share” with this address as
+gibt es nur für verknüpfte Zuschauer: Sie brauchen den Zeitpunkt jeder Trophäe, den Tally nach dem Verknüpfen im Hintergrund lädt.	are only available for linked viewers: they need the time of each trophy, which Tally loads in the background after linking.
+Gilt für alle Geburtstage. Änderungen speichern sich sofort.	Applies to all birthdays. Changes save right away.
+Gilt für alle Plattformen.	Applies to all platforms.
+Gilt für jedes Theme. Umschalten geht auch oben rechts mit Sonne und Mond.	Applies to every theme. You can also switch at the top right with sun and moon.
+Gilt für Vote-Einblendungen, Trophäen-Popups und die Platin-Feier. Deine Einstellungen dort bleiben unverändert.	Applies to vote overlays, trophy pop-ups and the platinum celebration. Your settings there stay unchanged.
+Größe	Size
+Größe des Profils	Profile size
+Halbdurchsichtige Fläche hinter jeder Nachricht, besser lesbar auf unruhigem Bild.	Semi-transparent area behind each message, easier to read on a busy picture.
+Hell	Light
+Hell oder dunkel	Light or dark
+Herunterladen	Download
+Hier einfügen	Paste here
+Hier einfügen (Strg+V)	Paste here (Ctrl+V)
+Hier einfügen, Tally verbindet sofort:	Paste here, Tally connects right away:
+Hier einfügen:	Paste here:
+Hier kannst du stattdessen die Adresse unten auf ein Kürzel deines Systems legen.	Here you can instead put the address below on a shortcut of your system.
+Hier legt Tally die Sicherungen ab. Fehlt der Ordner, legt Tally ihn an.	Tally stores the backups here. If the folder is missing, Tally creates it.
+Hintergrund	Background
+hinzu oder übernimm deine bestehende Liste unter	or import your existing list under
+Hohe Würfe seltener	High rolls rarer
+holt die Folge zurück in die Warteschlange.	brings the episode back into the queue.
+Hält Sheet und Tally ohne Klick auf demselben Stand.	Keeps sheet and Tally in sync without a click.
+Häufigste zuerst	Most frequent first
+Höchstens so viele stehen untereinander (1–30).	At most this many are stacked (1–30).
+Höchstens Zuschauer je Runde	Max viewers per round
+Im Browser mit dem	In the browser with the
+Im Chat ankündigen	Announce in chat
+Im Chat Bescheid geben	Let the chat know
+Im Chat gratulieren	Congratulate in chat
+im Chat und die automatische Erkennung arbeiten erst, wenn du ihn mit dem Schalter „Ausgeschaltet“ oben einschaltest.	in chat and the automatic detection only work once you turn it on with the “Turned off” switch at the top.
+Im Google Sheet	In the Google Sheet
+Im Hintergrund abgleichen, auch während des Streams.	Sync in the background, also during the stream.
+Im privaten Browserfenster mit dem	In a private browser window with the
+In der	In the
+In der Reihenfolge der Liste.	In list order.
+In ein bestehendes Blatt schreiben	Write into an existing sheet
+in genau einen Kanal. Einen eigenen Discord-Bot brauchst du nicht. Du musst dafür auf dem Server Kanäle verwalten dürfen.	into exactly one channel. You don't need your own Discord bot. You need permission to manage channels on the server.
+In OBS bei	In OBS under
+In Pixel (10–48). Emotes wachsen mit.	In pixels (10–48). Emotes grow with it.
+In Pixel (200–1200), am besten so breit wie deine Facecam.	In pixels (200–1200), ideally as wide as your facecam.
+In Prozent (0–100). Feinabstimmung zusätzlich im OBS-Mixer.	In percent (0–100). Fine-tune additionally in the OBS mixer.
+In Prozent (50–200). Alternativ die Quelle in OBS skalieren.	In percent (50–200). Alternatively scale the source in OBS.
+In Prozent (50–300). Alternativ die Quelle in OBS skalieren.	In percent (50–300). Alternatively scale the source in OBS.
+Inhalt	Content
+Integrationen	Integrations
+ist frei wählbar, ohne eigene Farbe gilt die Farbe der Seltenheit. Neue Belohnungen erscheinen hier automatisch.	is up to you, without a custom color the rarity color applies. New rewards appear here automatically.
+Je höher die Punktzahl, desto seltener wird sie gewürfelt – wie Loot im Spiel. Passt zur Seltenheit der Vote-Einblendung.	The higher the score, the rarer it is rolled – like loot in a game. Matches the rarity of the vote overlay.
+Jedes Spiel hat seinen eigenen Zähler. Ist im Trophy-Tracker ein Spiel gewählt, zählt Tally automatisch dort.	Each game has its own counter. If a game is selected in the Trophy Tracker, Tally counts there automatically.
+Jedes weitere PSN-Konto lädt Historien mit, bis zu 250 Anfragen je 15 Minuten. Es fragt nur das Archiv ab, sonst nichts. Ideal sind leere Nebenkonten.	Each additional PSN account helps loading histories, up to 250 requests per 15 minutes. It only queries the archive, nothing else. Empty alt accounts are ideal.
+Jetzt abfragen	Check now
+Jetzt abgleichen	Sync now
+Jetzt bei PSN nachfragen	Ask PSN now
+Jetzt in der Einrichtung neu anmelden →	Sign in again in the setup now →
+Jetzt prüfen	Check now
+Jetzt sichern	Back up now
+Kanal	Channel
+Kanal oder Stream	Channel or stream
+Karte	Card
+Karte mit allen Zahlen, schmale Leiste, oder nur die Einblendung bei neuen Trophäen (z. B. als eigene Quelle an anderer Stelle).	Card with all numbers, slim bar, or only the pop-up for new trophies (e.g. as a separate source elsewhere).
+Karte mit großem Profilbild, schmale Leiste in einer Zeile oder kompakt: nur die Trophäen je Typ, gesamt und Completion.	Card with a big profile picture, slim bar in one line or compact: only the trophies per type, total and completion.
+Karte mit Totenkopf, Zahl und Spiel, oder schlicht nur Totenkopf und Zahl ohne Hintergrund.	Card with skull, number and game, or plain: just skull and number without background.
+Keine Angabe	Not specified
+Keine Einblendungen und kein Ton. Tests aus dem Dashboard erscheinen trotzdem.	No overlays and no sound. Tests from the dashboard still appear.
+klicken (Status „In Produktion“). Sonst endet die Anmeldung nach 7 Tagen. Eine Prüfung durch Google ist für die eigene Nutzung nicht nötig.	(status “In production”). Otherwise the sign-in ends after 7 days. A review by Google isn't needed for your own use.
+Konto bei	Account at
+Konto für die Community	Account for the community
+Kopfzeile	Header row
+Kopieren	Copy
+Kopierter Inhalt der Token-Seite	Copied content of the token page
+Kostenlos. Das Tageskontingent reicht bei 10 s Abfrage-Takt für gut 5 Stunden Stream. Nicht nötig, wenn das YouTube-Konto unten verbunden ist.	Free. At a 10 s polling interval the daily quota lasts for a good 5 hours of streaming. Not needed if the YouTube account below is connected.
+Kürzel & Chat	Shortcut & chat
+Kürzel und Erkennung im Chat melden	Report shortcut and detection in chat
+Laut PSN läuft gerade	According to PSN you're playing
+Lautstärke	Volume
+Leaderboard-Link	Leaderboard link
+Leer lassen, um den gespeicherten Key zu behalten.	Leave empty to keep the saved key.
+Leeren	Clear
+Lege ein neues, leeres Google Sheet an:	Create a new, empty Google Sheet:
+Legendäre Einblendung in Pink über die Vote-Einblendung im Stream.	Legendary overlay in pink via the vote overlay on stream.
+Legt eine Test-Sub-Bombe von „Testzuschauer“ in die Warteschlange. Beim Zuordnen wird nichts verbucht und nichts in den Chat geschrieben.	Puts a test sub bomb from “Testzuschauer” into the queue. Assigning it books nothing and writes nothing to chat.
+Leicht	Light
+Leiste	Bar
+Level und Fortschritt	Level and progress
+Liest den Chat ohne Anmeldung mit (nur lesen).	Reads the chat without signing in (read-only).
+Links	Left
+Liste	List
+Liste einfügen	Paste list
+Liste neu laden	Reload list
+Liste neu von PSN laden	Reload list from PSN
+Liste übernehmen	Import list
+Lädt …	Loading …
+Läuft das Spiel schon? Während des Streams erkennt Tally PS4- und PS5-Spiele von selbst.	Is the game already running? During the stream Tally detects PS4 and PS5 games by itself.
+Läuft OBS auf diesem PC, bleibt es bei	If OBS runs on this PC, keep
+löst keine Pause aus.	doesn't trigger a pause.
+Mehrere Cheers kurz hintereinander werden ein Event. Reste unter der Grenze sammelt Tally pro Zuschauer.	Several cheers in quick succession become one event. Tally collects remainders below the limit per viewer.
+Meilensteine	Milestones
+Meist das Videoaufnahmegerät der Capture-Karte.	Usually the video capture device of the capture card.
+Melde dich im	Sign in to the
+merkt sich die Schreibweise für künftige Votes,	remembers the spelling for future votes,
+Minuten	minutes
+Minuten aktiv	minutes active
+Minuten je Runde	minutes per round
+Minuten zwischen zwei Einsätzen, 0 = keine	Minutes between two uses, 0 = none
+Minuten zwischen zwei Runden	Minutes between two rounds
+Mit	With
+Mit Automatik einmal pro Advent, sobald der Bot läuft, sonst beim Freischalten von Hand: „🎄 Heute ist der 2. Advent! Der Weihnachtsvote ist freigeschaltet …“	With automatic mode once per Advent as soon as the bot runs, otherwise when unlocked by hand: “🎄 Heute ist der 2. Advent! Der Weihnachtsvote ist freigeschaltet …”
+Mit deinem eigenen Google-Projekt verbinden	Connect with your own Google project
+Mit Google anmelden	Sign in with Google
+mitzählen	count as well
+Modus	Mode
+Monat	Month
+Nachfrage im Chat	Question in chat
+Nachfragen und Danke	Questions and thanks
+Nachricht im Chat	Message in chat
+Nachrichten mit diesen Wörtern oder Wortteilen, mit Komma getrennt (Groß-/Kleinschreibung egal).	Messages with these words or word parts, separated by commas (case-insensitive).
+Nachrichten mit Internet-Adressen (Schutz vor Werbung und Spam im Bild).	Messages with web addresses (protects against ads and spam on screen).
+Nachrichten, die mit	Messages that start with
+Nachträglich bis	Afterwards until
+Name der Punkte	Name of the points
+Name des Spiels, zu dem der Zähler gehört.	Name of the game the counter belongs to.
+Name für manuelle Votes	Name for manual votes
+Name, Kosten und Typ festlegen, Tally legt sie auf deinem Kanal an und zählt sie sofort.	Set name, cost and type, Tally creates it on your channel and counts it right away.
+Nein, alle gleich oft	No, all equally often
+Neue Nachrichten erscheinen unten, ältere rutschen nach oben. Gelöschte Nachrichten (Timeout, Bann) verschwinden auch im Overlay sofort.	New messages appear at the bottom, older ones slide up. Deleted messages (timeout, ban) also disappear from the overlay right away.
+Neue Platins und Meilensteine, die Tally im Chat gemeldet hat.	New platinums and milestones Tally announced in chat.
+Neue Subs in die Warteschlange	New subs into the queue
+Neue Trophäe testen	Test new trophy
+Neuer Spitzenreiter und Votes-Marken (100, 250, 500, dann alle 500), höchstens alle 10 Minuten.	New leader and vote milestones (100, 250, 500, then every 500), at most every 10 minutes.
+Nicht erkannt	Not recognized
+nicht erneut. Das bremst Spam und fasst doppelte Meldungen zusammen, etwa wenn zwei Mods denselben Tod melden oder ein Mod nach der automatischen Erkennung tippt. Die Knöpfe im Tab „Zähler“ zählen immer.	again. This slows down spam and merges duplicate reports, e.g. when two mods report the same death or a mod types after the automatic detection. The buttons in the “Counter” tab always count.
+Nicht verbunden.	Not connected.
+Nimmt das Bild erst in 5 Sekunden auf – Zeit, um im Spiel zu sterben	Captures the picture in 5 seconds – time to die in the game
+Nimmt das Spiel aus der Abstimmung und trägt es mit Datum und Votes ins Blatt „Hall of Fame“ ein (gibt es keins, legt Tally „Gespielt“ an). Vorher wird das Sheet gesichert.	Takes the game out of the vote and adds it with date and votes to the sheet “Hall of Fame” (if there is none, Tally creates “Gespielt”). The sheet is backed up first.
+nimmt sie zurück. Die Kanalpunkte bleiben dabei abgezogen.	takes them back. The channel points stay deducted.
+Noch kein Kanal verbunden.	No channel connected yet.
+Noch keine Nachrichten. Sobald im Chat geschrieben wird, erscheint es hier.	No messages yet. As soon as someone writes in chat, it appears here.
+Noch nicht alles eingerichtet.	Not everything is set up yet.
+Normal	Normal
+Nur während des Streams abfragen	Only check during the stream
+oben auf dieser Seite, du fragst den Zuschauer nach seinen Wunschspielen und verteilst die Votes dort. Änderungen speichern sich sofort und gelten für neue Events.	at the top of this page, you ask the viewer for their wanted games and assign the votes there. Changes save right away and apply to new events.
+oder hierher ziehen: .xlsx oder .csv	or drag here: .xlsx or .csv
+Offen	Open
+Ohne Kasten, nur Symbole und Zahlen mit Schatten.	No box, just icons and numbers with shadow.
+Ohne Kasten: Spiel, Zahlen und Trophäen stehen mit Schatten direkt über dem Spielbild.	No box: game, numbers and trophies sit with a shadow directly on the game picture.
+Ohne Namen zeigt jeder Befehl das eigene Profil. Mit	Without a name every command shows your own profile. With
+Optional, z. B. eine Webseite. Leer = dein Google Sheet.	Optional, e.g. a website. Empty = your Google Sheet.
+Ordner	Folder
+Ordner für Sicherungen	Backup folder
+Overlay-Vorschau	Overlay preview
+Passwort	Password
+Pause je Zuschauer	Pause per viewer
+Platin Nr. 1, 5, 10, 25, 50, 75, 100 und dann alle 50 · Trophäe Nr. 1.000, 2.500, 5.000 … · Trophäen-Level 50, 100, 200 …	Platinum no. 1, 5, 10, 25, 50, 75, 100 and then every 50 · trophy no. 1,000, 2,500, 5,000 … · trophy level 50, 100, 200 …
+Platin-Feier	Platinum celebration
+Plattform-Logos	Platform logos
+Plattformen	Platforms
+playstation.com öffnen	Open playstation.com
+Port	Port
+Prime-Resub	Prime resub
+Prime-Subs lassen sich nicht verschenken	Prime subs can't be gifted
+Profilbild	Profile picture
+Prüfe die Zuordnung: In diese Spalten schreibt Tally. Spalten auf „Ignorieren“ wandern unverändert mit ihrer Zeile mit.	Check the mapping: Tally writes into these columns. Columns set to “Ignore” move unchanged with their row.
+Prüft, ob Tally das Sheet lesen und beschreiben kann. Ein anderes Sheet wählst du im Einrichtungs-Assistenten.	Checks whether Tally can read and write the sheet. You choose a different sheet in the setup wizard.
+PS3-Spiel:	PS3 game:
+PSN-Konto bei	PSN account at
+PSN-Konto verknüpfen	Link PSN account
+Punktestand	Score
+Quelle	Source
+Quelle mit dem Spielbild	Source with the game picture
+Quellen	Sources
+Reihenfolge im Spiel	In-game order
+Resub	Resub
+Resubs in die Warteschlange	Resubs into the queue
+Schaltet alle Einblendungen ein oder aus.	Turns all overlays on or off.
+Schickt eine kurze Nachricht in den laufenden Chat (50 Einheiten)	Sends a short message to the live chat (50 units)
+Schlicht	Plain
+Schlicht und flach im Stil von shadcn/ui: klare Ränder, kein Glas, ruhige Farben.	Plain and flat in the style of shadcn/ui: clean borders, no glass, calm colors.
+Schnellauswahl · Top-Spiele	Quick pick · top games
+Schreibt auch bei Toden per Tastenkürzel oder automatischer Erkennung „💀 Tod Nr. …“ in den Chat (nur, solange der Bot läuft). Bei	Also writes “💀 Tod Nr. …” to chat for deaths via shortcut or automatic detection (only while the bot is running). With
+Schriftgröße	Font size
+Schwelle	Threshold
+Sekunden (0–60): So lange nach einem gezählten Tod zählt	Seconds (0–60): for this long after a counted death,
+Sekunden (0–600), bis derselbe Zuschauer denselben Befehl erneut nutzen kann. Verschiedene Befehle gehen direkt nacheinander,	Seconds (0–600) until the same viewer can use the same command again. Different commands work right after each other,
+Sekunden (3–20).	Seconds (3–20).
+Sekunden (3–20). Legendäre Votes bleiben etwas länger, bei vielen Votes auf einmal kürzer.	Seconds (3–20). Legendary votes stay a bit longer, shorter when many votes come at once.
+Sekunden (3–300), in denen nach einem erkannten Tod nicht erneut gezählt wird. Sollte länger sein, als der Todesbildschirm zu sehen ist.	Seconds (3–300) during which no further death is counted after a detected one. Should be longer than the death screen is visible.
+Sekunden (5–60). Kürzer = schneller im Chat, verbraucht aber mehr Kontingent (je Abfrage 5 von 10.000 Einheiten am Tag).	Seconds (5–60). Shorter = faster in chat, but uses more quota (5 of 10,000 units per day per request).
+Sekunden zwischen zwei Nachfragen bei PSN (15–600). PS4/PS5 melden neue Trophäen nach wenigen Sekunden; bei PS3-Spielen fragt Tally höchstens alle 2 Minuten.	Seconds between two PSN requests (15–600). PS4/PS5 report new trophies after a few seconds; for PS3 games Tally asks at most every 2 minutes.
+Sekunden, bis eine Nachricht verschwindet (0 = stehen lassen).	Seconds until a message disappears (0 = keep).
+Seltene Trophäe testen	Test rare trophy
+Seltene Trophäen ab Prozent	Rare trophies from percent
+Seltene Trophäen hervorheben	Highlight rare trophies
+Seltenheit	Rarity
+Session zurücksetzen	Reset session
+Session-Statistiken zurücksetzen (z. B. zu Stream-Beginn)	Reset session statistics (e.g. at stream start)
+Sessions	Sessions
+Sheet-Prüfung:	Sheet check:
+Sheet-Sicherungen	Sheet backups
+Sichert alle Tally-Daten als ZIP-Datei: Einstellungen, PSN-Verknüpfungen samt Trophäen-Archiv, Geburtstage, Death Counter, Spielvorschläge, Verlauf und Sheet-Sicherungen. Liegt der Ordner in OneDrive, Google Drive oder Dropbox, übersteht die Sicherung auch eine Neuinstallation von Windows.	Backs up all Tally data as a ZIP file: settings, PSN links including the trophy archive, birthdays, Death Counter, game suggestions, history and sheet backups. If the folder is in OneDrive, Google Drive or Dropbox, the backup even survives a Windows reinstall.
+Sicherungen	Backups
+Silber-Glas mit Regenbogen-Verlauf, das Original.	Silver glass with rainbow gradient, the original.
+Sind mehr aktiv, kommen die zuerst dran, die am längsten nicht geprüft wurden (1–60).	If more are active, those not checked for the longest come first (1–60).
+So erscheinen manuelle Votes (Votes → Manueller Vote) im Chat und in der Statistik.	How manual votes (Votes → Manual vote) appear in chat and in the statistics.
+So erscheint die Einblendung im Stream. „Test“ zeigt sie hier und in OBS.	How the overlay appears on stream. “Test” shows it here and in OBS.
+So heißen sie im Chat, z. B. „Taler“ oder „Sterne“.	What they're called in chat, e.g. “coins” or “stars”.
+So sieht die Liste nach dem Übernehmen aus.	This is how the list looks after importing.
+So viele der neuesten Trophäen zeigt die Karte (0 = keine).	The card shows this many of the newest trophies (0 = none).
+So viele Minuten nach seiner letzten Nachricht gilt ein Zuschauer als aktiv (5–240).	A viewer counts as active for this many minutes after their last message (5–240).
+So viele Minuten nach seiner letzten Nachricht gilt ein Zuschauer als anwesend (1–120).	A viewer counts as present for this many minutes after their last message (1–120).
+So viele Sicherungen behält Tally (1–60), ältere löscht es.	Tally keeps this many backups (1–60), it deletes older ones.
+So viele Spiele zeigt „Voting-Spitzenreiter“ höchstens (1–50).	“Vote leaders” shows at most this many games (1–50).
+So viele Votes bekommt das Spiel, das sich das Geburtstagskind wünscht.	The game the birthday viewer wishes for gets this many votes.
+So viele Votes bringt ein Event. Tally legt das Event in die	An event brings this many votes. Tally puts the event into the
+Sobald du auf Twitch live gehst, startet Tally den Bot und den Trophy-Tracker (falls ein Spiel gewählt ist). Tally schaut dafür jede Minute nach.	As soon as you go live on Twitch, Tally starts the bot and the Trophy Tracker (if a game is selected). Tally checks for this every minute.
+Solange keine Spiele drinstehen, kann Tally keinen Vote zuordnen und erstattet jede Einlösung. Trag Spiele in Spalte B deines Google Sheets ein, füge sie unter	As long as there are no games in it, Tally can't assign any vote and refunds every redemption. Enter games in column B of your Google Sheet, add them under
+Soll der Tracker umstellen?	Should the tracker switch?
+Sony lässt eine PSN-Anmeldung nur etwa 10 Tage gelten. Tally meldet sich davor mit dem gespeicherten Token selbst neu an, du musst nichts tun. Erst wenn Sony diesen Token nicht mehr annimmt, braucht das Konto einen frischen: Dann wird es hier rot und oben erscheint ein Hinweis. Zusatzkonten fürs Archiv sind optional: Läuft eins ab, lädt das Archiv nur langsamer.	Sony only keeps a PSN sign-in valid for about 10 days. Tally signs in again by itself before that with the stored token, you don't need to do anything. Only when Sony no longer accepts this token does the account need a fresh one: then it turns red here and a notice appears at the top. Extra accounts for the archive are optional: if one expires, the archive just loads more slowly.
+Sony nennt kein offizielles Limit. Tally hält zum Schutz deines PSN-Kontos höchstens 250 Anfragen je 15 Minuten ein und pausiert automatisch, falls PSN bremst.	Sony doesn't name an official limit. To protect your PSN account, Tally keeps to at most 250 requests per 15 minutes and pauses automatically if PSN throttles.
+Sortieren	Sort
+Speichern und verbinden	Save and connect
+Spiel anzeigen	Show game
+Spiel aus dem Trophy-Tracker	Game from the Trophy Tracker
+Spiel erkennen	Detect game
+Spiel gespielt	Game played
+Spiel kommt aus dem Trophy-Tracker	Game comes from the Trophy Tracker
+Spiel suchen	Search game
+Spiel suchen …	Search game …
+Spiel wählen	Choose game
+Spiele → Neues Spiel	Games → New game
+Spiele, die in diesem Stream Plätze gutgemacht haben.	Games that gained places in this stream.
+Spieleliste	Game list
+Später	Later
+Standbild aus OBS	Screenshot from OBS
+Stark	Strong
+Start	Start
+Steht neben der Zahl, z. B. „Tode“ oder „Deaths“.	Shown next to the number, e.g. “Deaths”.
+Streamer und Mods	Streamer and mods
+Streamer, Mods und VIPs	Streamer, mods and VIPs
+Subs kommen über den Chat deines Kanals bei Tally an.	Subs reach Tally via your channel's chat.
+Subs und Bits den Wunschspielen der Zuschauer zuordnen, ein Vote-Event starten, falsche Votes korrigieren und nicht erkannte Eingaben zuordnen.	Assign subs and bits to the viewers' wanted games, start a vote event, correct wrong votes and assign unrecognized inputs.
+Suchen	Search
+Summe aller Trophäen neben den einzelnen Typen.	Total of all trophies next to the individual types.
+Tabellenblatt	Sheet
+Tag	Day
+Tage nach dem Geburtstag, falls am Tag selbst kein Stream ist (0 = nur am Geburtstag).	Days after the birthday, in case there's no stream on the day itself (0 = only on the birthday).
+Tageskontingent	Daily quota
+Tally blendet die Belohnung an jedem eingeschalteten Advent ein und danach wieder aus. Einlösungen an anderen Tagen werden erstattet.	Tally shows the reward on each enabled Advent and hides it afterwards. Redemptions on other days are refunded.
+Tally darf den Chat noch nicht lesen. Melde in der Einrichtung den Account, der in den Chat schreibt, einmal neu an (Schritt „Streamer“ bzw. „Chat“). Danach den Bot neu starten.	Tally isn't allowed to read the chat yet. In the setup, sign in again once with the account that writes in chat (step “Streamer” or “Chat”). Then restart the bot.
+Tally hat die Spalten selbst erkannt. Stimmt eine Zuordnung nicht, ändere sie oben in der Spalte. Unbekannte Spalten übernimmt Tally als Zusatzspalte unverändert.	Tally detected the columns by itself. If a mapping is wrong, change it at the top of the column. Tally keeps unknown columns unchanged as extra columns.
+Tally ist noch nicht bei PSN angemeldet.	Tally isn't signed in to PSN yet.
+Tally legt den Weihnachtsvote auf deinem Kanal an.	Tally creates the Christmas vote on your channel.
+Tally liest deine bestehende Liste ein, erkennt die Spalten und bringt alles in ein einheitliches Format: Votes als Zahlen, Plattformen wie „PS4/5“ als PS4 und PS5, doppelte Spiele zusammengelegt. Du siehst vorher genau, was übernommen wird. Die Quelle selbst bleibt unverändert.	Tally reads your existing list, detects the columns and brings everything into one format: votes as numbers, platforms like “PS4/5” as PS4 and PS5, duplicate games merged. You see exactly what will be imported beforehand. The source itself stays unchanged.
+Tally postet nach dem Stream eine Zusammenfassung in einen Kanal deines Discord-Servers: welche Spiele Votes bekommen haben, wer aufgestiegen ist und welches Rennen am knappsten ist.	After the stream Tally posts a summary to a channel of your Discord server: which games got votes, who climbed and which race is the closest.
+Tally prüft alle 10 Minuten, ob eine Sicherung fällig ist, und holt verpasste nach dem Start nach.	Tally checks every 10 minutes whether a backup is due and catches up on missed ones after starting.
+Tally richtet ein fertig formatiertes Blatt „Vote-Liste“ ein: Platz, Cover, Spiel, Plattform, Votes und mehr. Ideal, wenn du noch keine Liste hast oder neu anfangen willst.	Tally sets up a ready-formatted sheet “Vote-Liste”: place, cover, game, platform, votes and more. Ideal if you don't have a list yet or want to start fresh.
+Tally schaut alle 5 Minuten per PSN nach, welches Spiel gerade läuft (nur PS4/PS5). Bei einem anderen Spiel fragt Tally im Dashboard nach oder stellt direkt um.	Every 5 minutes Tally checks via PSN which game is running (PS4/PS5 only). For a different game Tally asks in the dashboard or switches right away.
+Tally schaut nur bei Zuschauern nach, die verknüpft sind und gerade im Chat schreiben. Das kostet eine Anfrage pro Zuschauer und Runde, bei einer neuen Platin eine weitere. Live-Ansagen gibt es nur, solange der Bot läuft und du live bist.	Tally only checks viewers who are linked and currently writing in chat. That costs one request per viewer and round, one more for a new platinum. Live announcements only happen while the bot is running and you're live.
+Tally schaut sich ein paar Mal pro Sekunde das Spielbild aus OBS an und vergleicht einen Ausschnitt mit deinem gespeicherten	A few times per second Tally looks at the game picture from OBS and compares a section with your saved
+Tally schreibt nur in eine leere Tabelle. Danach landet deine Liste sofort darin.	Tally only writes into an empty spreadsheet. Your list then goes into it right away.
+Tally schreibt seine Liste in ein Google Sheet, das deine Zuschauer sehen. Änderungen an Plattform, Dauer, Besonderheiten und so weiter kannst du weiter im Sheet machen: Tally übernimmt sie beim Abgleich. Namen, Reihenfolge und Platz bestimmt Tally.	Tally writes its list into a Google Sheet your viewers see. You can keep changing platform, length, notes and so on in the sheet: Tally takes them when syncing. Tally decides names, order and place.
+Tally schreibt über einen	Tally writes via a
+Tally schreibt „🏆 PLATIN! …“ in den Chat, wenn der Bot läuft.	Tally writes “🏆 PLATIN! …” to chat when the bot is running.
+Tally sichert das Sheet einmal am Tag und vor riskanten Aktionen. Wiederherstellen schreibt den gesicherten Stand zurück; der aktuelle wird vorher selbst gesichert.	Tally backs up the sheet once a day and before risky actions. Restoring writes the saved state back; the current one is backed up first.
+Tally wird aktualisiert	Tally is updating
+Tally-Punkte	Tally points
+Tallys eigene Spieleliste, unabhängig vom Aufbau deines Google Sheets. Noch experimentell.	Tally's own game list, independent of your Google Sheet's layout. Still experimental.
+Tastenkürzel gibt es nur in der Windows-Version von Tally.	Keyboard shortcuts are only available in the Windows version of Tally.
+Test-Event	Test event
+Testnachricht	Test message
+Text einfügen	Paste text
+Theme	Theme
+TikTok hat keine offizielle Schnittstelle. Tally nutzt die Bibliothek TikTokLive, die die Verbindung über den Dienst Euler Stream beglaubigen lässt (dabei geht dein TikTok-Name an diesen Dienst).	TikTok has no official API. Tally uses the TikTokLive library, which has the connection signed by the Euler Stream service (your TikTok name is sent to this service).
+Tipp: Ein Zweitkonto reicht.	Tip: a second account is enough.
+Tod zählen	Count death
+Tod zählen (+1)	Count death (+1)
+Todesbild	Death image
+Token-Seite	token page
+Token-Seite öffnen	Open token page
+Token-Seite öffnen und alles kopieren	Open the token page and copy everything
+Ton	Sound
+Ton zur Feier (Lautstärke in OBS regeln).	Sound for the celebration (set the volume in OBS).
+Top-Aufsteiger	Top climbers
+Top-Spiele · Gesamt	Top games · overall
+Trennt das Sheet von Tally. Sheet und Liste bleiben, wie sie sind.	Disconnects the sheet from Tally. Sheet and list stay as they are.
+Trophäe suchen	Search trophy
+Trophäe suchen …	Search trophy …
+Trophäen	Trophies
+Trophäen gesamt	Total trophies
+Trophäen, die höchstens so viel Prozent der Spieler haben, bekommen einen leuchtenden Rahmen mit der Seltenheit und bleiben länger stehen (0 = aus).	Trophies that at most this percentage of players have get a glowing frame with the rarity and stay longer (0 = off).
+Trophäen-Archiv	Trophy archive
+Trophäen-Level mit Balken bis zum nächsten Level.	Trophy level with a bar to the next level.
+trägt Datum und besprochene Spiele ins Sheet ein.	writes date and discussed games to the sheet.
+Trägt ein Spiel mit 0 Votes in die Voting-Liste im Google Sheet ein, auf Wunsch mit Plattform und Besonderheiten. Danach kann sofort dafür gevotet werden.	Adds a game with 0 votes to the vote list in the Google Sheet, optionally with platform and notes. Viewers can vote for it right away.
+trägt sie ins Sheet ein.	writes them to the sheet.
+Twitch erlaubt nur der App, die eine Belohnung angelegt hat, sie zu ändern, zu löschen, Einlösungen abzuhaken oder Punkte zu erstatten. Belohnungen, die du von Hand oder mit einem anderen Tool angelegt hast, kann Tally deshalb nur	Twitch only lets the app that created a reward change it, delete it, tick off redemptions or refund points. Tally can therefore only
+Twitch, YouTube und TikTok in einem Chat, mit 7TV-Emotes. Das Logo vor jedem Namen zeigt, woher die Nachricht kommt.	Twitch, YouTube and TikTok in one chat, with 7TV emotes. The logo before each name shows where the message comes from.
+Twitch-, YouTube- oder TikTok-Logo vor jedem Namen.	Twitch, YouTube or TikTok logo before each name.
+Twitch-Anmeldung gestört:	Twitch sign-in broken:
+Twitch-Anmeldung, PSN-Anmeldung, API-Schlüssel und Google-Dienstkonto. Bequemer beim Wiederherstellen, aber wer die Datei hat, hat auch deine Zugänge. Ohne: Nach dem Wiederherstellen meldest du dich einmal neu bei Twitch und PSN an.	Twitch sign-in, PSN sign-in, API keys and Google service account. More convenient when restoring, but whoever has the file also has your accesses. Without: after restoring you sign in to Twitch and PSN once again.
+Twitch-Name	Twitch name
+Täglich	Daily
+Umstellen	Switch
+und	and
+und dann	and then
+und den Kanal wählen, auf dem du streamst. Google zeigt einmal „Google hat diese App nicht überprüft“:	and choose the channel you stream on. Google shows “Google hasn't verified this app” once:
+Unter	Under
+Updates	Updates
+Verbindung	Connection
+Verfolgen	Track
+Verfolgt deine Trophäen im Spiel, das du gerade streamst, direkt über PSN, und blendet sie per Browserquelle in OBS ein.	Tracks your trophies in the game you're streaming directly via PSN and shows them in OBS via a browser source.
+Verknüpfte Zuschauer	Linked viewers
+Verschenkt	Gifted
+Verschenkte Subs in die Warteschlange	Gifted subs into the queue
+verschiebt die Punkte auf ein anderes Spiel,	moves the points to another game,
+Verwirft Tallys Vote-Liste. Dein Google Sheet bleibt unverändert, vorher wird gesichert.	Discards Tally's vote list. Your Google Sheet stays unchanged, a backup is made first.
+Vita	Vita
+Vollbild-Einblendung in der zweiten Quelle.	Full-screen overlay in the second source.
+von	from
+Von Hand	By hand
+Vor einer Folge nachsehen, ob ein Spiel schon dran war.	Before an episode, check whether a game was already covered.
+Vorschau	Preview
+Vorschau der Platin-Feier	Platinum celebration preview
+Vorschau der Vote-Einblendung	Vote overlay preview
+Vorschläge	Suggestions
+Vorschläge für die Platin Playlist aus den Kanalpunkten. Die Einlösung bleibt bei Twitch offen, bis du entscheidest:	Suggestions for the platinum playlist from channel points. The redemption stays open on Twitch until you decide:
+Vote-Befehle	Vote commands
+Vote-Bestätigungen, Antworten auf Befehle und Meilensteine, die Tally selbst in den Chat schreibt.	Vote confirmations, command replies and milestones that Tally writes to chat itself.
+Vote-Einblendungen	Vote overlays
+Vote-Event	Vote event
+Vote-Event läuft	Vote event running
+Vote-Event zählt auch bei Bits	Vote event also counts for bits
+Vote-Event zählt bei neuen Subs	Vote event counts for new subs
+Vote-Event zählt bei Resubs	Vote event counts for resubs
+Vote-Event zählt bei verschenkten Subs	Vote event counts for gifted subs
+Votes je 5 Minuten	Votes per 5 minutes
+Votes zählen	Count votes
+Wann Zuschauer den Weihnachtsvote einlösen können.	When viewers can redeem the Christmas vote.
+Warnungen & Fehler	Warnings & errors
+Warteschlange	Queue
+Warum lässt sich nicht alles ändern?	Why can't everything be changed?
+Webhook-URL	Webhook URL
+Webhooks	Webhooks
+Wechseln	Switch
+Weihnachten	Christmas
+Weiter zu Tally	Continue to Tally
+Welche Spiele in dieser Session die meisten Votes bekommen haben.	Which games got the most votes in this session.
+Wenn Tally beendet wird und die letzte Sicherung älter als eine Stunde ist.	When Tally quits and the last backup is older than an hour.
+Wenn Tally zu einer Eingabe kein Spiel findet, gibt es die Kanalpunkte zurück.	If Tally finds no game for an input, it refunds the channel points.
+Wer darf mit	Who may use
+Wer darf zählen	Who may count
+Wer in dieser Session wie oft für welche Spiele gevotet hat.	Who voted how often for which games in this session.
+Werkzeuge → WebSocket-Server-Einstellungen	Tools → WebSocket Server Settings
+Wessen Trophäen verfolgt werden. Leer lassen = das verbundene Konto. Ein anderes Konto geht nur, wenn dessen Trophäen öffentlich sind (Datenschutz → „Jeder“).	Whose trophies are tracked. Leave empty = the connected account. Another account only works if its trophies are public (Privacy → “Anyone”).
+Wie genau eine Eingabe zu einem Spiel passen muss (0–100). Höher = strenger.	How closely an input must match a game (0–100). Higher = stricter.
+Wie oft sichern	How often to back up
+Wie oft?	How often?
+Wie viele Votes ein Sub oder Bits bringen	How many votes a sub or bits bring
+Wiederherstellen startet Tally neu und spielt die Sicherung dabei ein. Den aktuellen Stand sichert Tally vorher selbst.	Restoring restarts Tally and loads the backup while doing so. Tally backs up the current state itself first.
+Willkommen zurück!	Welcome back!
+Wird geladen …	Loading …
+Wo Votes gezählt werden	Where votes are counted
+Wortfilter	Word filter
+Während eines Vote-Events ×2/×3 bringen Bits entsprechend mehr Votes.	During a ×2/×3 vote event, bits bring correspondingly more votes.
+Wöchentlich	Weekly
+YouTube hat keine Kanalpunkte. Zuschauer voten dort per Befehl im Chat, z. B.	YouTube has no channel points. Viewers vote there with a chat command, e.g.
+YouTube-API-Schlüssel	YouTube API key
+z. B. Doppelplatin möglich	e.g. double platinum possible
+Zehn Minuten nachdem der Stream offline gegangen ist, damit ein kurzer Absturz nicht zählt. Tally muss dafür laufen. Jede Session wird nur einmal gepostet.	Ten minutes after the stream went offline, so a short crash doesn't count. Tally must be running for this. Each session is posted only once.
+zeigt den Stand für alle.	shows the standings for everyone.
+Zeigt Profilbild, Trophäen-Level und deine Trophäen je Typ, unabhängig vom gewählten Spiel. Tally holt den Stand alle 5 Minuten und sofort nach jeder neuen Trophäe (1 PSN-Anfrage); offline bleibt der letzte Stand stehen.	Shows profile picture, trophy level and your trophies per type, independent of the selected game. Tally fetches the state every 5 minutes and right after each new trophy (1 PSN request); offline the last state stays.
+Zeigt zusätzlich Details (DEBUG): jede PSN-Anfrage, Fortschritt des Trophäen-Archivs, Tracker-Abfragen, Stream-Status, Match-Kandidaten bei Votes. Bleibt nach einem Neustart eingeschaltet.	Also shows details (DEBUG): every PSN request, trophy archive progress, tracker requests, stream status, match candidates for votes. Stays on after a restart.
+Zeitraum	Period
+Ziel ändern	Change target
+Ziel-Sheet	Target sheet
+Zielgruppe	Audience
+Zu den Belohnungen →	To the rewards →
+Zufällige Punkte pro Einlösung	Random points per redemption
+Zuletzt gezählt	Last counted
+Zum Sheet hinzufügen	Add to sheet
+Zur Warteschlange hinzufügen	Add to queue
+Zusammenfassen	Merge
+Zusammenfassung	Summary
+Zuschauer	Viewers
+Zuschauer je Runde	Viewers per round
+Zuschauer nennen dir ihr Geburtsdatum, zum Beispiel per Flüstern oder Discord. Ab dem Geburtstag kannst du ihnen hier	Viewers tell you their birth date, for example via whisper or Discord. From the birthday on you can
+Zuschauer oder PSN-Name suchen …	Search viewer or PSN name …
+Zuschauer suchen	Search viewers
+Zuschauer suchen …	Search viewers …
+Zuschauer verknüpfen sich selbst im Chat mit	Viewers link themselves in chat with
+Zusätzlich die Tode im aktuellen Stream.	Additionally the deaths in the current stream.
+Zählen über die Knöpfe hier geht trotzdem. Tastenkürzel,	Counting with the buttons here still works. Keyboard shortcuts,
+zählen?	count?
+Zähler	Counter
+Zählt deine Tode je Spiel, per Tastenkürzel, Chat-Befehl oder automatisch über das Spielbild in OBS, und zeigt sie per Browserquelle im Stream.	Counts your deaths per game, via keyboard shortcut, chat command or automatically from the game picture in OBS, and shows them on stream via a browser source.
+Zählt einen Tod, sobald das Todesbild im Spielbild auftaucht. Braucht den eingeschalteten Death Counter.	Counts a death as soon as the death image appears in the game picture. Needs the Death Counter turned on.
+Zählt für Tally	Counts for Tally
+Zählt nicht	Doesn't count
+· alle Votes zählen eine Zeit lang doppelt oder dreifach, mit Ankündigung im Chat	· all votes count double or triple for a while, announced in chat
+· damit Tally im YouTube-Chat antworten kann	· so Tally can reply in YouTube chat
+· für alles, was nicht über die Warteschlange läuft	· for everything that doesn't go through the queue
+Ändern	Change
+Änderungen werden sofort gespeichert. Twitch-Konten und Google-Zugang richtest du unter	Changes are saved right away. You set up Twitch accounts and Google access under
+öffnen, alles markieren und kopieren.	, select everything and copy it.
+Öffnet playstation.com in deinem Browser. Oben rechts auf „Anmelden“ – bist du schon angemeldet, einfach weiter mit Schritt 2.	Opens playstation.com in your browser. Click “Sign In” at the top right – if you're already signed in, just continue with step 2.
+Über die offizielle YouTube-API. Tally sucht selbst nach deinem laufenden Livestream.	Via the official YouTube API. Tally finds your running livestream by itself.
+Übereinstimmung jetzt	Match now
+Überschrift	Heading
+– Tally verbindet sich sofort. Der Token ist so geheim wie dein Passwort, bleibt nur auf diesem PC und hält etwa zwei Monate.	– Tally connects right away. The token is as secret as your password, stays on this PC only and lasts about two months.
+„@Name ✅ +1 für 'God of War' · jetzt #3 …“. Jede Bestätigung kostet 50 Einheiten vom YouTube-Kontingent. Aus: Bestätigung nur über die OBS-Einblendung, im Chat antwortet Tally nur, wenn etwas nicht klappt.	“@Name ✅ +1 für 'God of War' · jetzt #3 …”. Each confirmation costs 50 units of the YouTube quota. Off: confirmation only via the OBS overlay, Tally only replies in chat when something goes wrong.
+„API-Schlüssel erstellen“ und hier einfügen.	“Create API key” and paste it here.
+„App veröffentlichen“	“Publish app”
+„Audio über OBS steuern“	“Control audio via OBS”
+„Jeder“ eingestellt sein. „Gespieltes Spiel erkennen“ klappt mit einem Zweitkonto nur, wenn die beiden Konten befreundet sind.	be set to “Anyone”. “Detect played game” only works with a second account if both accounts are friends.
+„Pro Stream“ 0 = unbegrenzt · Ein Event ×2/×3 zählt auch hier.	“Per stream” 0 = unlimited · A ×2/×3 event counts here too.
+„WebSocket-Server aktivieren“ anhaken. Dort stehen auch Port und Passwort („Verbindungsinformationen anzeigen“).	tick “Enable WebSocket server”. Port and password are there too (“Show Connect Info”).
+„… fehlen nur noch 3 Votes, um #12 zu erreichen!“	“… fehlen nur noch 3 Votes, um #12 zu erreichen!”
+⚠️ Dem Chat-Account fehlt die Schreib-Berechtigung. Vote-Benachrichtigungen können nicht gepostet werden.	⚠️ The chat account lacks write permission. Vote notifications can't be posted.
+API-Schlüssel einfügen	Paste API key
+Für YouTube fehlt noch der API-Schlüssel oder ein verbundenes YouTube-Konto.	YouTube still needs the API key or a connected YouTube account.
+Gespeichert – Tally verbindet sich neu. Den Stand siehst du oben rechts.	Saved – Tally is reconnecting. You see the status at the top right.
+gespeichert – zum Ändern neu einfügen	saved – paste again to change
+Nicht live	Not live
+, gültig bis {}.	, valid until {}.
+. Ein eigenes Community-Konto ist optional, entlastet aber den Tracker.	. A separate community account is optional but takes load off the tracker.
+Abgelaufen – bitte einen frischen Token einfügen.	Expired – please paste a fresh token.
+Anmeldung von {} erneuert	Sign-in of {} renewed
+Automatische Erneuerung gescheitert – bitte einen frischen Token einfügen. Gültig noch bis {}.	Automatic renewal failed – please paste a fresh token. Still valid until {}.
+Community	Community
+Ein privates Fenster öffnen (vorher alle anderen privaten Fenster schließen) und bei	Open a private window (close all other private windows first) and sign in at
+Erneuern	Renew
+Gültig bis {} · {}	Valid until {} · {}
+Im selben Fenster die	In the same window, open the
+mit	with
+Neuer Token für {}	New token for {}
+Noch nicht verbunden:	Not connected yet:
+noch {} Tage	{} days left
+Prüfe den Token …	Checking the token …
+· Tally erneuert in Kürze selbst	· Tally will renew it by itself shortly
+· Token eingefügt am {}	· token pasted on {}
+. Tally kann sie mitzählen, aber Einlösungen nicht abhaken und bei Tippfehlern keine Punkte erstatten.	. Tally can count them but can't tick off redemptions or refund points on typos.
+Auf deinem Kanal gibt es noch keine Belohnungen.	There are no rewards on your channel yet.
+Auf Twitch ausgeschaltet	Turned off on Twitch
+Auf Twitch löschen	Delete on Twitch
+Auf Twitch sichtbar	Visible on Twitch
+Belohnung	Reward
+Belohnung auf Twitch ausgeschaltet.	Reward turned off on Twitch.
+Belohnung auf Twitch eingeschaltet.	Reward turned on on Twitch.
+Belohnung von Tally getrennt.	Reward disconnected from Tally.
+Belohnungen konnten nicht von Twitch geladen werden: {}	Rewards couldn't be loaded from Twitch: {}
+Die Belohnung verschwindet von deinem Kanal. Noch offene Einlösungen erstattet Twitch automatisch. Das lässt sich nicht rückgängig machen.	The reward disappears from your channel. Twitch refunds open redemptions automatically. This can't be undone.
+Diese Belohnung fragt keinen Text ab. Für einen Vote muss der Zuschauer aber ein Spiel eintippen. {}	This reward doesn't ask for text. For a vote the viewer has to type a game though. {}
+Diese Belohnung stammt nicht von Tally. Name, Kosten, Grenzen und Löschen gehen nur auf	This reward wasn't created by Tally. Name, cost, limits and deleting only work on
+Für Tally zählen	Count for Tally
+Gibt es auf Twitch nicht mehr. Trenn sie von Tally, damit sie hier verschwindet.	No longer exists on Twitch. Disconnect it from Tally so it disappears here.
+Keine Belohnung in dieser Ansicht.	No reward in this view.
+Mit Tally angelegt: lässt sich hier voll bearbeiten	Created with Tally: fully editable here
+Nicht mehr zählen	Stop counting
+Noch zählt keine Belohnung für Tally. Wähl unter „Alle“ eine aus oder leg unten eine neue an.	No reward counts for Tally yet. Pick one under “All” or create a new one below.
+nur mitgezählt, keine Erstattung	counted only, no refund
+Schalte auf Twitch „Zuschauer muss Text eingeben“ ein.	Turn on “Require Viewer to Enter Text” on Twitch.
+Schließen	Close
+Tally schaltet die Texteingabe beim Speichern ein.	Tally turns on text input when saving.
+Tally verarbeitet Einlösungen dieser Belohnung dann nicht mehr. Auf Twitch bleibt sie unverändert bestehen.	Tally then no longer processes redemptions of this reward. It stays unchanged on Twitch.
+Tally zählt sie nicht mehr, auf Twitch bleibt sie bestehen	Tally no longer counts it, it stays on Twitch
+Text für Zuschauer	Text for viewers
+Von Hand oder mit einer anderen App angelegt: ändern und löschen nur auf Twitch	Created by hand or with another app: change and delete only on Twitch
+zählt	counts
+Zählt in Tally als	Counts in Tally as
+{} auf Twitch an oder aus	Turn {} on or off on Twitch
+{} von {} zählen für Tally.	{} of {} count for Tally.
+„{}“ auf Twitch löschen?	Delete “{}” on Twitch?
+„{}“ nicht mehr zählen?	Stop counting “{}”?
+„{}“ zählt jetzt für Tally (nur mitgezählt, ohne Erstattung).	“{}” now counts for Tally (counted only, no refund).
+„{}“ zählt jetzt für Tally.	“{}” now counts for Tally.
+(günstig und schnell).	(cheap and fast).
+, dann zählt Tally jede eingelöste Belohnung.	, then Tally counts every redeemed reward.
+, dann „Schlüssel hinzufügen“ → „Neuen Schlüssel erstellen“ →	, then “Add key” → “Create new key” →
+, falls noch nicht geschehen: Twitch verlangt sie für Entwickler-Apps. Das geht unter	, if not done yet: Twitch requires it for developer apps. You find it under
+, nicht	, not
+. Name z. B. „tally“, dann „Erstellen und fortfahren“. Rollen und Zugriff brauchst du nicht: einfach „Fertig“.	. Name e.g. “tally”, then “Create and continue”. You don't need roles and access: just “Done”.
+: diese Adresse einfügen und auf „Add“ klicken:	: paste this address and click “Add”:
+: frei wählbar und auf ganz Twitch eindeutig, z. B. „Tally deinname“.	: your choice and unique across Twitch, e.g. “Tally yourname”.
+: kopieren und hier einfügen. Darunter „New Secret“ klicken und das	: copy it and paste it here. Below it click “New Secret” and paste the
+Alles optional. Ein Klick bringt dich direkt an die richtige Stelle im Dashboard.	All optional. One click takes you straight to the right place in the dashboard.
+Alles Weitere (Chat-Account, Belohnungen, Vote-Liste, AI) ist optional. Du kannst es überspringen und später im Dashboard einrichten.	Everything else (chat account, rewards, vote list, AI) is optional. You can skip it and set it up later in the dashboard.
+an, also dem Kanal, auf dem die Votes laufen. Der Login öffnet sich in einem neuen Fenster, du musst keinen Code kopieren.	, i.e. the channel the votes run on. The login opens in a new window, you don't need to copy any code.
+an. Bist du im Twitch-Fenster schon als Streamer angemeldet, klick dort auf	. If you're already signed in as the streamer in the Twitch window, click
+Ausgewählte Belohnungen anlegen	Create selected rewards
+Bereits verknüpft	Already linked
+Bot-Account	Bot account
+Captcha bestätigen, „Create“ klicken. In der Liste bei deiner App auf	Confirm the captcha, click “Create”. In the list, click
+Category	Category
+Chat-Benachrichtigungen	Chat notifications
+Dann musst du hier nichts anlegen und nichts löschen. Überspring den Schritt und lass sie im Dashboard unter	Then you don't need to create or delete anything here. Skip the step and in the dashboard under
+Dann unten den Link deines Sheets einfügen.	Then paste the link of your sheet below.
+Das Nötigste ist eingerichtet.	The essentials are set up.
+Das passiert bei Firmen- oder Schul-Accounts. Nutze einen privaten Google-Account.	This happens with company or school accounts. Use a private Google account.
+Datei auswählen…	Choose file…
+Dauert etwa fünf Minuten. Die Twitch-Seiten sind auf Englisch, deshalb stehen die Knopfnamen unten so, wie du sie dort siehst.	Takes about five minutes. The button names below are written exactly as you see them on the Twitch pages.
+deine bestehende Liste aus jedem Aufbau ein (auch Excel, CSV oder Text) und schreibt sie sauber in dieses Sheet. Noch experimentell, deine alte Liste bleibt dabei unverändert.	your existing list from any layout (also Excel, CSV or text) and writes it cleanly into this sheet. Still experimental, your old list stays unchanged.
+Deine Liste ist anders aufgebaut?	Your list is laid out differently?
+der Mappe: Spalte A = Votes, Spalte B = Spielname. Weitere Spalten mit Überschriften wie „System“, „Dauer“ oder „Besonderheiten“ zeigt	of the spreadsheet: column A = votes, column B = game name. Further columns with headings like “System”, “Dauer” or “Besonderheiten” are shown by
+Die Adresse oben muss exakt so eingetragen sein, ohne Leerzeichen und mit	The address above must be entered exactly like this, without spaces and with
+Die einfachste Variante, nichts weiter zu tun.	The simplest option, nothing else to do.
+Die Schlüsseldatei ist wie ein Passwort: nicht weitergeben und nirgends hochladen außer hier.	The key file is like a password: don't share it and don't upload it anywhere except here.
+Dienstkonto	service account
+Du hast schon Vote-Belohnungen auf deinem Kanal?	You already have vote rewards on your channel?
+ebenfalls hier einfügen. Twitch zeigt es nur einmal an.	here as well. Twitch only shows it once.
+einfach von Tally mitzählen.	let Tally simply count them.
+Einstellungen → App & Updates	Settings → App & Updates
+Einstellungen → Sicherheit und Privatsphäre	Settings → Security and Privacy
+Empfohlen ist	Recommended is
+End-User müssen dann nur ihr Sheet teilen, keine Cloud Console	End users then only need to share their sheet, no Cloud Console
+Erstelle (oder öffne) ein	Create (or open) a
+Erzeugt eine	Creates a
+Fehlt dir eine Belohnung in den Vorlagen, z. B. ein „Mega Vote“ mit eigenem Gewicht? Lege sie hier an.	Missing a reward in the templates, e.g. a “Mega Vote” with its own weight? Create it here.
+Fertig, dein Tally ist eingerichtet	Done, your Tally is set up
+Freigeben	Share
+Für die Trophy-Hour-Warteschlange braucht Tally ein eigenes Blatt „Trophy Hour Liste“ in derselben Mappe.	For the Trophy Hour queue Tally needs its own sheet “Trophy Hour Liste” in the same spreadsheet.
+Google-Sheet-Link oder -ID	Google Sheet link or ID
+Hochladen	Upload
+im Chat an. Tally sortiert die Zeilen nach Votes um, am besten nutzt du deshalb eine eigene Mappe oder eine Kopie. Leeres Blatt? Tally legt die Kopfzeile selbst an.	in chat. Tally re-sorts the rows by votes, so it's best to use a separate spreadsheet or a copy. Empty sheet? Tally creates the header row itself.
+in dein Sheet, eine Art Roboter-Google-Account. Dafür brauchst du einmalig eine Schlüsseldatei aus der Google Cloud Console. Das ist kostenlos und braucht keine Zahlungsdaten; es dauert etwa zehn Minuten.	into your sheet, a kind of robot Google account. For this you need a key file from the Google Cloud Console once. It's free and needs no payment details; it takes about ten minutes.
+JSON aus der Google Cloud Console	JSON from the Google Cloud Console
+kann Tally den Bot automatisch starten, sobald du auf Twitch live gehst, und nach dem Stream wieder stoppen.	Tally can start the bot automatically as soon as you go live on Twitch, and stop it again after the stream.
+Klappt nicht?	Not working?
+Klick oben rechts auf	Click at the top right on
+Klicke in der Liste auf das neue Dienstkonto, oben auf den Tab	In the list, click the new service account, at the top on the tab
+Lade die Datei unten hoch. Danach zeigt Tally dir die E-Mail-Adresse, mit der du dein Sheet teilst.	Upload the file below. Tally then shows you the email address to share your sheet with.
+Meist fehlt die Zwei-Faktor-Anmeldung, oder der Name ist schon vergeben.	Usually two-factor authentication is missing, or the name is already taken.
+Melde dich jetzt mit dem	Now sign in with the
+Melde dich mit deinem	Sign in with your
+mit deinem privaten Google-Account. Projektname z. B. „Tally“, dann „Erstellen“. Warte, bis oben links das neue Projekt ausgewählt ist.	with your private Google account. Project name e.g. “Tally”, then “Create”. Wait until the new project is selected at the top left.
+mit deinen Twitch-App-Daten. End-User, die deine Version nutzen, überspringen dann den Twitch-Developer-Schritt.	with your Twitch app data. End users of your version then skip the Twitch developer step.
+mit dieser E-Mail:	with this email:
+Mit einem OpenAI-API-Key können Zuschauer per Kanalpunkte-Belohnung Fragen an einen AI-Bot stellen. Du kannst das überspringen und später aktivieren.	With an OpenAI API key viewers can ask an AI bot questions via a channel points reward. You can skip this and enable it later.
+Mit einer Datensicherung (ZIP) holst du Einstellungen, PSN-Verknüpfungen, Archiv und alles andere zurück. Tally startet dafür kurz neu.	With a backup (ZIP) you get back settings, PSN links, archive and everything else. Tally restarts briefly for this.
+Mit Twitch anmelden	Sign in with Twitch
+Modell	Model
+Nachrichten kommen von einem eigenen Account, z. B. „DeinKanalBot“.	Messages come from a separate account, e.g. “YourChannelBot”.
+Name	Name
+nicht verknüpft	not linked
+Noch keine.	None yet.
+Pflicht ist nur die Anmeldung bei Twitch. Alles Weitere kannst du überspringen und später im Dashboard einrichten oder hier jederzeit erneut öffnen.	Only the Twitch sign-in is required. You can skip everything else and set it up later in the dashboard, or open this again at any time.
+Schlüsseldatei hochladen	Upload key file
+Schritt für Schritt	Step by step
+Speichern & prüfen	Save & check
+Speichern & weiter	Save & continue
+Später „redirect_mismatch“ beim Anmelden:	Later “redirect_mismatch” when signing in:
+Starte den Bot im Dashboard oben rechts mit	Start the bot in the dashboard at the top right with
+Streamer-Account	Streamer account
+Tally braucht eine eigene Twitch-Anwendung (einmalig, kostenlos). Damit bekommt der Bot Zugriff auf deine Kanalpunkte und den Chat.	Tally needs its own Twitch application (once, free). It gives the bot access to your channel points and chat.
+Tally legt die Belohnungen direkt auf deinem Kanal an. Namen und Kosten kannst du anpassen und später im Dashboard weitere ergänzen.	Tally creates the rewards directly on your channel. You can adjust names and costs and add more later in the dashboard.
+Tally nutzt das	Tally uses the
+Tally schreibt die Votes in dein eigenes Google Sheet und liest von dort die Rangliste. Ohne Sheet geht es auch: Tallys eigene Liste findest du im Dashboard unter	Tally writes the votes into your own Google Sheet and reads the leaderboard from there. It also works without a sheet: you find Tally's own list in the dashboard under
+Tally schreibt über ein eigenes	Tally writes via its own
+und klicke „Aktivieren“.	and click “Enable”.
+und melde dich mit deinem Twitch-Account an. Falls Twitch fragt: Bedingungen akzeptieren.	and sign in with your Twitch account. If Twitch asks: accept the terms.
+und melde dich mit dem Bot-Account an. Danach bist du im Browser als Bot angemeldet; für deinen Streamer-Account meldest du dich auf twitch.tv einfach wieder um.	and sign in with the bot account. Afterwards you're signed in as the bot in the browser; for your streamer account just switch back on twitch.tv.
+und teile es als	and share it as
+Unten steht die	At the bottom you find the
+Unter „Manage“ einfach „New Secret“ klicken und das neue hier eintragen. Das alte gilt dann nicht mehr.	Under “Manage” just click “New Secret” and enter the new one here. The old one is then no longer valid.
+Verbinde hier erst einmal ein neues, leeres Google Sheet. Nach der Einrichtung liest Tally im Dashboard unter	Connect a new, empty Google Sheet here first. After setup Tally reads, in the dashboard under
+Vote-Liste öffnen →	Open vote list →
+Was du noch einrichten kannst	What else you can set up
+wird sicher lokal gespeichert	is stored safely locally
+Zum Weitergeben an deine Zuschauer und Mods, z. B. als Panel unter dem Stream oder als Befehl in deinem Chat-Bot.	To share with your viewers and mods, e.g. as a panel below the stream or as a command in your chat bot.
+Öffne	Open
+Öffne die	Open the
+Über einen separaten Bot-Account	Via a separate bot account
+Über meinen Streamer-Account	Via my streamer account
+Über welchen Account soll Tally im Chat antworten (Vote-Meldungen, Chat-Befehle)?	Which account should Tally use to reply in chat (vote messages, chat commands)?
+Überspringen	Skip
+„Create“ bleibt grau oder meldet einen Fehler:	“Create” stays grey or reports an error:
+„Nicht du?“	“Not you?”
+„Schlüsselerstellung ist deaktiviert“?	“Key creation is disabled”?
+„Schlüssel“	“Keys”
+← Zurück	← Back
+→ „Erstellen“. Die Datei landet in deinen Downloads.	→ “Create”. The file lands in your downloads.
+🛠️ Version für Weitergabe erstellen	🛠️ Build version for sharing
+April	April
+auf Twitch ausgeblendet	hidden on Twitch
+auf Twitch sichtbar	visible on Twitch
+August	August
+Bitte das Spiel wählen, das sich das Geburtstagskind wünscht.	Please choose the game the birthday viewer wishes for.
+Bitte Tag und Monat wählen.	Please choose day and month.
+Blendet ihn auf Twitch ein. Er zählt dann die Votes des {}. Advents ({}).	Shows it on Twitch. It then counts the votes of Advent {} ({}).
+Der Weihnachtsvote bleibt bis zum nächsten Advent ausgeblendet.	The Christmas vote stays hidden until the next Advent.
+Der Weihnachtsvote ist freigeschaltet und zählt {} Votes.	The Christmas vote is unlocked and counts {} votes.
+Dezember	December
+Die Adventszeit ist vorbei	Advent is over
+Die Automatik ist aus. Du schaltest ihn unten unter „Von Hand“ frei.	Automatic mode is off. You unlock it below under “By hand”.
+Einlösbar: {}	Redeemable: {}
+Februar	February
+Geburtstag	Birthday
+Geburtstag am {} · noch {} nachträglich möglich	Birthday on {} · still possible for {}
+Geburtstag löschen	Delete birthday
+Geburtstag löschen?	Delete birthday?
+Geburtstag von {} geändert.	Birthday of {} changed.
+Geburtstag von {} löschen	Delete birthday of {}
+Gutschreiben	Credit
+Heute ist der {}. Advent	Today is Advent {}
+Januar	January
+Jetzt freischalten	Unlock now
+Juli	July
+Juni	June
+Lege ihn unten auf Twitch an. Danach kümmert sich Tally um den Rest.	Create it on Twitch below. Tally takes care of the rest afterwards.
+Mai	May
+Mit Tally verknüpft. Kosten und Name änderst du auf Twitch.	Linked to Tally. You change cost and name on Twitch.
+MÄR	MAR
+März	March
+Noch kein Weihnachtsvote angelegt	No Christmas vote created yet
+Noch keine Geburtstage eingetragen.	No birthdays saved yet.
+November	November
+Nur mit Automatik: Von Hand schaltest du unten frei	Only with automatic mode: you unlock it by hand below
+Nächster: {}. Advent am {}	Next: Advent {} on {}
+Oktober	October
+September	September
+Von Hand freigeschaltet, zählt {} Votes (Wert vom {}. Advent).	Unlocked by hand, counts {} votes (value of Advent {}).
+Zuschauer sehen den Weihnachtsvote gerade auf Twitch und können ihn einlösen.	Viewers currently see the Christmas vote on Twitch and can redeem it.
+{} auf die Votes.	{} on the votes.
+{} Votes für „{}“	{} votes for “{}”
+{} wird aus der Liste entfernt.	{} will be removed from the list.
+{} {} Geburtstag. Die Geburtstags-Votes sind noch offen.	{} {} birthday. The birthday votes are still open.
+{}. Bis dahin ist der Weihnachtsvote auf Twitch ausgeblendet.	{}. Until then the Christmas vote is hidden on Twitch.
+„{}“ auf Twitch angelegt.	“{}” created on Twitch.
+🎂 {} Votes für „{}“ gutgeschrieben (jetzt Platz #{}).	🎂 {} votes credited to “{}” (now #{}).
+/ {} Trophäen	/ {} trophies
+Abhaken	Tick off
+Alle Trophäen erhalten – Glückwunsch!	All trophies earned – congratulations!
+alle {} s	every {} s
+das Spiel aussuchen, das du gerade streamst.	pick the game you're streaming right now.
+Erhaltene Trophäen abhaken, solange die PS3 nicht synchronisiert hat.	Tick off earned trophies while the PS3 hasn't synced.
+Hauptspiel	Base game
+in drei kurzen Schritten dein Konto verknüpfen, dann kannst du ein Spiel wählen.	link your account in three short steps, then you can choose a game.
+Keine Trophäe passt zur Suche.	No trophy matches the search.
+Lade deine Spiele von PSN …	Loading your games from PSN …
+Läuft das Spiel schon? Tally fragt PSN, was gerade auf PS4/PS5 läuft (automatische Erkennung ist unter „PSN-Konto“ aus).	Is the game already running? Tally asks PSN what's running on PS4/PS5 (automatic detection is off under “PSN account”).
+Noch kein PSN-Konto verbunden. Unter	No PSN account connected yet. Under
+Noch kein Spiel gewählt. Unter	No game chosen yet. Under
+Noch keine Trophäe erhalten.	No trophy earned yet.
+Schutzpause: noch {}	Safety pause: {} left
+Soll der Tracker dieses Spiel verfolgen?	Should the tracker follow this game?
+Spiel erkannt.	Game detected.
+Trophäe abgehakt – das Overlay zeigt sie jetzt an.	Trophy ticked off – the overlay shows it now.
+Versteckte Trophäe	Hidden trophy
+{} neue Trophäe{}!	{} new trophy{}!
+{} von {} {}	{} of {} {}
+{}: {} % aller Spieler dieses Spiels haben diese Trophäe	{}: {} % of all players of this game have this trophy
+Einblendung an	Overlay on
+Einblendung für diese Belohnung	Overlay for this reward
+Farbe für {}	Color for {}
+Farbe wählen	Choose color
+Nach Würfelergebnis	By roll result
+Noch keine passende Belohnung angelegt. Das geht nebenan im Tab	No matching reward created yet. You can do that next door in the tab
+Random Vote · zufällige Punkte	Random Vote · random points
+Spielvorschlag · Einblendung, sobald der Vorschlag eingeht	Game suggestion · overlay as soon as the suggestion arrives
+Spielvorschläge	Game suggestions
+Trophy Hour · Einblendung bei jeder Buchung	Trophy Hour · overlay on every booking
+· Farbe der Seltenheit	· rarity color
+) oder Tallys eigene Liste unter	) or Tally's own list under
+: ein Google Sheet (	: a Google Sheet (
+: neue anlegen oder bestehende mitzählen lassen unter	: create new ones or let existing ones count under
+Angelegt: {}. Fehler: {}	Created: {}. Errors: {}
+aus	off
+Bitte den Link deines Google Sheets einfügen und „Speichern & prüfen“ klicken. Weiter geht es, sobald die Verbindung klappt.	Please paste the link of your Google Sheet and click “Save & check”. You can continue once the connection works.
+Bitte diesen Schritt abschließen.	Please finish this step.
+Bitte lege mindestens eine Belohnung an.	Please create at least one reward.
+Bitte zuerst Client-ID und Client-Secret speichern.	Please save client ID and client secret first.
+Bitte zuerst eine Datei wählen.	Please choose a file first.
+Bitte zuerst mit deinem Streamer-Account anmelden.	Please sign in with your streamer account first.
+Blatt „{}“ gab es schon, es bleibt unverändert.	Sheet “{}” already existed, it stays unchanged.
+Blatt „{}“ ist vorhanden, die Trophy Hour ist startklar.	Sheet “{}” exists, the Trophy Hour is ready to go.
+Damit Tally Votes zählt, fehlt noch {}. Das geht jederzeit später, starten kannst du den Bot auch ohne.	For Tally to count votes, {} is still missing. You can do that any time later, you can also start the bot without it.
+Datei gewählt – jetzt hochladen	File chosen – now upload
+Die Bereiche des Dashboards öffnen sich, sobald du dich als Streamer bei Twitch angemeldet hast. Alles andere kannst du danach im Dashboard einrichten.	The dashboard areas open up once you've signed in to Twitch as the streamer. You can set up everything else in the dashboard afterwards.
+Die Sicherung wird beim Start eingespielt. Gleich geht es weiter …	The backup is loaded on startup. Continuing in a moment …
+Die Verbindung hat nicht geklappt.	The connection didn't work.
+Einrichten	Set up
+Entfernen	Remove
+Entwickler-Modus	Developer mode
+Erst die Einrichtung abschließen	Finish the setup first
+Fertig	Done
+Für die Trophy-Hour-Warteschlange braucht Tally ein eigenes Blatt „Trophy Hour Liste“ in derselben Mappe. Tally legt es mit den passenden Spalten an.	For the Trophy Hour queue Tally needs its own sheet “Trophy Hour Liste” in the same spreadsheet. Tally creates it with the right columns.
+Für die Weitergabe	For sharing
+Gewicht	Weight
+Gewicht muss eine ganze Zahl ab 1 sein	Weight must be a whole number from 1
+Grenzen müssen ganze Zahlen ab 1 sein (leer = unbegrenzt)	Limits must be whole numbers from 1 (empty = unlimited)
+Hilfe	Help
+Hinweis: Deine eigene Ansicht läuft nach einem Neuladen im End-User-Modus. Zum Weiterentwickeln	Note: after a reload your own view runs in end-user mode. To keep developing,
+jetzt verbinden	connect now
+Kosten	Cost
+Kosten müssen eine ganze Zahl ab 1 sein	Cost must be a whole number from 1
+Kosten und Gewicht anpassbar	Cost and weight adjustable
+löschen oder „Bundle entfernen" klicken.	delete it or click “Remove bundle”.
+mitgeben (persönlich): {}	include (personal): {}
+Nach der Einrichtung verfügbar	Available after setup
+Name schon vergeben (nicht von Tally), bitte anderen Namen wählen	Name already taken (not by Tally), please choose another name
+Nicht	Not
+nicht verbunden	not connected
+Optional, lässt sich auch später im Dashboard einrichten	Optional, can also be set up later in the dashboard
+Pro Zuschauer	Per viewer
+Spielvorschlag, du prüfst ihn im Dashboard	Game suggestion, you review it in the dashboard
+Streamer-Login	Streamer login
+Tally startet dafür neu und übernimmt Einstellungen und Daten aus der Sicherung. Enthält sie keine Zugangsdaten, meldest du dich danach noch bei Twitch (und ggf. PSN) an.	Tally restarts for this and takes settings and data from the backup. If it contains no credentials, you sign in to Twitch (and PSN if needed) afterwards.
+Tally verarbeitet sie nicht mehr. Die Belohnung auf Twitch bleibt bestehen.	Tally no longer processes it. The reward stays on Twitch.
+Teile dein Google Sheet mit dieser E-Mail (Bearbeiter): {}	Share your Google Sheet with this email (editor): {}
+Twitch, YouTube und TikTok in einem Chat, auch als Overlay für OBS.	Twitch, YouTube and TikTok in one chat, also as an overlay for OBS.
+Twitch-App	Twitch app
+verknüpft:	linked:
+Vote-Gewicht	Vote weight
+Warteschlange für den Podcast: Zuschauer buchen per Kanalpunkte, du hakst ab.	Queue for the podcast: viewers book via channel points, you tick them off.
+Weitere Befehle kommen dazu, sobald du die passende Funktion einschaltest (z. B. Death Counter oder Trophy Hour).	More commands are added once you turn on the matching feature (e.g. Death Counter or Trophy Hour).
+Zeigt deine PlayStation-Trophäen live im Stream. Dafür einmal dein PSN-Konto verbinden.	Shows your PlayStation trophies live on stream. Just connect your PSN account once.
+Zeigt jeden Vote mit Sound im Stream. Browserquelle in OBS anlegen, fertig.	Shows every vote with sound on stream. Create a browser source in OBS, done.
+zufällige Punkte, Bereich unter Einstellungen im Dashboard	random points, range under Settings in the dashboard
+Zuschauer buchen mit ihrer PSN-ID einen Platz in der Trophy Hour (braucht das Blatt aus dem Sheet-Schritt)	Viewers book a spot in the Trophy Hour with their PSN ID (needs the sheet from the sheet step)
+Zuschauer stellen dem AI-Bot eine Frage (braucht den AI-Schritt)	Viewers ask the AI bot a question (needs the AI step)
+Zählt deine Tode per Tastenkürzel, Chat-Befehl oder automatisch über das Spielbild in OBS.	Counts your deaths via keyboard shortcut, chat command or automatically from the game picture in OBS.
+{} PSN-Befehle für Zuschauer (Trophäen-Stände, Vergleiche …)	{} PSN commands for viewers (trophy stats, comparisons …)
+{} · einlösbar: {}	{} · redeemable: {}
+Öffnen	Open
+Übersicht aller Befehle, die gerade eingeschaltet sind	Overview of all commands that are currently turned on
+Überspringen →	Skip →
+⚠️ Kein Service-Account vorhanden – Sheets NICHT gebündelt. Richte zuerst Google Sheets ein.	⚠️ No service account available – sheets NOT bundled. Set up Google Sheets first.
+✓ Verbunden mit „{}“ (Blatt „{}“), {} {} gefunden.	✓ Connected to “{}” (sheet “{}”), {} {} found.
+✓ Verbunden mit „{}“ (Blatt „{}“). Im Blatt stehen aber noch keine Spiele: Trag sie in Spalte B ein (Spalte A sind die Votes), sonst kann Tally keinen Vote zuordnen und erstattet jede Einlösung.	✓ Connected to “{}” (sheet “{}”). But there are no games in the sheet yet: enter them in column B (column A holds the votes), otherwise Tally can't assign any vote and refunds every redemption.
+Antworten sind für heute pausiert, damit das Mitlesen weiterläuft.	Replies are paused for today so reading the chat can continue.
+Die letzten {} hält Tally fürs Mitlesen frei und antwortet dann nicht mehr.	Tally keeps the last {} free for reading and then stops replying.
+Gerade kein Livestream. Sobald du live gehst, verbindet Tally sich mit dem Chat.	No livestream right now. As soon as you go live, Tally connects to the chat.
+Heute etwa {} von {} Einheiten verbraucht (Neustart um 9 Uhr).	About {} of {} units used today (resets at 9 a.m.).
+Im neuen Fenster bei Google anmelden und den Kanal wählen, auf dem du streamst.	Sign in to Google in the new window and choose the channel you stream on.
+Livestream läuft, Tally liest den Chat mit und kann antworten.	Livestream running, Tally reads the chat and can reply.
+Tally antwortet dann nicht mehr im YouTube-Chat. Mitlesen geht weiter, wenn oben ein API-Schlüssel eingetragen ist.	Tally then no longer replies in YouTube chat. Reading continues if an API key is entered above.
+Testnachricht gesendet. Sie sollte gleich im Chat stehen.	Test message sent. It should show up in chat shortly.
+Verbunden mit „{}“.	Connected to “{}”.
+YouTube-Chat ist oben ausgeschaltet. Ohne ihn sieht Tally keine Befehle.	YouTube chat is turned off above. Without it Tally sees no commands.
+Abklingzeit in Minuten	Cooldown in minutes
+Alle Zuschauer verlieren ihre gesammelten {}. Das lässt sich nicht rückgängig machen.	All viewers lose their collected {}. This can't be undone.
+Alle {} auf 0?	All {} to 0?
+Alle {} stehen auf 0.	All {} are at 0.
+Auf 0 setzen	Set to 0
+Aus: Es werden keine {} vergeben. Befehle mit Kosten kann dann niemand nutzen.	Off: no {} are handed out. Nobody can then use commands with a cost.
+Aus: Tally reagiert im YouTube-Chat nicht auf diese Befehle.	Off: Tally doesn't react to these commands in YouTube chat.
+Befehl löschen	Delete command
+Der YouTube-Chat ist aus. Schalte ihn unter	YouTube chat is off. Turn it on under
+ein, sonst sieht Tally keine Befehle.	, otherwise Tally sees no commands.
+Gerade kein YouTube-Livestream.	No YouTube livestream right now.
+Livestream läuft, Befehle werden gezählt.	Livestream running, commands are counted.
+Noch kein Vote-Befehl. Leg unten einen an.	No vote command yet. Create one below.
+noch nie aktiv	never active
+Noch niemand. Sobald im YouTube-Chat geschrieben wird, erscheinen die Zuschauer hier.	Nobody yet. As soon as someone writes in YouTube chat, the viewers appear here.
+Punkte	Points
+Votes zählen auch ohne YouTube-Konto, Tally kann dann aber nicht im Chat antworten (z. B. „Spiel nicht gefunden“ oder	Votes also count without a YouTube account, but Tally then can't reply in chat (e.g. “game not found” or
+Wer in den letzten {} Minuten geschrieben hat, bekommt alle {} Minuten {} {}. Eine Stunde aktiv ≈ {} {}.	Whoever wrote in the last {0} minutes gets {2} {3} every {1} minutes. One hour active ≈ {4} {5}.
+Wie oft pro Stream	How often per stream
+Zählt, sobald Tally läuft.	Counts as soon as Tally is running.
+{} löschen	Delete {}
+{} von {} ändern	Change {} of {}
+{} ändern	Change {}
+vor {} Min.	{} min ago
+vor {} Std.	{} h ago
+vor {} Tagen	{} days ago
+vor {} s	{} s ago
+vor {} min	{} min ago
+vor {} h	{} h ago
+vor {} Min. aktiv	active {} min ago
+vor {} Std. aktiv	active {} h ago
+in {} Tagen	in {} days
+heute	today
+gestern	yesterday
+morgen	tomorrow
+{} Min.	{} min
+{} Std. {} Min.	{} h {} min
+{}:{} Std.	{}:{} h
+Live · seit {}	Live · for {}
+Session seit {}	Session for {}
+Live · Session seit {}	Live · session for {}
+"{}" wurde ins Sheet aufgenommen.	"{}" was added to the sheet.
+(gesetzt)	(set)
+(leer)	(empty)
+(Leiste: Breite	(bar: width
+). Verbinden unter	). Connect under
+, Breite	, width
+, deine E-Mail-Adresse.	, your email address.
+. Bis dahin läuft alles andere normal, nur Votes zählen noch nicht (eingelöste Vote-Belohnungen erstattet Tally). Noch zählt	. Until then everything else works as usual, only votes don't count yet (Tally refunds redeemed vote rewards). So far,
+0 = kostenlos	0 = free
+0 = unbegrenzt	0 = unlimited
+{} Tode	{} deaths
+1 Belohnung	1 reward
+1 Event wartet	1 event waiting
+1 Geburtstag wartet	1 birthday waiting
+1 Stunde	1 hour
+1 Zusatzkonto	1 extra account
+12 Monate	12 months
+2. Spalten zuordnen	2. Map columns
+3 Monate	3 months
+3. Erkennung	3. Detection
+30 Tage	30 days
+{} 7TV-Emotes geladen	{} 7TV emotes loaded
+Abgelehnt, Punkte erstattet.	Rejected, points refunded.
+Abgleich fehlgeschlagen	Sync failed
+Abgleich fertig.	Sync done.
+abhaken	tick off
+Abklingzeit (Min.)	Cooldown (min.)
+Abklingzeit nach einem Tod	Cooldown after a death
+Abstand zwischen zwei Runden (1–60).	Time between two rounds (1–60).
+Adresse kopiert.	Address copied.
+AI-Antwort	AI answer
+Aktiv · Abfrage	Active · polling
+Aktiv · Echtzeit	Active · real time
+aktuell	current
+Aktuell – nichts Neues.	Up to date – nothing new.
+Alles aktuell. Danach lädt Tally nur noch Spiele mit neuen Trophäen. Höchstens {} Anfragen je 15 Minuten, im Stream {} (gerade offline: {} von {}).	All up to date. From now on Tally only loads games with new trophies. At most {} requests per 15 minutes, {} during the stream (currently offline: {} of {}).
+Alles aktuell. Danach lädt Tally nur noch Spiele mit neuen Trophäen. Höchstens {} Anfragen je 15 Minuten, im Stream {} (gerade live: {} von {}).	All up to date. From now on Tally only loads games with new trophies. At most {} requests per 15 minutes, {} during the stream (currently live: {} of {}).
+Als gespielt markieren	Mark as played
+Als Streamer anmelden	Sign in as streamer
+Als Ziel festlegen	Set as target
+An welchem Tag du das Spiel platiniert hast.	The day you platinumed the game.
+anmelden (am besten in einem privaten Fenster, damit dein Hauptkonto angemeldet bleibt).	(ideally in a private window so your main account stays signed in).
+anmelden.	.
+antwortet Tally immer.	Tally always replies.
+Archiv wartet	Archive waiting
+Archiv:	Archive:
+Ausblenden nach	Hide after
+Ausgeblendete zeigen	Show hidden
+Automatisch abgleichen	Sync automatically
+Automatisch am Adventssonntag	Automatically on Advent Sunday
+Automatisch sichern	Back up automatically
+Automatisch umstellen	Switch automatically
+Automatische Sicherung ausgeschaltet.	Automatic backup turned off.
+Automatische Sicherung eingeschaltet.	Automatic backup turned on.
+Automatisches Posten aktiv	Automatic posting active
+Befehl kopiert.	Command copied.
+beginnen, z. B.	, e.g.
+Beim Beenden sichern	Back up on quit
+beliebig oft	any number of times
+Belohnung entfernen?	Remove reward?
+Belohnung fehlt	Reward missing
+Belohnungen ({})	Rewards ({})
+Berechtigung fehlt	Permission missing
+Bereinigen fehlgeschlagen	Cleanup failed
+bereits angelegt	already created
+Bestehendes Blatt	Existing sheet
+Bestehendes Layout	Existing layout
+Bild ↑	Page ↑
+Bild ↓	Page ↓
+bis	to
+bis morgen	until tomorrow
+Bist du sicher?	Are you sure?
+Bitte Chat-Account festlegen (bzw. Bot-Account anmelden).	Please choose a chat account (or sign in the bot account).
+Bitte den Twitch-Namen eingeben.	Please enter the Twitch name.
+Blatt anlegen	Create sheet
+Blatt fehlt	Sheet missing
+Blatt „{}“ angelegt.	Sheet “{}” created.
+Bot-Account anmelden	Sign in bot account
+Browserquelle in OBS	Browser source in OBS
+Bundle entfernen	Remove bundle
+Bundle entfernt – wieder Entwickler-Modus.	Bundle removed – developer mode again.
+Chat verbunden	Chat connected
+Client-ID fehlt.	Client ID missing.
+Client-Secret fehlt.	Client secret missing.
+Community-Konto getrennt.	Community account disconnected.
+Community-Konto trennen?	Disconnect community account?
+Cover (Bild-Adresse)	Cover (image address)
+Danach schreibt Tally den Stand sofort ins eingerichtete Google Sheet.	Tally then writes the state to the configured Google Sheet right away.
+Darstellung des Profils	Profile layout
+Death Counter ausgeschaltet.	Death Counter turned off.
+Death Counter eingeschaltet.	Death Counter turned on.
+dein Kanal	your channel
+Deine aktuelle und deine längste Serie von Tagen mit mindestens einer Trophäe.	Your current and your longest streak of days with at least one trophy.
+Deine allererste Platin mit Datum.	Your very first platinum with date.
+Deine allererste Trophäe mit Spiel und Datum.	Your very first trophy with game and date.
+Deine letzten fünf Platins.	Your last five platinums.
+Deine Platins im Zeitraum, ohne Zeitraum alle vier im Überblick.	Your platinums in the period, without a period all four at a glance.
+Deine Plätze in den Community-Ranglisten (Platins, Trophäen, Level).	Your places in the community leaderboards (platinums, trophies, level).
+Deine Statistik je Plattform: Spiele, Platins, Trophäen, Completion.	Your stats per platform: games, platinums, trophies, completion.
+Deine Trophäen im Zeitraum nach Typ.	Your trophies in the period by type.
+dem Konto	the account
+Der Tag, an dem du die meisten Platins geholt hast.	The day you earned the most platinums.
+Der Tag, an dem du die meisten Trophäen geholt hast.	The day you earned the most trophies.
+Die Gesamtstatistik aller verknüpften Zuschauer.	The overall stats of all linked viewers.
+Die Platin mit der kürzesten Zeit zwischen erster Trophäe und Platin.	The platinum with the shortest time between first trophy and platinum.
+Die Platin mit der längsten Zeit zwischen erster Trophäe und Platin.	The platinum with the longest time between first trophy and platinum.
+Die Rangliste der verknüpften Zuschauer nach Platins.	The leaderboard of linked viewers by platinums.
+Die Zuschauer fragen gerade über das Konto des Trophy-Trackers ab und teilen sich dessen Anfragen. Mit einem zweiten PSN-Konto (z. B. einem Nebenkonto) hat die Community doppelt so viel Platz und der Tracker bleibt immer frei.	Viewers currently use the Trophy Tracker's account and share its requests. With a second PSN account (e.g. an alt account) the community has twice the room and the tracker always stays free.
+Dienstkonto erstellen	Create service account
+Diese Adresse eintragen, Breite	Enter this address, width
+Diese Adresse eintragen, z. B. Breite	Enter this address, e.g. width
+Diese Adresse eintragen:	Enter this address:
+diese Dateien mitgeben	include these files
+Diese Session	This session
+Diese Session:	This session:
+Diesen Advent freischalten	Unlock this Advent
+dieses Konto	this account
+Discord trennen?	Disconnect Discord?
+doppelt, zusammengelegt	duplicate, merged
+Dunkler Modus	Dark mode
+Dunkler Modus – zum hellen wechseln	Dark mode – switch to light
+Eigene Belohnung anlegen	Create custom reward
+Eigene Farbe entfernen	Remove custom color
+Eigenes Konto: {}	Own account: {}
+Einblendungen erscheinen, aber ohne Ton	Overlays appear, but without sound
+einen Client vom Typ	a client of type
+Einen Tod abziehen	Subtract a death
+einrichten: App-Name z. B. „Tally“, Zielgruppe	: app name e.g. “Tally”, audience
+Empfohlen:	Recommended:
+Erneuern →	Renew →
+erste Tabellenblatt	first sheet
+Event beendet.	Event ended.
+Event starten	Start event
+Event verwerfen?	Discard event?
+Falsch zugeordnet?	Assigned wrong?
+Feld wurde	field was
+Felder wurden	fields were
+fest.	.
+fragt gerade nach …	asking right now …
+frei:	free:
+Fuzzy-Match-Schwelle	Fuzzy match threshold
+Für Google Sheets fehlt der Zugang (Schlüsseldatei). Richte ihn unter Einrichtung → Google Sheet ein.	Google Sheets access is missing (key file). Set it up under Setup → Google Sheet.
+Sheet-Fehler: {}	Sheet error: {}
+Gefunden:	Found:
+gerade aktiv	active right now
+gerade eben	just now
+Gerade: live.	Right now: live.
+Gerade: offline.	Right now: offline.
+Gesichert.	Backed up.
+Gespeichert!	Saved!
+Gespeichert.	Saved.
+Gespeicherte Todesbilder	Saved death images
+Getrennt.	Disconnected.
+Gewicht:	Weight:
+Gilt für diesen Browser. Antworten im Chat bleiben vorerst auf Deutsch.	Applies to this browser. Chat replies stay in German for now.
+Google Sheet testen	Test Google Sheet
+Google Sheet verbinden	Connect Google Sheet
+Guten Morgen! Mal schauen, was sich seit dem letzten Stream getan hat.	Good morning! Let's see what happened since the last stream.
+Haken entfernen	Remove tick
+Heller Modus – zum dunklen wechseln	Light mode – switch to dark
+Heute etwa {} von {} Einheiten verbraucht (Neustart um 9 Uhr). Die letzten {} hält Tally fürs Mitlesen frei und antwortet dann nicht mehr.	About {} of {} units used today (resets at 9 a.m.). Tally keeps the last {} free for reading and then stops replying.
+heute 🎂	today 🎂
+Hinweis ausblenden	Hide notice
+In 5 s aufnehmen	Capture in 5 s
+in den letzten 12 Monaten	in the last 12 months
+in den letzten 3 Monaten	in the last 3 months
+in den letzten 30 Tagen	in the last 30 days
+In Discord gepostet	Posted to Discord
+In Discord gepostet.	Posted to Discord.
+In Discord posten	Post to Discord
+In Discord posten?	Post to Discord?
+In OBS unter	In OBS under
+In Prozent (50–200).	In percent (50–200).
+In Tallys Liste	In Tally's list
+Ins Sheet eingetragen	Written to the sheet
+installiert: {} · zuletzt geprüft {}	installed: {} · last checked {}
+installiert: {}	installed: {}
+Installierte Version	Installed version
+Je Belohnung	Per reward
+Je seltener, desto aufwendiger: vom kurzen „Pling“ bis zur Fanfare.	The rarer, the bigger: from a short “ping” to a fanfare.
+Kanal bearbeiten	Edit Channel
+Kanal verbinden	Connect channel
+Kanalpunkte-Belohnungen anlegen	Create channel points rewards
+Knappstes Rennen	Closest race
+Kompakt (nur Zahlen)	Compact (numbers only)
+Kosten (Kanalpunkte)	Cost (channel points)
+Kosten (Punkte)	Cost (points)
+Kosten in Punkte	Cost in points
+Kosten in {}	Cost in {}
+Kosten/Gewicht anpassbar	Cost/weight adjustable
+Leer lassen = dein verbundener Twitch-Kanal.	Leave empty = your connected Twitch channel.
+Leer lassen = deine eingerichtete Tabelle	Leave empty = your configured spreadsheet
+Letzte Ansagen	Latest announcements
+Letzte Session	Last session
+letzte Session	last session
+Letzte Session ·	Last session ·
+Letzte Session · {}	Last session · {}
+Letzte Sicherung {}	Last backup {}
+Letzte Votes	Latest votes
+Letzter Abgleich	Last sync
+Letzter Versuch fehlgeschlagen: {}	Last attempt failed: {}
+Link „Zum Leaderboard“	“To the leaderboard” link
+Liste ersetzen?	Replace list?
+Live verfolgen	Track live
+Live-Ansagen aktiv	Live announcements active
+Live-Ansagen sind ausgeschaltet.	Live announcements are turned off.
+Live-Chat → Quellen	Live chat → Sources
+MAI	MAY
+Manueller Vote	Manual vote
+Mehrere Konten nacheinander?	Several accounts in a row?
+Meilensteine melden	Announce milestones
+Mindestens {}, so viele sind schon zugeordnet.	At least {}, that many are already assigned.
+Mittel (empfohlen)	Medium (recommended)
+Nach Plattform filtern	Filter by platform
+Nach Streamende automatisch posten	Post automatically after the stream
+Nach Streamende stoppen	Stop after the stream
+Nach Typ (Platin → Bronze)	By type (platinum → bronze)
+Nach Updates suchen	Check for updates
+Nachrichten gleichzeitig	Messages at once
+Name des Spiels	Game name
+Name fehlt	Name missing
+Name fehlt.	Name missing.
+Nein, danke	No, thanks
+Neue Belohnung	New reward
+Neue Nachrichten ↓	New messages ↓
+Neue Platins melden	Announce new platinums
+Neue Session	New session
+Neue Session beginnen?	Start a new session?
+Neue Session begonnen.	New session started.
+Neue Tabelle nach Tally-Vorlage	New spreadsheet from Tally template
+Neue Tabelle nach Vorlage	New spreadsheet from template
+Neuer Prime-Sub	New Prime sub
+Neuer Spitzenreiter: {}.	New leader: {}.
+Neuer Stand (0–999.999):	New count (0–999,999):
+Neuer Sub	New sub
+Neuer Sub Tier 1	New sub tier 1
+Neuer Sub Tier 2	New sub tier 2
+Neuer Sub Tier 3	New sub tier 3
+Neuer Webhook	New Webhook
+Neueste zuerst, offene darunter	Newest first, open ones below
+nicht eingerichtet	not set up
+Nicht verbunden. Einfach die drei Schritte unten durchgehen.	Not connected. Just go through the three steps below.
+Niemand gefunden.	Nobody found.
+Niemand passt zur Suche.	Nobody matches the search.
+Noch kein PSN-Konto verbunden.	No PSN account connected yet.
+Noch keine OBS-Quelle gewählt.	No OBS source chosen yet.
+Nochmal fragen	Ask again
+nur den Stand.	only the standings.
+Nur Einblendung	Pop-up only
+OBS-Einblendung	OBS overlay
+OBS-Einblendungen pausiert.	OBS overlays paused.
+OBS-Einblendungen stumm: ohne Ton.	OBS overlays muted: no sound.
+OBS-Einblendungen wieder normal.	OBS overlays back to normal.
+OBS-Einblendungen: normal	OBS overlays: normal
+OBS-Einblendungen: normal · klicken zum Ändern	OBS overlays: normal · click to change
+OBS-Einblendungen: pausiert	OBS overlays: paused
+OBS-Einblendungen: pausiert · klicken zum Ändern	OBS overlays: paused · click to change
+OBS-Einblendungen: stumm (ohne Ton)	OBS overlays: muted (no sound)
+OBS-Einblendungen: stumm (ohne Ton) · klicken zum Ändern	OBS overlays: muted (no sound) · click to change
+Offene Geburtstage stehen oben.	Open birthdays are at the top.
+ohne Anfrage	no request
+ohne Namen	without a name
+ohne Texteingabe	without text input
+OpenAI-Modell	OpenAI model
+Ordner entfernt.	Folder removed.
+Pause nach einem Tod	Pause after a death
+Pausiert, bis du live gehst{}	Paused until you go live{}
+Platin-Feier (Vollbild)	Platinum celebration (full screen)
+Platin-Feier testen	Test platinum celebration
+Platins, die du in früheren Jahren am heutigen Kalendertag geholt hast.	Platinums you earned on today's date in earlier years.
+Plattformen vereinheitlicht	platforms unified
+Platz #{}	#{}
+Pro Stream	Per stream
+Pro Stream insgesamt	Per stream in total
+Profil	Profile
+PSN verbunden	PSN connected
+PSN-Anfragen	PSN requests
+PSN-Anmeldungen	PSN sign-ins
+PSN-Community	PSN community
+PSN-Community ausgeschaltet.	PSN community turned off.
+PSN-Community eingeschaltet.	PSN community turned on.
+PSN-Konto	PSN account
+PSN-Profil (Gesamtstand)	PSN profile (overall)
+Punkte erstatten	Refund points
+Punkte erstattet	Points refunded
+Punkte je Runde	Points per round
+Punkte sammeln	Collect points
+Quellen →	Sources →
+Schreibweise vergessen	Forget spelling
+Secret verloren:	Lost the secret:
+Sehr selten	Very rare
+Seltenste zuerst	Rarest first
+Sheet bereinigen?	Clean up sheet?
+Sheet gesichert.	Sheet backed up.
+Sicherung wiederherstellen	Restore backup
+Sicherungen aufbewahren	Backups to keep
+So funktioniert's:	How it works:
+So oft gleicht Tally automatisch ab.	How often Tally syncs automatically.
+So oft kommt was	How often each comes up
+Sortiert nach {}.	Sorted by {}.
+Spalte {}	Column {}
+Spiele, die ihr beide gespielt und beide platiniert habt.	Games you both played and both platinumed.
+Spielname fehlt.	Game name missing.
+Spielwechsel erkennen	Detect game changes
+Sprache des Dashboards	Dashboard language
+Stand: {}	As of: {}
+Standbild aufnehmen	Capture screenshot
+Startet …	Starting …
+Stellt zwei Profile nebeneinander.	Puts two profiles side by side.
+Suchen …	Search …
+Tage nach dem Geburtstag	Days after the birthday
+Tally beenden	Quit Tally
+Tally gestoppt	Tally stopped
+Tally läuft	Tally running
+Tally schon einmal benutzt?	Used Tally before?
+Tally sichert vorher seine Liste.	Tally backs up its list first.
+Tally wurde beendet	Tally was quit
+Tally – Einrichtung	Tally – Setup
+Tally – Dashboard	Tally – Dashboard
+Tally-Vorlage (Version {})	Tally template (version {})
+Tallys eigene Meldungen	Tally's own messages
+Tallys Wert hat gewonnen	Tally's value won
+Test verbuchen	Book test
+Test-Animation zeigen	Show test animation
+Test-Einblendung gesendet.	Test overlay sent.
+Test-Einblendung zeigen	Show test overlay
+Test-Event: {}. Es wurde nichts verbucht.	Test event: {}. Nothing was booked.
+Teste Sheet-Verbindung…	Testing sheet connection…
+Teste Verbindung…	Testing connection…
+Testnachricht senden	Send test message
+TikTok-Chat anzeigen	Show TikTok chat
+Tipp: Unter	Tip: under
+Im Chat nach den Wunschspielen fragen	Ask in chat for the wanted games
+Von Hand abgehakt	Ticked off by hand
+Anonym: Tally kann niemanden im Chat ansprechen	Anonymous: Tally can't address anyone in chat
+Tod abgezogen	Death subtracted
+Tode dieser Session	Deaths this session
+Todesbild gespeichert.	Death image saved.
+Token des weiteren PSN-Kontos	Token of the additional PSN account
+Token des zweiten PSN-Kontos	Token of the second PSN account
+Transparenter Hintergrund	Transparent background
+Trophy Hour (Folge buchen, Eingabe: PSN-ID)	Trophy Hour (book episode, input: PSN ID)
+Trophy Hour buchen	Book Trophy Hour
+Trotzdem aufnehmen	Add anyway
+Twitch verbunden	Twitch connected
+Twitch-App anlegen	Create Twitch app
+Twitch-Chat anzeigen	Show Twitch chat
+Ultra selten	Ultra rare
+Umschalten fehlgeschlagen	Switching failed
+Update fehlgeschlagen	Update failed
+Upload fehlgeschlagen	Upload failed
+Verbinde zuerst unter	First connect under
+Verbinde …	Connecting …
+verbinden.	.
+Verbindet …	Connecting …
+Verbindung testen	Test connection
+Verbunden (Ablaufdatum unbekannt)	Connected (expiry unknown)
+Verbunden: {}	Connected: {}
+Verbunden als {}	Connected as {}
+verbundenes Konto	connected account
+Versehentlich abgehakt?	Ticked off by mistake?
+vorbei	over
+Vorlage einrichten	Set up template
+Vorschau des Chat-Overlays	Chat overlay preview
+Vorschau des PSN-Profils	PSN profile preview
+Vorschau Platin-Feier	Platinum celebration preview
+Vorschau PSN-Profil	PSN profile preview
+Vorschlag ablehnen?	Reject suggestion?
+Vorschlag Platin Playlist	Platinum playlist suggestion
+Vorschlag Platin Playlist (kurz)	Platinum playlist suggestion (short)
+Vote-Verteilung nach Belohnung	Vote distribution by reward
+Vote-Verteilung · Session	Vote distribution · session
+Voter · Anteil am Gewicht	Voters · share of weight
+Voter · Session	Voters · session
+Votes dieser Session nach Belohnung.	Votes of this session by reward.
+Votes erkennen	Vote matching
+Votes gesamt	Total votes
+Votes vergeben →	Assign votes →
+Votes zum Geburtstag	Birthday votes
+Votes → Belohnungen	Votes → Rewards
+Votes → Weihnachten	Votes → Christmas
+Wann posten?	When to post?
+Webhook-URL kopieren	Copy Webhook URL
+Weihnachtsvote ausgeblendet	Christmas vote hidden
+Weihnachtsvote ausgeblendet.	Christmas vote hidden.
+Weiter →	Next →
+Weitere Bots	Other bots
+Welche Trophäen eines Spiels nicht mehr erreichbar sind (z. B. weil die Server abgeschaltet wurden) und angekündigte Abschaltungen, laut PSNP+.	Which trophies of a game can no longer be earned (e.g. because the servers were shut down) and announced shutdowns, according to PSNP+.
+Welches Spiel deine Platin Nr. X war, z. B. !platnummer 100.	Which game your platinum no. X was, e.g. !platnummer 100.
+Weniger anzeigen	Show less
+Wer aus der Community das Spiel platiniert hat, getrennt nach Fassung (PS3, PS4, Remastered …).	Who in the community platinumed the game, split by version (PS3, PS4, Remastered …).
+Wer aus der Community das Spiel zu 100 % abgeschlossen hat, also mit allen DLC-Trophäen. Fassungen werden getrennt gezählt.	Who in the community completed the game to 100 %, i.e. with all DLC trophies. Versions are counted separately.
+Wie schwer 100 % sind, also mit allen DLCs: Schwierigkeit und Stunden für Platin und jede DLC einzeln, laut Trophäen-Guides.	How hard 100 % is, i.e. with all DLCs: difficulty and hours for the platinum and each DLC separately, according to trophy guides.
+Wie schwer die Platin ist und wie lange sie dauert, laut Trophäen-Guides (Schwierigkeit 1–10, Stunden, Durchgänge), ohne Spiel für das Stream-Spiel.	How hard the platinum is and how long it takes, according to trophy guides (difficulty 1–10, hours, playthroughs), without a game for the stream game.
+Wie viele begonnene Platin-Spiele noch ohne Platin sind.	How many started platinum games are still without a platinum.
+Wie viele deiner begonnenen Platin-Spiele du platiniert hast.	How many of your started platinum games you platinumed.
+Wiederherstellung fehlgeschlagen	Restore failed
+Woher kommt deine Vote-Liste?	Where does your vote list come from?
+YouTube-Abfrage-Takt	YouTube polling interval
+YouTube-Chat anzeigen	Show YouTube chat
+YouTube-Kanal	YouTube channel
+YouTube-Konto	YouTube account
+YouTube-Konto trennen?	Disconnect YouTube account?
+YouTube-Votes aktiv	YouTube votes active
+z. B. C:\Users\Name\OneDrive\Tally-Sicherungen	e.g. C:\Users\Name\OneDrive\Tally-Backups
+z. B. Spielname eingeben	e.g. enter game name
+zeigt den eigenen Stand.	shows your own standing.
+Zeile entfernen	Remove row
+Zeile {}: {}	Row {}: {}
+Ziel trennen	Disconnect target
+Ziel-Sheet trennen?	Disconnect target sheet?
+Zuerst unter	First, under
+Zuerst unter „Verbindung“ einen Kanal verbinden	First connect a channel under “Connection”
+Zugangsdaten mitsichern	Include credentials
+Zugangsdaten mitsichern?	Include credentials?
+Zuletzt abgedreht	Last recorded
+Zuletzt erhalten	Last earned
+Zuletzt erledigt anzeigen ({})	Show recently done ({})
+Zuletzt erledigt ausblenden	Hide recently done
+Zuletzt {}gepostet: {}.	Last {}posted: {}.
+Zum Aufdecken anklicken	Click to reveal
+Zum Dashboard →	To the dashboard →
+Zum Download →	To the download →
+Zur Einrichtung →	To the setup →
+Zusatzkonto getrennt.	Extra account disconnected.
+Zusatzkonto trennen?	Disconnect extra account?
+Zwei-Faktor-Anmeldung einschalten	Turn on two-factor authentication
+zweiten	second
+zweiten PSN-Konto	second PSN account
+zweites Konto	second account
+Zweites Konto verbinden	Connect second account
+{}. Advent freischalten	Unlock Advent {}
+{}Session seit {}	{}Session for {}
+{}× besprochen	discussed {}×
+· !votes · !info · !th · !tally. Wirkt nach dem nächsten Bot-Start.	· !votes · !info · !th · !tally. Takes effect after the next bot start.
+· aktiv	· active
+· Aktiv	· Active
+· Berechtigung fehlt	· permission missing
+· du nutzt {}	· you're using {}
+· Einrichtung	· Setup
+· Farbe folgt dem Wurf	· color follows the roll
+· Kompakt: Breite	· Compact: width
+· pausiert	· paused
+· seit {}	· since {}
+· Setup startet …	· installer starting …
+· Stand: {}	· as of: {}
+· Update fehlgeschlagen: {}	· update failed: {}
+· verbindet…	· connecting…
+×2 doppelt	×2 double
+×3 dreifach	×3 triple
+Ø letzte Sessions: {}	Ø recent sessions: {}
+– erst verbinden –	– connect first –
+„{}“ als gespielt markieren?	Mark “{}” as played?
+„{}“ gespeichert.	“{}” saved.
+„{}“ wiederherstellen?	Restore “{}”?
+•••••••• (gespeichert)	•••••••• (saved)
+✓ aufgenommen	✓ added
+✓ Aufnehmen	✓ Add
+✓ Gespeichert	✓ Saved
+✓ JSON gespeichert	✓ JSON saved
+✕ abgelehnt	✕ rejected
+✕ Ablehnen	✕ Reject
+Broadcaster-Token ungültig.	Broadcaster token invalid.
+Auswählen	Choose
+Noch gültig bis ca. {}.	Still valid until about {}.
+Bis ca. {}. Tally erneuert die Anmeldung rechtzeitig vorher automatisch, du musst nichts tun.{}	Until about {}. Tally renews the sign-in automatically in time, you don't need to do anything.{}
+Zuletzt nicht möglich: {}	Last time not possible: {}
+{} · {}/{} Trophäen	{} · {}/{} trophies
+{} · {}/{} Trophäen · zuletzt {}	{} · {}/{} trophies · last {}
+{} wird jetzt verfolgt.	{} is now being tracked.
+{} erlauben	Allow {}
+Votes in dieser Session	Votes in this session
+Event beenden	End event
+je Sub, auch Sub-Bomben	per sub, sub bombs too
+Link zum Google Sheet	Link to the Google Sheet
+„PSN-ID des Streamers“	“Streamer's PSN ID”
+PSN-ID des Streamers	Streamer's PSN ID
+Tod abziehen (−1)	Subtract death (−1)
+zieht einen Tod ab,	subtracts a death,
+weiteren	additional
+Dein Handle (z. B.	Your handle (e.g.
+Dein @-Name, z. B.	Your @ name, e.g.
+@deinname	@yourname
+@deinkanal	@yourchannel
+Sprache	Language
+schaltet OpenAI am {} ab.	is shut down by OpenAI on {}.
+{} aktiv	{} active
+Meistgevotet · Session	Most voted · session
+Meistgevotet	Most voted
+🔥 Vote-Event	🔥 Vote event
+🔥 Event ×{}	🔥 Event ×{}
+verbleibend	remaining
+Gelernte Schreibweisen	Learned spellings
+Verschenkter Sub Tier {}	Gifted sub tier {}
+klickst. Platzhalter:	. Placeholders:
+Zuletzt entschieden	Recently decided
+z. B. Streamfan	e.g. Streamfan
+zweite	second
+APIs & Dienste → Anmeldedaten	APIs & Services → Credentials
+z. B. meinbot, quizbot	e.g. mybot, quizbot
+z. B. spoiler, follower kaufen	e.g. spoiler, buy followers
+Beispielnachrichten schicken	Send sample messages
+Eigener Leaderboard-Link	Custom leaderboard link
+Votes je Einsatz	Votes per use

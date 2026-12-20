@@ -43,9 +43,9 @@ const ChatRender = (() => {
     const filtered = m.hidden ? `<span class="cm-filtered" title="Ausgeblendet im Overlay">${esc(m.hidden)}</span>` : "";
     return `<div class="cm p-${esc(m.platform)}${m.highlight ? " hl" : ""}${m.highlight === "action" ? " action" : ""}${m.hidden ? " filtered" : ""}" data-id="${esc(m.id)}">` +
       (logos && LOGO[m.platform] ? `<span class="cm-logo" title="${NAME[m.platform]}">${LOGO[m.platform]}</span>` : "") +
-      `<span class="cm-body">${role}${hl}<b class="cm-user" style="color:${color}">${esc(m.user)}</b>` +
+      `<span class="cm-body">${role}${hl}<b class="cm-user" data-no-i18n style="color:${color}">${esc(m.user)}</b>` +
       `<span class="cm-sep">${m.highlight === "action" ? " " : ": "}</span>` +
-      `<span class="cm-text"${m.highlight === "action" ? ` style="color:${color}"` : ""}>${parts(m.parts || [])}</span>${filtered}</span></div>`;
+      `<span class="cm-text" data-no-i18n${m.highlight === "action" ? ` style="color:${color}"` : ""}>${parts(m.parts || [])}</span>${filtered}</span></div>`;
   }
 
   return { message, LOGO, NAME };

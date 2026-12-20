@@ -6,8 +6,19 @@
   <title>Tally – Dashboard</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css">
-  <!-- Hell/Dunkel vor dem ersten Zeichnen setzen, sonst blitzt kurz das falsche Design auf -->
-  <script>try { document.documentElement.dataset.theme = localStorage.getItem("tally-theme") === "light" ? "light" : "dark"; } catch (e) {}</script>
+  <link rel="stylesheet" href="/static/theme-shadcn.css">
+  <!-- Sprache: übersetzt die Seite ins Englische, falls gewählt (Einstellungen → Darstellung). -->
+  <script src="/static/i18n-en.js"></script>
+  <script src="/static/i18n.js"></script>
+  <!-- Theme und Hell/Dunkel vor dem ersten Zeichnen setzen, sonst blitzt kurz das falsche Design auf.
+       ?ui=shadcn&theme=light in der Adresse zeigt ein Theme nur zur Vorschau, ohne es zu speichern. -->
+  <script>(function () {
+    var q = new URLSearchParams(location.search), d = document.documentElement, ui = "", mode = "";
+    try { ui = localStorage.getItem("tally-ui") || ""; mode = localStorage.getItem("tally-theme") || ""; } catch (e) {}
+    ui = q.get("ui") || ui; mode = q.get("theme") || mode;
+    d.dataset.ui = ["tally", "shadcn"].indexOf(ui) >= 0 ? ui : "tally";
+    d.dataset.theme = mode === "light" ? "light" : "dark";
+  })();</script>
 </head>
 <body>
   <header class="topbar" id="topbar">
@@ -189,7 +200,7 @@
             <button class="small ghost" onclick="clearLog()">Leeren</button>
           </div>
         </header>
-        <div class="log log-full" id="log"></div>
+        <div class="log log-full" id="log" data-no-i18n></div>
       </section>
 
       <!-- ========== Votes ========== -->
@@ -1862,6 +1873,7 @@
         <div class="settings">
           <nav class="seg vertical" data-view="settings" role="tablist" aria-label="Einstellungen">
             <button data-pane="general" role="tab">Allgemein</button>
+            <button data-pane="look" role="tab">Darstellung</button>
             <button data-pane="chat" role="tab">Chat</button>
             <button data-pane="rewards" role="tab">Belohnungen</button>
             <button data-pane="sheet" role="tab">Google Sheet</button>
@@ -1913,6 +1925,48 @@
                 <div class="set-row rv-odds-row">
                   <div class="sr-text"><div class="sr-label">So oft kommt was</div><div class="sr-desc" id="rv-odds-sub"></div></div>
                   <div class="rv-odds" id="rv-odds"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Darstellung -->
+            <div class="pane" data-pane="look" hidden>
+              <h3 class="sec-title first">Theme</h3>
+              <p class="pane-desc">Das Aussehen des Dashboards. Gilt für diesen Browser, die Overlays in OBS bleiben unverändert.</p>
+              <div class="theme-picks" role="radiogroup" aria-label="Theme">
+                <button type="button" class="theme-pick" role="radio" data-ui-pick="tally" onclick="setUiTheme('tally')">
+                  <span class="tp-preview tp-tally" aria-hidden="true"><span class="tp-bar"></span><span class="tp-card"><i></i><i></i><b></b></span><span class="tp-card"><i></i><b></b></span></span>
+                  <span class="tp-name">Tally</span>
+                  <span class="tp-desc">Silber-Glas mit Regenbogen-Verlauf, das Original.</span>
+                </button>
+                <button type="button" class="theme-pick" role="radio" data-ui-pick="shadcn" onclick="setUiTheme('shadcn')">
+                  <span class="tp-preview tp-shadcn" aria-hidden="true"><span class="tp-bar"></span><span class="tp-card"><i></i><i></i><b></b></span><span class="tp-card"><i></i><b></b></span></span>
+                  <span class="tp-name">shadcn</span>
+                  <span class="tp-desc">Schlicht und flach im Stil von shadcn/ui: klare Ränder, kein Glas, ruhige Farben.</span>
+                </button>
+              </div>
+              <h3 class="sec-title">Sprache</h3>
+              <div class="set-list">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Sprache des Dashboards</div><div class="sr-desc">Gilt für diesen Browser. Antworten im Chat bleiben vorerst auf Deutsch.</div></div>
+                  <div class="sr-ctrl">
+                    <div class="mode-picks" role="radiogroup" aria-label="Sprache" data-no-i18n>
+                      <button type="button" role="radio" data-lang-pick="de" onclick="setLanguage('de')">Deutsch</button>
+                      <button type="button" role="radio" data-lang-pick="en" onclick="setLanguage('en')">English</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <h3 class="sec-title">Modus</h3>
+              <div class="set-list">
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Hell oder dunkel</div><div class="sr-desc">Gilt für jedes Theme. Umschalten geht auch oben rechts mit Sonne und Mond.</div></div>
+                  <div class="sr-ctrl">
+                    <div class="mode-picks" role="radiogroup" aria-label="Modus">
+                      <button type="button" role="radio" data-mode-pick="dark" onclick="setThemeMode('dark')">Dunkel</button>
+                      <button type="button" role="radio" data-mode-pick="light" onclick="setThemeMode('light')">Hell</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

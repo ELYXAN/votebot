@@ -37,6 +37,7 @@ FIRST_WAIT = 20.0                # ohne gespeicherte Daten wartet ein Befehl so 
 TIMEOUT = aiohttp.ClientTimeout(total=60)
 MAX_BYTES = 30 * 1024 * 1024
 HEADERS = {"User-Agent": "Tally-Twitch-Bot (PSN community commands)", "Accept": "application/json"}
+PS5_ERA = 1604188800000           # 01.11.2020 in ms: Guides davor können nicht zu einer PS5-Fassung gehören
 MAX_RUNS = 10                    # mehr Durchgänge sind meist ein Platzhalter, nicht echt
 FUZZY_MIN = 92                   # Ähnlichkeit, ab der ein Guide-Name als gleiches Spiel gilt
 
@@ -46,6 +47,9 @@ _SUFFIX = re.compile(r"[\s\-–—:|]*(?:(?:trophy|trophies|platinum|plat|100\s*
 # Reine Sammel-Guides („… Collectibles Guide“), nicht Spiele mit dem Wort im Namen.
 _COLLECTIBLES = re.compile(r"\bcollect[ia]bles?\s+(?:guide|walkthrough|locations?)\s*$", re.I)
 _DLC = re.compile(r"\bDLCs?\b", re.I)
+# Namenszusätze, die keinen DLC bezeichnen (Neuauflage, Spielmodus …)
+_NOT_DLC = {"remastered", "remake", "thegame", "newgame", "definitiveedition", "completeedition",
+            "gameoftheyearedition", "goty", "directorscut", "deluxeedition", "ultimateedition"}
 
 
 def clean_name(name: str) -> str:
@@ -89,12 +93,14 @@ class Guide:
 
 
 class GameGuides:
-    """Alle Guides zu einem Spiel: Hauptspiel und je DLC."""
+    """Alle Guides zu einem Spiel: Hauptspiel und je DLC. Bei ``dlc`` wurde direkt nach einem
+    DLC gefragt: ``base`` sind dann dessen Guides, ``name`` ist „Spiel – DLC“."""
 
-    def __init__(self, name: str, base: list[Guide], dlcs: dict[str, list[Guide]]) -> None:
+    def __init__(self, name: str, base: list[Guide], dlcs: dict[str, list[Guide]], dlc: bool = False) -> None:
         self.name = name
         self.base = base
         self.dlcs = dlcs
+        self.dlc = dlc
 
 
 def _median(values: list[float]) -> float:
@@ -281,7 +287,43 @@ class GuideDB(DailyFile):
                 k = igdb.list_key(g.name)
                 if k:
                     base.setdefault(k, []).append(g)
-        self._raw, self._base, self._dlc, self._keys = raw, base, dlc, list(base)
+        by_game: dict[int, set[str]] = {}         # Spielnummer -> Namen der Hauptspiel-Guides
+        for gs in base.values():
+            for g in gs:
+                for n in g.games:
+                    by_game.setdefault(n, set()).add(g.name)
+        # DLC-Guides ohne das Wort „DLC“ („RE4: Separate Ways“): Endet der Name auf einen
+        # bekannten DLC desselben Spiels, ist es einer.
+        labels: dict[int, set[str]] = {}
+        for d in dlc:
+            names = set().union(*(by_game.get(n, set()) for n in d.games)) if d.games else set()
+            if names:
+                lab = _fold(self._dlc_name(d.name, min(names, key=len)))
+                if len(lab) >= 6 and lab not in _NOT_DLC:
+                    for n in d.games:
+                        labels.setdefault(n, set()).add(lab)
+        for k in list(base):
+            keep = []
+            for g in base[k]:
+                own = set().union(*(labels.get(n, set()) for n in g.games)) if g.games else set()
+                folded = _fold(g.name)
+                if any(folded.endswith(lab) and folded != lab for lab in own) \
+                        and not any(folded.endswith(x) for x in _NOT_DLC):
+                    g.dlc = True
+                    dlc.append(g)
+                else:
+                    keep.append(g)
+            if keep:
+                base[k] = keep
+            else:
+                del base[k]
+        by_game, self._by_ids = {}, {}             # Spielnummer -> Namen / Hauptspiel-Guides
+        for gs in base.values():
+            for g in gs:
+                for n in g.games:
+                    by_game.setdefault(n, set()).add(g.name)
+                    self._by_ids.setdefault(n, []).append(g)
+        self._raw, self._base, self._dlc, self._keys, self._by_game = raw, base, dlc, list(base), by_game
 
     @property
     def ready(self) -> bool:
@@ -295,8 +337,13 @@ class GuideDB(DailyFile):
                 "fetched_at": self.fetched_at, "checked_at": self.checked_at}
 
     # --- Nachschlagen --------------------------------------------------------
-    def find(self, names: list[str]) -> GameGuides | None:
-        """Guides zum Spiel mit einem dieser Namen (Sony-Listenname, IGDB-Namen …)."""
+    def find(self, names: list[str], platforms: set[str] | None = None) -> GameGuides | None:
+        """Guides zum Spiel mit einem dieser Namen (Sony-Listenname, IGDB-Namen …), sonst zum DLC
+        mit einem dieser Namen. ``platforms`` (PS3, PS4, PS5 …) der passenden Sony-Listen entscheidet,
+        wenn zwei Spiele gleich heißen (Original und Remake)."""
+        return self._find_game(names, platforms) or self._find_dlc(names)
+
+    def _find_game(self, names: list[str], platforms: set[str] | None) -> GameGuides | None:
         from rapidfuzz import fuzz, process
         cands: list[Guide] = []
         for n in names:
@@ -320,18 +367,80 @@ class GuideDB(DailyFile):
         for g in cands:
             key = next((k for k in groups if k & g.games), g.games)
             groups.setdefault(key, []).append(g)
-        base = max(groups.values(), key=lambda gs: (len(gs), max(g.date for g in gs)))
+        options = list(groups.values())
+        if len(options) > 1 and platforms:
+            # Gibt es das Spiel in der Community auf PS5, ist die neue Fassung gemeint (Remake),
+            # gibt es es nur auf PS3/Vita, die alte.
+            if "PS5" in platforms:
+                options = [gs for gs in options if max(g.date for g in gs) >= PS5_ERA] or options
+            elif platforms <= {"PS3", "PSVITA", "Vita"}:
+                options = [gs for gs in options if min(g.date for g in gs) < PS5_ERA] or options
+        base = max(options, key=lambda gs: (len(gs), max(g.date for g in gs)))
         games = frozenset().union(*(g.games for g in base))
         name = min((g.name for g in base), key=len)
+        # Dasselbe Spiel unter anderem Namen („Resident Evil 4 Remake“, „… (2023)“) zählt mit,
+        # Sammlungen mit weiteren Spielen nicht.
+        # Nur, wenn sich die Namen bloß durch Zusätze unterscheiden: Die Spielnummern der Quelle
+        # sind nicht immer richtig (dort hat z. B. „Red Dead Redemption“ die Nummer von Teil 2).
+        seen = {id(g) for g in base}
+        own = igdb.list_key(name)
+        extra = [g for n in games for g in self._by_ids.get(n, [])
+                 if g.games and g.games <= games and id(g) not in seen and not seen.add(id(g))
+                 and _same_game(own, igdb.list_key(g.name))]
+        base = base + extra
+        return GameGuides(name, base, self._dlcs_of(games, name))
+
+    def _dlcs_of(self, games: frozenset, name: str) -> dict[str, list[Guide]]:
         dlcs: dict[str, list[Guide]] = {}
-        names: dict[str, str] = {}                  # Vergleichsform -> Anzeigename
+        labels: dict[str, str] = {}                 # Vergleichsform -> Anzeigename
         for d in sorted(self._dlc, key=lambda d: d.date):
             if d.games & games:
                 label = self._dlc_name(d.name, name)
                 key = _fold(label)
-                names.setdefault(key, label)
-                dlcs.setdefault(names[key], []).append(d)
-        return GameGuides(name, base, dlcs)
+                labels.setdefault(key, label)
+                dlcs.setdefault(labels[key], []).append(d)
+        return dlcs
+
+    def _find_dlc(self, names: list[str]) -> GameGuides | None:
+        """Direkt nach einem DLC gefragt („Resident Evil 4 Separate Ways“): DLC-Guides, deren Name
+        (ohne „DLC“) passt, oder deren DLC-Name allein passt („Separate Ways“)."""
+        from rapidfuzz import fuzz
+        keys = [k for k in (igdb.list_key(n) for n in names) if k]
+        if not keys or not self._dlc:
+            return None
+        best, score = None, 0.0
+        for d in self._dlc:
+            full = igdb.list_key(_DLC.sub(" ", d.name))
+            for k in keys:
+                sc = fuzz.ratio(k, full)
+                if sc >= FUZZY_MIN and igdb.numbers(k) == igdb.numbers(full) and sc > score:
+                    best, score = d, sc
+        if best is None:
+            # nur der DLC-Name, und er gehört eindeutig zu einem Spiel
+            found = []
+            for d in self._dlc:
+                game = self._base_name(d)
+                if game and _fold(self._dlc_name(d.name, game)) in {_fold(n) for n in names}:
+                    found.append(d)
+            if not found or len({frozenset(d.games) for d in found}) > 1:
+                return None
+            best = found[0]
+        game = self._base_name(best)
+        if not game:
+            return None
+        label = self._dlc_name(best.name, game)
+        guides = self._dlcs_of(best.games, game).get(label) or [best]
+        return GameGuides(f"{game} – {label}", guides, {}, dlc=True)
+
+    def _base_name(self, dlc: Guide) -> str | None:
+        """Name des Hauptspiels zu einem DLC-Guide: der längste Hauptspiel-Name mit denselben
+        Spielnummern, mit dem der DLC-Name beginnt; sonst der kürzeste."""
+        names = set().union(*(self._by_game.get(n, set()) for n in dlc.games)) if dlc.games else set()
+        if not names:
+            return None
+        full = _fold(dlc.name)
+        prefix = [n for n in names if _fold(n) and full.startswith(_fold(n))]
+        return max(prefix, key=len) if prefix else min(names, key=len)
 
     @staticmethod
     def _dlc_name(full: str, game: str) -> str:
@@ -344,11 +453,31 @@ class GuideDB(DailyFile):
         while i < len(words) and i < len(game_words) and _fold(words[i]) == game_words[i] and _fold(words[i]):
             i += 1
         rest = " ".join(words[i:]) if i else " ".join(words)
+        if not i and re.search(r"\S(?::| [-–—|]) ", rest):   # „RE4: Separate Ways“ zum Spiel „Resident Evil 4“
+            rest = re.split(r"(?<=\S)(?::| [-–—|]) ", rest, maxsplit=1)[1]
+        if i:   # „Resident Evil 4 Remake: Separate Ways“ zum Spiel „Resident Evil 4“
+            rest = re.sub(r"^[\s\-–—:|]*(?:remake|remastered|\(?\d{4}\)?)(?=[\s\-–—:|]|$)", "", rest, flags=re.I)
         rest = re.sub(r"[\[\]()]", "", rest)
         rest = re.sub(r"\s+", " ", rest).strip(" -–—:|&+,")
         if rest.lower().startswith(("dlc", "expansion")) or not rest:
             return "DLC"
         return rest
+
+
+# Wörter, in denen sich Namen desselben Spiels unterscheiden dürfen
+_EDITION_WORDS = {"remake", "remastered", "remaster", "hd", "edition", "definitive", "complete", "special",
+                  "anniversary", "goty", "game", "of", "the", "year", "ultimate", "deluxe", "directors", "cut",
+                  "enhanced", "version", "ps4", "ps5"}
+
+
+def _same_game(a: str, b: str) -> bool:
+    """„resident evil 4“ und „resident evil 4 remake“ / „resident evil 4 2023“: ja;
+    „red dead redemption 2“ und „red dead redemption“: nein."""
+    if not a or not b:
+        return False
+    wa, wb = set(a.split()), set(b.split())
+    diff = wa ^ wb
+    return all(w in _EDITION_WORDS or re.fullmatch(r"(19|20)\d\d", w) for w in diff)
 
 
 def _fold(text: str) -> str:

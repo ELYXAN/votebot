@@ -6,8 +6,19 @@
   <title>Tally – Einrichtung</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css">
-  <!-- Hell/Dunkel vor dem ersten Zeichnen setzen, sonst blitzt kurz das falsche Design auf -->
-  <script>try { document.documentElement.dataset.theme = localStorage.getItem("tally-theme") === "light" ? "light" : "dark"; } catch (e) {}</script>
+  <link rel="stylesheet" href="/static/theme-shadcn.css">
+  <!-- Sprache: übersetzt die Seite ins Englische, falls gewählt (Einstellungen → Darstellung). -->
+  <script src="/static/i18n-en.js"></script>
+  <script src="/static/i18n.js"></script>
+  <!-- Theme und Hell/Dunkel vor dem ersten Zeichnen setzen, sonst blitzt kurz das falsche Design auf.
+       ?ui=shadcn&theme=light in der Adresse zeigt ein Theme nur zur Vorschau, ohne es zu speichern. -->
+  <script>(function () {
+    var q = new URLSearchParams(location.search), d = document.documentElement, ui = "", mode = "";
+    try { ui = localStorage.getItem("tally-ui") || ""; mode = localStorage.getItem("tally-theme") || ""; } catch (e) {}
+    ui = q.get("ui") || ui; mode = q.get("theme") || mode;
+    d.dataset.ui = ["tally", "shadcn"].indexOf(ui) >= 0 ? ui : "tally";
+    d.dataset.theme = mode === "light" ? "light" : "dark";
+  })();</script>
 </head>
 <body>
   <header class="topbar">
@@ -17,6 +28,7 @@
     <span class="pill" id="mode-badge"></span>
     <span class="spacer"></span>
     <a href="/" id="to-dashboard" class="pill hidden">Zum Dashboard →</a>
+    <button class="lang-switch" id="lang-toggle" type="button" data-no-i18n onclick="setLanguage(window.TALLY_LANG === 'en' ? 'de' : 'en')"></button>
     <button class="theme-switch" id="theme-toggle" type="button" role="switch" aria-checked="true" onclick="toggleTheme()" title="Dunkler Modus" aria-label="Dunkler Modus"><span class="ts-knob" aria-hidden="true"></span><span class="ts-ic ts-sun"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg></span><span class="ts-ic ts-moon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></svg></span></button>
   </header>
 

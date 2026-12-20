@@ -6,15 +6,34 @@ function _hx(h) { h = h.replace("#", ""); return [parseInt(h.slice(0, 2), 16), p
 function _hex(r, g, b) { return "#" + [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join(""); }
 function _lerp(a, b, t) { const A = _hx(a), B = _hx(b); return _hex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t); }
 
-// Clean-Rainbow wie --grad in style.css: Farbe an Stelle u (0…1) des Verlaufs
-const RAINBOW = [[0, "#34d6c6"], [0.28, "#4a9eff"], [0.52, "#8b7bff"], [0.76, "#e46fd1"], [1, "#ff9a63"]];
+// Verlaufsfarben der Diagramme wie --grad in style.css. Ein Theme kann sie über
+// --viz-stops ändern („0 #34d6c6, .28 #4a9eff, …“); ohne Angabe der Clean-Rainbow.
+const RAINBOW_DEFAULT = [[0, "#34d6c6"], [0.28, "#4a9eff"], [0.52, "#8b7bff"], [0.76, "#e46fd1"], [1, "#ff9a63"]];
+let _vizPalette = null;
+function vizPalette() {
+  if (_vizPalette) return _vizPalette;
+  let stops = [];
+  try {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue("--viz-stops").trim();
+    stops = raw.split(",").map(x => x.trim().split(/\s+/)).filter(x => x.length === 2 && /^#[0-9a-f]{6}$/i.test(x[1]))
+      .map(([p, c]) => [parseFloat(p), c]).filter(([p]) => p >= 0 && p <= 1);
+  } catch (e) { /* ohne Stylesheet: Standard */ }
+  _vizPalette = stops.length >= 2 ? stops : RAINBOW_DEFAULT;
+  return _vizPalette;
+}
+function vizPaletteReset() { _vizPalette = null; }
 function rainbowAt(u) {
+  const P = vizPalette();
   u = Math.min(1, Math.max(0, u));
-  for (let i = 1; i < RAINBOW.length; i++) {
-    const [p1, c1] = RAINBOW[i], [p0, c0] = RAINBOW[i - 1];
+  for (let i = 1; i < P.length; i++) {
+    const [p1, c1] = P[i], [p0, c0] = P[i - 1];
     if (u <= p1) return _lerp(c0, c1, (u - p0) / (p1 - p0));
   }
-  return RAINBOW[RAINBOW.length - 1][1];
+  return P[P.length - 1][1];
+}
+// <stop>-Elemente des Verlaufs für SVG (links nach rechts)
+function vizStops() {
+  return vizPalette().map(([p, c]) => `<stop offset="${p}" stop-color="${c}"/>`).join("");
 }
 
 // --- Trophäen: Plätze 1-4 in Platin, Gold, Silber, Bronze ---
@@ -93,8 +112,8 @@ function renderFoot(el, items) {
 function emptyArt(kind, title, text) {
   const u = "ea" + Math.random().toString(36).slice(2, 7);
   const defs = `<defs>
-    <linearGradient id="${u}-g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d6c6"/><stop offset=".3" stop-color="#4a9eff"/><stop offset=".55" stop-color="#8b7bff"/><stop offset=".8" stop-color="#e46fd1"/><stop offset="1" stop-color="#ff9a63"/></linearGradient>
-    <linearGradient id="${u}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b7bff" stop-opacity=".2"/><stop offset="1" stop-color="#8b7bff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="${u}-g" x1="0" y1="0" x2="1" y2="0">${vizStops()}</linearGradient>
+    <linearGradient id="${u}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${rainbowAt(.5)}" stop-opacity=".2"/><stop offset="1" stop-color="${rainbowAt(.5)}" stop-opacity="0"/></linearGradient>
     <linearGradient id="${u}-s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="ea-s1"/><stop offset="1" class="ea-s2"/></linearGradient>
     <linearGradient id="${u}-w" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <mask id="${u}-m" maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="200"><rect width="400" height="200" fill="#fff" fill-opacity=".4"/><rect class="ea-sweep" x="-180" y="0" width="180" height="200" fill="url(#${u}-w)"/></mask>
@@ -405,7 +424,7 @@ function renderRewardDonut(el, byReward) {
       <svg viewBox="0 0 ${size} ${size}" role="img" aria-label="Vote-Verteilung nach Belohnung">
         <defs>
           <linearGradient id="dn-num" x1="0" y1="0" x2="1" y2="0.35">
-            <stop offset="0" stop-color="#4ee6d6"/><stop offset=".3" stop-color="#5fb0ff"/><stop offset=".55" stop-color="#9d8bff"/><stop offset=".8" stop-color="#f582e0"/><stop offset="1" stop-color="#ffaa74"/>
+            ${vizStops()}
           </linearGradient>
           <mask id="dn-mask" maskUnits="userSpaceOnUse" x="-60" y="-60" width="${size + 120}" height="${size + 120}">
             <circle class="dn-sweep" cx="${cx}" cy="${cx}" r="${rm - 4}" fill="none" stroke="#fff" stroke-width="${ro - ri + 60}" pathLength="1" transform="rotate(-90 ${cx} ${cx})"/>
@@ -546,8 +565,8 @@ function _drawSessions(el) {
 
   el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="lc hs${intro ? " intro" : ""}" style="--n:${n}" role="img" aria-label="Votes je Session">
     <defs>
-      <linearGradient id="${uid}-s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d6c6"/><stop offset=".3" stop-color="#4a9eff"/><stop offset=".55" stop-color="#8b7bff"/><stop offset=".8" stop-color="#e46fd1"/><stop offset="1" stop-color="#ff9a63"/></linearGradient>
-      <linearGradient id="${uid}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b7bff" stop-opacity=".32"/><stop offset="1" stop-color="#8b7bff" stop-opacity="0"/></linearGradient>
+      <linearGradient id="${uid}-s" x1="0" y1="0" x2="1" y2="0">${vizStops()}</linearGradient>
+      <linearGradient id="${uid}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${rainbowAt(.5)}" stop-opacity=".32"/><stop offset="1" stop-color="${rainbowAt(.5)}" stop-opacity="0"/></linearGradient>
     </defs>
     ${grid}${cols}
     <rect class="lc-band" y="${padT}" height="${ph}" width="0" x="0"/>
@@ -697,8 +716,8 @@ function _drawLine(el) {
 
   el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="lc${intro ? " intro" : ""}" style="--n:${n}" role="img" aria-label="Votes je Abschnitt in dieser Session">
     <defs>
-      <linearGradient id="${uid}-s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d6c6"/><stop offset=".3" stop-color="#4a9eff"/><stop offset=".55" stop-color="#8b7bff"/><stop offset=".8" stop-color="#e46fd1"/><stop offset="1" stop-color="#ff9a63"/></linearGradient>
-      <linearGradient id="${uid}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b7bff" stop-opacity=".32"/><stop offset="1" stop-color="#8b7bff" stop-opacity="0"/></linearGradient>
+      <linearGradient id="${uid}-s" x1="0" y1="0" x2="1" y2="0">${vizStops()}</linearGradient>
+      <linearGradient id="${uid}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${rainbowAt(.5)}" stop-opacity=".32"/><stop offset="1" stop-color="${rainbowAt(.5)}" stop-opacity="0"/></linearGradient>
     </defs>
     ${grid}
     ${own.map((v, i) => {
@@ -709,7 +728,7 @@ function _drawLine(el) {
     <rect class="lc-band" y="${padT}" height="${ph}" width="0" x="0"/>
     <path class="lc-area" d="${area}" fill="url(#${uid}-a)"/>
     ${cmpLine}
-    ${open ? `<path d="M${ownPts[n - 2][0].toFixed(1)},${ownPts[n - 2][1].toFixed(1)}L${ownPts[n - 1][0].toFixed(1)},${ownPts[n - 1][1].toFixed(1)}" class="lc-tail" stroke="#ff9a63"/>` : ""}
+    ${open ? `<path d="M${ownPts[n - 2][0].toFixed(1)},${ownPts[n - 2][1].toFixed(1)}L${ownPts[n - 1][0].toFixed(1)},${ownPts[n - 1][1].toFixed(1)}" class="lc-tail" stroke="${rainbowAt(1)}"/>` : ""}
     <path d="${line}" class="lc-line" pathLength="1" stroke="url(#${uid}-s)"/>
     ${d.live ? (() => { const lp = ownPts[open ? n - 2 : n - 1], c = rainbowAt(open ? (n - 2) / (n - 1) : 1);
       return `<circle class="hs-halo" cx="${lp[0].toFixed(1)}" cy="${lp[1].toFixed(1)}" r="11" fill="${c}"/>

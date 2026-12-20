@@ -3019,3 +3019,65 @@ iframe { color-scheme: normal; }
 .pc-accs-what { display: block; margin-top: .3rem; font-size: .78rem; color: var(--muted); }
 .pc-x-list .li { padding-left: 0; padding-right: 0; }
 .pc-x-why { margin: 0 0 .5rem; font-size: .86rem; line-height: 1.5; color: var(--muted); }
+
+/* ===================== Einstellungen → Darstellung =====================
+   Theme-Karten mit kleiner Vorschau (fest gefärbt, unabhängig vom aktiven Theme)
+   und Hell/Dunkel als zwei Knöpfe. Ausgewählt = aria-checked="true". */
+.theme-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .9rem; max-width: 760px; }
+.theme-pick {
+  display: flex; flex-direction: column; align-items: stretch; gap: .35rem; text-align: left;
+  padding: .7rem .7rem .85rem; border-radius: var(--radius-sm); cursor: pointer;
+  background: rgba(var(--ink),0.03); color: var(--text); border: 1px solid var(--edge-soft);
+  box-shadow: none; text-shadow: none; font-weight: 400; letter-spacing: 0;
+}
+.theme-pick:hover { background: rgba(var(--ink),0.06); transform: none; filter: none; box-shadow: none; }
+.theme-pick[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tp-name { font-weight: 650; font-size: .95rem; padding: 0 .15rem; }
+.tp-desc { font-size: .8rem; color: var(--muted); line-height: 1.4; padding: 0 .15rem; }
+.tp-preview { position: relative; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 10px 1fr; gap: 7px;
+  height: 92px; padding: 8px; border-radius: 8px; overflow: hidden; margin-bottom: .35rem; }
+.tp-bar { grid-column: 1 / -1; border-radius: 3px; }
+.tp-card { display: flex; flex-direction: column; gap: 5px; padding: 7px; border-radius: 6px; }
+.tp-card i { display: block; height: 5px; border-radius: 3px; width: 70%; }
+.tp-card i + i { width: 45%; }
+.tp-card b { display: block; height: 6px; border-radius: 3px; margin-top: auto; width: 85%; }
+/* Vorschau Tally: Silber-Glas und Regenbogen */
+.tp-tally { background: linear-gradient(180deg, #1c2029, #12151c); }
+.tp-tally .tp-bar { background: linear-gradient(90deg, transparent, rgba(74,158,255,.7), rgba(228,111,209,.6), transparent); height: 2px; align-self: end; }
+.tp-tally .tp-card { background: linear-gradient(158deg, rgba(226,232,243,0.22), rgba(110,120,145,0.08)); border: 1px solid rgba(236,241,248,0.45); border-radius: 8px; }
+.tp-tally .tp-card i { background: rgba(255,255,255,.55); }
+.tp-tally .tp-card b { background: linear-gradient(120deg, #34d6c6, #4a9eff 28%, #8b7bff 52%, #e46fd1 76%, #ff9a63); }
+/* Vorschau shadcn: Zinc, flach, 1px-Rand */
+.tp-shadcn { background: #09090b; }
+.tp-shadcn .tp-bar { background: none; border-bottom: 1px solid #27272a; border-radius: 0; }
+.tp-shadcn .tp-card { background: #0c0c0e; border: 1px solid #27272a; }
+.tp-shadcn .tp-card i { background: #3f3f46; }
+.tp-shadcn .tp-card i:first-child { background: #fafafa; }
+.tp-shadcn .tp-card b { background: linear-gradient(90deg, #93c5fd, #3b82f6); }
+[data-theme="light"] .tp-tally { background: linear-gradient(180deg, #f4f6fa, #eaeef4); }
+[data-theme="light"] .tp-tally .tp-card { background: #fff; border-color: rgba(28,38,62,.16); }
+[data-theme="light"] .tp-tally .tp-card i { background: rgba(28,38,62,.35); }
+[data-theme="light"] .tp-shadcn { background: #fff; border: 1px solid #e4e4e7; }
+[data-theme="light"] .tp-shadcn .tp-bar { border-color: #e4e4e7; }
+[data-theme="light"] .tp-shadcn .tp-card { background: #fff; border-color: #e4e4e7; }
+[data-theme="light"] .tp-shadcn .tp-card i { background: #d4d4d8; }
+[data-theme="light"] .tp-shadcn .tp-card i:first-child { background: #18181b; }
+.mode-picks { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(var(--ink),0.06); }
+.mode-picks button { background: transparent; color: var(--muted); border: 1px solid transparent; box-shadow: none; text-shadow: none;
+  padding: .38rem .9rem; border-radius: 7px; font-weight: 550; font-size: .85rem; }
+.mode-picks button:hover { color: var(--text); transform: none; filter: none; box-shadow: none; }
+.mode-picks button[aria-checked="true"] { background: var(--glass-input); color: var(--text); border-color: var(--edge); }
+:root[data-ui="shadcn"] .theme-pick { background: var(--sc-card); border-color: var(--sc-border); color: var(--sc-fg); box-shadow: none; }
+:root[data-ui="shadcn"] .theme-pick:hover { background: var(--sc-accent); opacity: 1; }
+:root[data-ui="shadcn"] .theme-pick[aria-checked="true"] { border-color: var(--sc-fg); box-shadow: 0 0 0 1px var(--sc-fg); }
+:root[data-ui="shadcn"] .mode-picks { background: var(--sc-muted); }
+:root[data-ui="shadcn"] .mode-picks button { background: transparent; color: var(--sc-muted-fg); box-shadow: none; }
+:root[data-ui="shadcn"] .mode-picks button[aria-checked="true"] { background: var(--sc-bg); color: var(--sc-fg); border-color: var(--sc-border); box-shadow: var(--sc-shadow); }
+
+/* Sprachumschalter in der Einrichtung */
+.lang-switch { height: 2.4rem; padding: 0 .85rem; border-radius: 12px; font-size: .82rem; font-weight: 650;
+  background: rgba(var(--ink),0.05); border: 1px solid var(--edge-soft); color: var(--text-dim); box-shadow: none; }
+.lang-switch:hover { color: var(--text); background: rgba(var(--ink),0.09); transform: none; }
+:root[data-ui="shadcn"] .lang-switch { height: 2.25rem; min-height: 0; padding: 0 .75rem; border-radius: 8px; font-weight: 500;
+  background: transparent; border-color: var(--sc-border); color: var(--sc-fg); }
+:root[data-ui="shadcn"] .lang-switch:hover { background: var(--sc-accent); }

@@ -659,9 +659,36 @@ function syncThemeSwitch() {
   b.title = b.ariaLabel = dark ? "Dunkler Modus – zum hellen wechseln" : "Heller Modus – zum dunklen wechseln";
 }
 function toggleTheme() {
-  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem("tally-theme", next); } catch (e) { /* privates Fenster: nur für diese Seite */ }
+  setThemeMode(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+}
+function setThemeMode(next) {
+  document.documentElement.dataset.theme = next === "light" ? "light" : "dark";
+  try { localStorage.setItem("tally-theme", document.documentElement.dataset.theme); } catch (e) { /* privates Fenster: nur für diese Seite */ }
   syncThemeSwitch();
+  syncThemePicker();
+}
+
+// --- Themes (Einstellungen → Darstellung): Aussehen der ganzen Oberfläche, je Browser gespeichert.
+// Hell/Dunkel gilt in jedem Theme. Overlays für OBS behalten ihr eigenes Design.
+const UI_THEMES = ["tally", "shadcn"];
+function setUiTheme(name) {
+  if (!UI_THEMES.includes(name)) return;
+  document.documentElement.dataset.ui = name;
+  try { localStorage.setItem("tally-ui", name); } catch (e) { /* privates Fenster: nur für diese Seite */ }
+  if (typeof vizPaletteReset === "function") vizPaletteReset();
+  // Diagramme nehmen ihre Farben beim Zeichnen aus dem Theme: gleich neu zeichnen
+  if (typeof loadTimeline === "function") loadTimeline();
+  if (typeof loadStandings === "function") loadStandings();
+  syncThemePicker();
+}
+function syncThemePicker() {
+  const ui = document.documentElement.dataset.ui || "tally", mode = document.documentElement.dataset.theme || "dark";
+  document.querySelectorAll("[data-lang-pick]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.langPick === (window.TALLY_LANG || "de"))));
+  const lt = document.getElementById("lang-toggle");
+  if (lt) { const en = window.TALLY_LANG === "en"; lt.textContent = en ? "Deutsch" : "English"; lt.title = en ? "Auf Deutsch umstellen" : "Switch to English"; }
+  document.querySelectorAll("[data-ui-pick]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.uiPick === ui)));
+  document.querySelectorAll("[data-mode-pick]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.modePick === mode)));
 }
 syncThemeSwitch();
+document.addEventListener("DOMContentLoaded", syncThemePicker);
+syncThemePicker();

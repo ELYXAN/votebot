@@ -146,3 +146,55 @@ def test_refresh_failure_keeps_old_data(tmp_path):
     db.session_factory = lambda: _Session([], [_Resp(500)])
     assert run(db.refresh()) is False
     assert db.ready and not db.due()                   # alte Daten bleiben, eine Stunde Pause
+
+
+# Echter Fall: Original (2005, PS3/PS4) und Remake (2023, PS4/PS5) heißen beide „Resident Evil 4“.
+# Der Separate-Ways-Guide gehört zum Remake; PowerPyx nennt ihn „RE4: Separate Ways“ ohne „DLC“.
+OLD, NEW = 1397520000000, 1680000000000          # 2014 / 2023 in ms
+RE4 = {
+    "534": {"n": "Resident Evil 4 Trophy Guide", "g": [1052, 5223], "r": [4, 2, 25], "d": OLD},
+    "4962": {"n": "Resident Evil 4 Trophy Guide", "g": [5223, 1052], "r": [4, 2, 25], "d": OLD + 1},
+    "16426": {"n": "Resident Evil 4 Trophy Guide", "g": [21539, 21540], "r": [6, 7, 50], "d": NEW},
+    "re4-remake/": {"n": "Resident Evil 4 Remake Trophy Guide", "g": [21539, 21540], "r": [5, 1, 40], "d": NEW},
+    "re4/guide/": {"n": "Resident Evil 4 (2023) Trophy Guide", "g": [21539, 21540], "r": [8, 3, 45], "d": NEW},
+    "17681": {"n": "Resident Evil 4 - Separate Ways DLC Trophy Guide", "g": [21539, 21540], "r": [6, 3, 12],
+              "d": NEW + 5},
+    "re4-sw/": {"n": "RE4: Separate Ways Trophy Guide", "g": [21540, 21539], "r": [5, 1, 12], "d": NEW + 6},
+    # Fehler in der Quelle: der Guide zum ersten Teil trägt die Spielnummer von Teil 2
+    "rdr2": {"n": "Red Dead Redemption 2 Trophy Guide", "g": [8370], "r": [5, 1, 200], "d": NEW},
+    "rdr/guide/": {"n": "Red Dead Redemption Trophy Guide", "g": [8370], "r": [6.5, 1, 60], "d": NEW},
+}
+
+
+def test_same_name_picks_version_by_platform(tmp_path):
+    db = make_db(tmp_path, RE4)
+    old = db.find(["Resident Evil 4"], {"PS3"})
+    assert [g.key for g in old.base] == ["534", "4962"] and old.dlcs == {}
+    new = db.find(["Resident Evil 4"], {"PS4", "PS5"})
+    assert new.name == "Resident Evil 4"
+    assert {g.key for g in new.base} == {"16426", "re4-remake/", "re4/guide/"}   # Remake/(2023) zählen mit
+    assert list(new.dlcs) == ["Separate Ways"] and {g.key for g in new.dlcs["Separate Ways"]} == {"17681", "re4-sw/"}
+    rdr = db.find(["Red Dead Redemption 2"])
+    assert [g.key for g in rdr.base] == ["rdr2"]                                  # Teil 1 bleibt draußen
+
+
+def test_find_dlc_directly(tmp_path):
+    db = make_db(tmp_path, RE4)
+    for q in ("Resident Evil 4 Separate Ways", "RE4 Separate Ways", "Separate Ways"):
+        gg = db.find([q])
+        assert gg.dlc and gg.name == "Resident Evil 4 – Separate Ways", q
+        assert {g.key for g in gg.base} == {"17681", "re4-sw/"}
+    assert db.find(["Bloodborne The Old Hunters"]) is None      # anderes Spiel, nicht in dieser Sammlung
+    bb = make_db(tmp_path).find(["Bloodborne The Old Hunters"])
+    assert bb.dlc and bb.name == "Bloodborne – The Old Hunters"
+
+
+def test_dlc_commands(tmp_path):
+    from test_community_archive import FakePSN, ask
+    from votebot.community import LinkStore, PSNCommunity
+    com = PSNCommunity({"psn_community": {"enabled": True, "cooldown": 0}}, FakePSN(),
+                       LinkStore(str(tmp_path / "psn_links.json")))
+    com.guides = make_db(tmp_path, RE4)
+    out = ask(com, "!platinfo resident evil 4 separate ways")
+    assert out == "🧩 Resident Evil 4 – Separate Ways (DLC): Schwierigkeit 5,5/10 (Guides 5–6) · ca. 12 Std. · 2 Durchgänge (2 Guides via PSNP+)"
+    assert ask(com, "!100%info resident evil 4 separate ways") == out

@@ -89,7 +89,7 @@ function setToggleLabel(state) {
 }
 
 function setText(id, value) {
-  const el = $(id), text = String(value);
+  const el = $(id), text = window.tr ? tr(String(value)) : String(value);   // tr: Übersetzung (i18n.js)
   if (el.textContent !== text) el.textContent = text;
 }
 
