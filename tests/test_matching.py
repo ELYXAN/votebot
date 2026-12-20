@@ -27,3 +27,27 @@ def test_numbers_must_match():
 def test_suggestions_are_generous():
     assert matching.suggestions("god of war 5", GAMES) == ["God of War 3"]
     assert matching.suggestions("xyzzy", GAMES) == []
+
+
+NFS = ["Need for Speed™ Heat", "Need for Speed™ The Run", "Need for Speed™", "Demon's Souls", "God of War"]
+
+
+def test_missing_word_is_not_rescued_by_similar_start():
+    """Gleicher Anfang reicht nicht, wenn ein ganzes Wort im Titel fehlt."""
+    assert matching.best_match("need for speed porsche", NFS, 70) is None
+    assert matching.best_match("need for speed porsche unleashed", NFS, 70) is None
+    assert matching.best_match("need for sped heat", NFS, 70)[0] == "Need for Speed™ Heat"
+
+
+def test_typos_and_extra_words_still_match():
+    assert matching.best_match("gofn of wat", NFS, 70)[0] == "God of War"
+    assert matching.best_match("Demon's Souls Remake", NFS, 70)[0] == "Demon's Souls"
+
+
+def test_short_missing_words_and_vintages():
+    games = ["Need for Speed™ Heat", "Middle-earth™: Shadow of Mordor™", "NBA 2K25", "Call of Duty®: Black Ops II"]
+    assert matching.best_match("need for speed the run", games, 70) is None
+    assert matching.best_match("shadow of war", games, 70) is None
+    assert matching.best_match("nba 2k24", games, 70) is None
+    assert matching.best_match("nba 2k25", games, 70)[0] == "NBA 2K25"
+    assert matching.best_match("black ops 2 ps4", games, 70)[0] == "Call of Duty®: Black Ops II"

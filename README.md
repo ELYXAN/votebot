@@ -327,6 +327,7 @@ votebot/
   trophyhour.py     Trophy-Hour-Warteschlange (Blatt „Trophy Hour Liste“)
   suggestions.py    Spielvorschläge per Kanalpunkte (Prüfliste, Blatt „Vorschläge“)
   psn.py            PlayStation Network: NPSSO-Anmeldung, Trophäen-Abfragen
+  igdb.py           Spieledatenbank IGDB: welches Spiel meint eine PSN-Befehl-Eingabe
   tracker.py        Trophy-Tracker (Abfrage-Schleife, PS3-Haken, Overlay-Daten)
   alerts.py         Vote-Einblendungen fürs OBS-Overlay (Farbe, Seltenheit)
   deaths.py         Death Counter (Zähler je Spiel, Session, automatische Erkennung)

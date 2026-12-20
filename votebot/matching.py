@@ -19,6 +19,17 @@ STOPWORDS = frozenset({
 })
 # Ein einzelnes Wort gilt ab dieser Ähnlichkeit als wiedererkannt.
 WORD_MIN_RATIO = 70.0
+# Unter dieser Ähnlichkeit zu jedem Titelwort gilt ein Eingabewort als „fehlt im Titel“
+# (kein Tippfehler mehr): "porsche" passt zu nichts in "Need for Speed Heat".
+WORD_MISSING_RATIO = 65.0
+# So hoch darf eine Eingabe mit fehlendem Wort höchstens kommen: unter jeder üblichen
+# Grenze (Votes 80, PSN-Befehle 70), damit "need for speed porsche" nichts findet.
+MISSING_WORD_CAP = 65.0
+# Zusätze, die oft dazugeschrieben werden, ohne im Trophäen-/Listennamen zu stehen.
+EXTRA_WORDS = frozenset({
+    "remake", "remastered", "remaster", "edition", "goty", "collection", "definitive", "complete",
+    "deluxe", "directors", "cut", "ultimate", "game", "year", "trilogy", "bundle", "ps3", "ps4", "ps5",
+})
 
 _APOSTROPHES = re.compile(r"[´`'’‘]")
 _NON_WORD = re.compile(r"[^\w]+", re.UNICODE)
@@ -56,8 +67,9 @@ def _word_score(word: str, title_words: list[str]) -> float:
     """Beste Übereinstimmung eines Eingabeworts mit einem Wort des Titels."""
     if word in title_words:
         return 100.0
-    # Zahlen und sehr kurze Wörter müssen exakt stimmen ("2" != "3", "us" != "use").
-    if len(word) < 4 or word.isdigit():
+    # Zahlen, Wörter mit Ziffern und sehr kurze Wörter müssen exakt stimmen
+    # ("2" != "3", "2k24" != "2k25", "us" != "use").
+    if len(word) < 4 or any(c.isdigit() for c in word):
         return 0.0
     best = max((fuzz.ratio(word, t) for t in title_words if len(t) >= 3), default=0.0)
     return best if best >= WORD_MIN_RATIO else 0.0
@@ -96,7 +108,22 @@ def score(user_input: str, title: str) -> float:
 
     total = sum(len(w) for w in words)
     matched = sum(len(w) * _word_score(w, title_words) for w in words)
+    # Steht ein bedeutungstragendes Wort gar nicht im Titel, darf der Vergleich über den
+    # ganzen Text das nicht überstimmen: "need for speed porsche" ist nicht
+    # "Need for Speed Heat", nur weil der Anfang gleich ist.
+    if len(words) >= 2 and full < 90 and any(_missing(w, title_words) for w in words):
+        return min(matched / total, MISSING_WORD_CAP)
     return max(full, matched / total)
+
+
+def _missing(word: str, title_words: list[str]) -> bool:
+    """Wort der Eingabe, das keinem Titelwort auch nur grob ähnelt ("run" fehlt in
+    "Need for Speed Heat", "2k24" in "NBA 2K25")."""
+    if len(word) < 3 or word.isdigit() or word in EXTRA_WORDS:
+        return False
+    if any(c.isdigit() for c in word):
+        return word not in title_words
+    return max((fuzz.ratio(word, t) for t in title_words), default=0.0) < WORD_MISSING_RATIO
 
 
 def ambiguous(user_input: str, games: list[str], cutoff: float) -> list[str]:

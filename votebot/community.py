@@ -37,14 +37,14 @@ from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable
 
 from . import config as cfg_mod
-from . import matching, psn, psnarchive
+from . import igdb, matching, psn, psnarchive
 from .psnarchive import plat_capable, started, to_ts
 from .logging_setup import get_logger
 
 log = get_logger("votebot.community")
 
 COMMANDS = ("psn", "stats", "plat", "letzteplats", "fortschritt", "letzte", "meilenstein", "vergleich", "psntop",
-            "ersteplat", "hatplat", "plats", "trophaeenzeit", "platnummer", "fastfertig", "backlog", "gemeinsam",
+            "ersteplat", "hatplat", "hat100", "plats", "trophaeenzeit", "platnummer", "fastfertig", "backlog", "gemeinsam",
             "laengsteplat", "schnellsteplat", "plattform", "rekordtag", "platrekord", "streak", "platquote",
             "nostalgie", "community", "erstetrophaee", "platdatum", "psnrang", "seltenheit", "dauer")
 ALIASES = {
@@ -58,6 +58,7 @@ ALIASES = {
     "!psntop": "psntop",
     "!ersteplat": "ersteplat", "!ersteplatin": "ersteplat",
     "!hatplat": "hatplat", "!werhatplat": "hatplat",
+    "!hat100%": "hat100", "!hat100": "hat100", "!werhat100%": "hat100", "!werhat100": "hat100",
     "!plats": "plats",
     "!trophäenzeit": "trophaeenzeit", "!trophaeenzeit": "trophaeenzeit",
     "!platnummer": "platnummer", "!platnr": "platnummer",
@@ -92,7 +93,10 @@ HELP = {
     "vergleich": ("!vergleich @Zuschauer", "vergleicht dein Profil mit dem eines anderen Zuschauers."),
     "psntop": ("!psntop", "die Rangliste der verknüpften Zuschauer nach Platins."),
     "ersteplat": ("!ersteplat", "deine allererste Platin mit Datum."),
-    "hatplat": ("!hatplat <Spiel>", "wer aus der Community das Spiel platiniert hat."),
+    "hatplat": ("!hatplat <Spiel> [PS3|PS4|PS5|Vita]", "wer aus der Community das Spiel platiniert hat, "
+                                                       "getrennt nach Fassung (PS3, PS4, Remastered …)."),
+    "hat100": ("!hat100% <Spiel> [PS3|PS4|PS5|Vita]", "wer aus der Community das Spiel zu 100 % abgeschlossen hat, "
+                                                    "also mit allen DLC-Trophäen. Fassungen werden getrennt gezählt."),
     "plats": ("!plats [heute|woche|monat|jahr]", "deine Platins im Zeitraum, ohne Zeitraum alle vier im Überblick."),
     "trophaeenzeit": ("!trophäenzeit [heute|woche|monat|jahr]", "deine Trophäen im Zeitraum nach Typ."),
     "platnummer": ("!platnummer <Nr.>", "welches Spiel deine Platin Nr. X war, z. B. !platnummer 100."),
@@ -121,12 +125,12 @@ GROUPS = (
     ("Platins", ("plat", "letzteplats", "ersteplat", "platnummer", "platdatum", "plats", "platrekord",
                  "nostalgie", "laengsteplat", "schnellsteplat", "platquote")),
     ("Trophäen", ("letzte", "trophaeenzeit", "erstetrophaee", "rekordtag", "streak", "meilenstein")),
-    ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat", "dauer")),
+    ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat", "hat100", "dauer")),
     ("Community", ("psntop", "community")),
 )
 ARCHIVE_CMDS = {"ersteplat", "plats", "trophaeenzeit", "platnummer", "laengsteplat", "schnellsteplat", "rekordtag",
                 "platrekord", "streak", "nostalgie", "erstetrophaee"}
-FREE_CMDS = {"psntop", "community", "hatplat", "dauer"}
+FREE_CMDS = {"psntop", "community", "hatplat", "hat100", "dauer"}
 PERIODS = {"heute": "day", "today": "day", "tag": "day", "woche": "week", "week": "week",
            "monat": "month", "month": "month", "jahr": "year", "year": "year"}
 PERIOD_LABEL = {"day": "heute", "week": "diese Woche", "month": "diesen Monat", "year": "dieses Jahr"}
@@ -290,6 +294,36 @@ def rate_tier(rate: float) -> str:
     return "Ultra selten" if rate <= 5 else "Sehr selten" if rate <= 15 else "Selten" if rate <= 50 else "Häufig"
 
 
+PLATFORM_NAME = {"PSVITA": "Vita", "PSPC": "PC"}
+
+
+def version_base(name: str) -> str:
+    """Spielname ohne Fassungs-Zusatz: „Uncharted 3: Drake's Deception™ Remastered“ und
+    „Uncharted 3: Drake's Deception™“ ergeben dasselbe. Zahlen bleiben, wenn sie nicht
+    hinter „PlayStation“ stehen („Uncharted 4“ bleibt Uncharted 4)."""
+    words = matching.normalize(name).split()
+    out = []
+    for i, w in enumerate(words):
+        if w in ("remastered", "remaster", "ps3", "ps4", "ps5", "psvita", "vita", "playstation"):
+            continue
+        if w in ("4", "5") and i and words[i - 1] == "playstation":
+            continue
+        out.append(w)
+    return " ".join(out)
+
+
+def version_label(t: dict) -> str:
+    """Kurzname einer Fassung: „PS3“, „PS4 Remastered“, „PS3/Vita“."""
+    label = "/".join(PLATFORM_NAME.get(p, p) for p in psn.platforms(t.get("platform")) if p != "PSPC") or "?"
+    if "remaster" in matching.normalize(t.get("name", "")):
+        label += " Remastered"
+    return label
+
+
+def version_order(label: str) -> tuple:
+    return ("Vita" in label and "PS" not in label, label)
+
+
 def split_word(arg: str, words: dict) -> tuple[str | None, str]:
     """Sucht ein Schlüsselwort (z. B. Zeitraum) im Argument: (Wert, Rest)."""
     found, rest = None, []
@@ -383,6 +417,8 @@ class PSNCommunity:
             lambda: self.psn, os.path.join(os.path.dirname(self.store.path), "psn_archive"),
             reserve=lambda: self.reserve)
         self.archive.hold = lambda: bool(self.pending_links)
+        # Spieledatenbank: welches Spiel meint die Eingabe? (aus ohne Twitch-Secret)
+        self.igdb = igdb.IGDB(lambda: self.cfg, os.path.join(os.path.dirname(self.store.path), "igdb_cache.json"))
         self.archive.extras = lambda: self.extras
         self._confirms: list[tuple[str, str]] = []     # (Twitch-Name, PSN-ID) zum gebündelten Bestätigen
         self._confirm_task: asyncio.Task | None = None
@@ -911,10 +947,13 @@ class PSNCommunity:
         titles = await self.titles(acc)
         game = game.strip()
         if game:
-            hit = matching.best_match(game, [t["name"] for t in titles], 70)
-            if not hit:
+            hits, meant = await self._lookup(game, titles)
+            if not hits:
+                if meant:
+                    return f"{name} hat {meant} nicht in der Trophäenliste."
                 return f"{name} hat kein Spiel mit „{game[:60]}“ in der Trophäenliste."
-            title = next(t for t in titles if t["name"] == hit[0])
+            # Mehrere Fassungen: die, in der man am weitesten ist
+            title = max(hits, key=lambda t: t.get("progress") or 0)
         else:
             cur = self.current_game() or {}
             if not cur.get("np_id"):
@@ -1001,6 +1040,41 @@ class PSNCommunity:
         hit = matching.best_match(query, names, 70) if query.strip() else None
         return [t for t in titles if t["name"] == hit[0]] if hit else []
 
+    async def _lookup(self, query: str, titles: list[dict]) -> tuple[list[dict], str | None]:
+        """Wie ``_find``, aber mit der Spieledatenbank: (Einträge, gemeintes Spiel).
+
+        Ist die Eingabe genau ein Spiel der Liste, reicht die Liste. Sonst sagt IGDB,
+        welches Spiel gemeint ist ("skyrim" = "The Elder Scrolls V: Skyrim",
+        "need for speed 2015" = "Need for Speed" von 2015), und gesucht wird genau
+        das. Steht es in keiner Liste, gibt es keinen Treffer statt eines ähnlich
+        klingenden Spiels ("fortnite" ist nicht "Drake's Fortune"); das gemeinte
+        Spiel kommt dann für die Antwort mit zurück. Ohne IGDB: wie ``_find``."""
+        local = self._find(query, titles)
+        text, _ = igdb.year_of(query)
+        if local and igdb.list_key(local[0]["name"]) == igdb.list_key(text):
+            return local, None
+        try:
+            meant = await self.igdb.meant(query)
+        except Exception as e:                          # nie einen Befehl an IGDB scheitern lassen
+            log.warning("IGDB-Abfrage fehlgeschlagen: %s", e)
+            meant = None
+        if not meant:
+            return local, None
+        hits = [t for t in titles if any(igdb.same_game(n, t.get("name", "")) for n in meant["names"])]
+        if hits:
+            if local and local[0]["np_id"] not in {t["np_id"] for t in hits}:
+                log.info("Spielsuche: „%s“ ist laut IGDB %s, nicht %s.", query, meant["name"], local[0]["name"])
+            return hits, meant["name"]
+        if local:
+            from rapidfuzz import fuzz
+            # Anders geschrieben (deutscher Listenname, Zusatz) oder ein ganz anderes Spiel?
+            lk, nums = igdb.list_key(local[0]["name"]), igdb.numbers(local[0]["name"])
+            if any(fuzz.ratio(lk, igdb.list_key(n)) >= 70 and igdb.numbers(n) == nums for n in meant["names"]):
+                return local, None
+            log.info("Spielsuche: „%s“ ist laut IGDB %s – nicht in der Liste, %s verworfen.",
+                     query, meant["name"], local[0]["name"])
+        return [], meant["name"]
+
     def _split_who(self, arg: str) -> tuple[str, str]:
         """``@Zuschauer Rest`` -> (Zuschauer, Rest); sonst ("", arg)."""
         if arg.startswith("@"):
@@ -1019,25 +1093,63 @@ class PSNCommunity:
         return f"🏆 Erste Platin von {name}: {p['name']} am {de_day(p['at'])}{rate}."
 
     async def cmd_hatplat(self, arg: str, event: dict) -> str:
-        if not arg:
-            return "So geht's: !hatplat <Spiel>"
+        return await self._who_has(arg, "hatplat", lambda t: bool(t["earned"].get("platinum")))
+
+    async def cmd_hat100(self, arg: str, event: dict) -> str:
+        # PSN rechnet den Fortschritt über alle Trophäen-Gruppen, DLCs eingeschlossen.
+        return await self._who_has(arg, "hat100%", lambda t: (t.get("progress") or 0) >= 100)
+
+    async def _who_has(self, arg: str, cmd: str, done: Callable[[dict], bool]) -> str:
+        """Wer aus der Community das Spiel geschafft hat (Platin oder 100 %), aus den Archiven.
+        Fassungen (PS3, PS4, Remastered …) haben eigene Trophäenlisten und werden getrennt
+        gezählt; eine Plattform in der Eingabe („uncharted 3 ps3“) wählt eine davon aus."""
+        want, query = split_word(arg, PLATFORM_ARGS)
+        if not query:                               # „!hatplat ps4“ meint wohl kein Spiel namens PS4
+            want, query = None, arg.strip()
+        if not query:
+            return f"So geht's: !{cmd} <Spiel> [PS3|PS4|PS5|Vita]"
+        plat = cmd == "hatplat"
         pool: list[tuple[dict, dict]] = []          # (Verknüpfung, Spiel)
         for link in self.store.links.values():
             pool += [(link, t) for t in self.archive.get(link["account_id"]).titles]
         if not pool:
             return "Tally kennt die Spielelisten der Community noch nicht. Versuch es später nochmal."
-        hits = self._find(arg, [t for _, t in pool])
+        hits, meant = await self._lookup(query, [t for _, t in pool])
         if not hits:
-            return f"Niemand aus der Community hat ein Spiel mit „{arg[:60]}“ gespielt."
-        game, ids = hits[0]["name"], {t["np_id"] for t in hits}
-        plat = sorted({l.get("twitch") or l["online_id"] for l, t in pool
-                       if t["np_id"] in ids and t["earned"].get("platinum")}, key=str.lower)
-        played = {l["account_id"] for l, t in pool if t["np_id"] in ids}
-        if not plat:
-            return (f"🏆 {game} hat noch niemand aus der Community platiniert "
-                    f"({plural(len(played), 'Zuschauer hat', 'Zuschauer haben')} es gespielt).")
-        return (f"🏆 {game} platiniert: " + ", ".join(plat)
-                + f" ({fmt(len(plat))} von {plural(len(played), 'Spieler', 'Spielern')} aus der Community)")
+            if meant:
+                return f"Niemand aus der Community hat {meant} gespielt."
+            return f"Niemand aus der Community hat ein Spiel mit „{query[:60]}“ gespielt."
+        bases = {version_base(t["name"]) for t in hits}
+        group = [(l, t) for l, t in pool if version_base(t["name"]) in bases]
+        game = min((t["name"] for _, t in group), key=len)
+        versions: dict[str, list[tuple[dict, dict]]] = {}
+        for l, t in group:
+            versions.setdefault(version_label(t), []).append((l, t))
+        icon, verb = ("🏆", "platiniert") if plat else ("💯", "auf 100 % gebracht")
+        if want:
+            versions = {k: v for k, v in versions.items() if any(want in psn.platforms(t["platform"]) for _, t in v)}
+            if not versions:
+                return (f"{icon} {game} hat aus der Community noch niemand auf {PLATFORM_NAME.get(want, want)} "
+                        f"gespielt, nur auf " + ", ".join(sorted({version_label(t) for _, t in group})) + ".")
+
+        def tally(rows: list[tuple[dict, dict]]) -> tuple[list[str], int]:
+            who = sorted({l.get("twitch") or l["online_id"] for l, t in rows if done(t)}, key=str.lower)
+            return who, len({l["account_id"] for l, _ in rows})
+
+        if len(versions) == 1:
+            label, rows = next(iter(versions.items()))
+            who, played = tally(rows)
+            if not who:
+                return (f"{icon} {game} ({label}) hat noch niemand aus der Community {verb} "
+                        f"({plural(played, 'Zuschauer hat', 'Zuschauer haben')} es gespielt).")
+            return (f"{icon} {game} ({label}) {'platiniert' if plat else 'auf 100 %'}: " + ", ".join(who)
+                    + f" ({fmt(len(who))} von {plural(played, 'Spieler', 'Spielern')} aus der Community)")
+        parts = []
+        for label in sorted(versions, key=version_order):
+            who, played = tally(versions[label])
+            parts.append(f"{label}: " + (", ".join(who) + f" ({fmt(len(who))} von {fmt(played)})" if who
+                                         else f"noch niemand ({fmt(played)} gespielt)"))
+        return f"{icon} {game} {'platiniert' if plat else 'auf 100 %'} · " + " · ".join(parts)
 
     async def cmd_dauer(self, arg: str, event: dict) -> str:
         """Echte Platin-Zeiten der Community: von der ersten Trophäe bis zur Platin,
@@ -1048,8 +1160,10 @@ class PSNCommunity:
         if not pool:
             return "Tally kennt die Spielelisten der Community noch nicht. Versuch es später nochmal."
         if arg.strip():
-            hits = self._find(arg, [t for _, t in pool])
+            hits, meant = await self._lookup(arg, [t for _, t in pool])
             if not hits:
+                if meant:
+                    return f"Niemand aus der Community hat {meant} gespielt."
                 return f"Niemand aus der Community hat ein Spiel mit „{arg[:60]}“ gespielt."
             game, ids = hits[0]["name"], {t["np_id"] for t in hits}
         else:
@@ -1380,8 +1494,10 @@ class PSNCommunity:
         if not game:
             return "So geht's: !platdatum <Spiel>"
         acc, name, _ = await self._resolve(who, event)
-        hits = self._find(game, await self.titles(acc))
+        hits, meant = await self._lookup(game, await self.titles(acc))
         if not hits:
+            if meant:
+                return f"{name} hat {meant} nicht in der Trophäenliste."
             return f"{name} hat kein Spiel mit „{game[:60]}“ in der Trophäenliste."
         t = next((h for h in hits if h["earned"].get("platinum")), None)
         if not t:
@@ -1430,12 +1546,15 @@ class PSNCommunity:
             if self.streamer_account and self.streamer_titles():
                 pools.append(("streamer", self.streamer_titles()))
             pools += [(l["account_id"], self.archive.get(l["account_id"]).titles) for l in self.store.links.values()]
+            meant = None
             for acc, titles in pools:
-                hits = self._find(game, titles)
+                hits, meant = await self._lookup(game, titles)
                 if hits:
                     holder, title = acc, max(hits, key=lambda t: total(t["defined"]))
                     break
             if not title:
+                if meant:
+                    return f"{meant} kennt Tally aus keiner Trophäenliste der Community."
                 return f"Das Spiel „{game[:60]}“ kennt Tally aus keiner Trophäenliste der Community."
             if holder == "streamer":
                 holder = await self.streamer_account()

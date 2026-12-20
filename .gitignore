@@ -56,6 +56,9 @@ birthdays.json.tmp
 psn_links.json
 psn_links.json.tmp
 psn_archive/
+# Zwischenspeicher der Spieledatenbank IGDB
+igdb_cache.json
+igdb_cache.json.tmp
 games.json
 gamelist_backups/
 

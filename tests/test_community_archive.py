@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from conftest import run
 
-from votebot import community, psn, psnarchive
+from votebot import community, matching, psn, psnarchive
 from votebot.community import LinkStore, PSNCommunity, duration, period_start
 
 NOW = datetime.now().replace(microsecond=0)
@@ -254,8 +254,32 @@ def test_title_list_commands(linked):
 
 def test_community_wide_commands(linked):
     out = ask(linked, "!hatplat elden")
-    assert "Elden Ring platiniert: Lena, Zuschauer" in out
+    assert "Elden Ring (PS5) platiniert: Lena, Zuschauer" in out
     assert "noch niemand" in ask(linked, "!hatplat hollow knight")
+    # 100 % zählt alle Trophäen mit (auch DLC): Lena hat die Platin, aber nicht alles
+    assert "Elden Ring (PS5) auf 100 %: Zuschauer (1 von 2 Spielern" in ask(linked, "!hat100% elden")
+    assert "noch niemand aus der Community auf 100 %" in ask(linked, "!hat100 god of war")
+    assert "So geht's: !hat100% <Spiel>" in ask(linked, "!hat100%")
+
+
+def test_who_has_splits_versions(linked):
+    """PS3-Fassung und PS4-Remaster haben eigene Trophäenlisten: getrennt zählen,
+    eine Plattform in der Eingabe wählt eine Fassung aus."""
+    def add(acc, np_id, name, platform, progress, plat):
+        linked.archive.get(acc).titles.append(
+            {"np_id": np_id, "name": name, "platform": platform, "progress": progress,
+             "earned": {"platinum": int(plat)}, "defined": {"platinum": 1}})
+    add("1001", "NP_U3", "Uncharted 3: Drake's Deception™", "PS3", 100, True)
+    add("1001", "NP_U3R", "Uncharted 3: Drake's Deception™ Remastered", "PS4", 60, False)
+    add("1002", "NP_U3R", "Uncharted 3: Drake's Deception™ Remastered", "PS4", 100, True)
+    out = ask(linked, "!hat100% uncharted 3")
+    assert out == ("💯 Uncharted 3: Drake's Deception™ auf 100 % · PS3: Zuschauer (1 von 1) "
+                   "· PS4 Remastered: Lena (1 von 2)")
+    out = ask(linked, "!hatplat uncharted 3 ps4")
+    assert out == ("🏆 Uncharted 3: Drake's Deception™ (PS4 Remastered) platiniert: Lena "
+                   "(1 von 2 Spielern aus der Community)")
+    out = ask(linked, "!hatplat uncharted 3 ps5")
+    assert "noch niemand auf PS5 gespielt, nur auf PS3, PS4 Remastered" in out
     assert "2 Zuschauer" in ask(linked, "!community") and "🏆 4 Platins" in ask(linked, "!community")
     out = ask(linked, "!psnrang")
     assert "Platins Platz 1" in out and "Level Platz 2" in out
@@ -431,3 +455,44 @@ def test_tick_does_not_slow_down_the_allowed_rate():
         m.linked_extras = lambda n=extras: [object()] * n
         assert psn.BUDGET_WINDOW / m.tick() >= m.capacity()          # Takt schafft die erlaubte Menge
         assert m.tick() >= psnarchive.MIN_TICK
+
+
+def test_game_database_decides_which_game(linked):
+    """IGDB sagt, welches Spiel gemeint ist: kein ähnlich klingendes mehr, Zweitnamen
+    und Jahreszahlen werden verstanden; ohne IGDB sucht Tally wie vorher."""
+    def add(acc, np_id, name, platform, plat=True):
+        linked.archive.get(acc).titles.append(
+            {"np_id": np_id, "name": name, "platform": platform, "progress": 100 if plat else 10,
+             "earned": {"platinum": int(plat)}, "defined": {"platinum": 1}})
+    add("1001", "NP_U1", "Uncharted: Drake's Fortune™", "PS3")
+    add("1001", "NP_SK", "Skyrim", "PS3")
+    add("1002", "NP_NFS", "Need for Speed™", "PS4")
+    add("1001", "NP_FN4", "Fortnite", "PS4")
+    add("1002", "NP_FN5", "FORTNITE™", "PS5")
+    answers = {
+        "fortnite": [{"name": "Fortnite", "names": ["Fortnite"], "year": 2017, "popularity": 1000}],
+        "the elder scrolls v skyrim": [{"name": "The Elder Scrolls V: Skyrim", "year": 2011, "popularity": 2000,
+                                        "names": ["The Elder Scrolls V: Skyrim", "Skyrim", "TES5"]}],
+        "need for speed": [{"name": "Need for Speed", "names": ["Need for Speed"], "year": 2015, "popularity": 300},
+                           {"name": "Need for Speed Heat", "names": ["Need for Speed Heat"], "year": 2019,
+                            "popularity": 400}],
+        "fortnight": [{"name": "Fortnite", "names": ["Fortnite"], "year": 2017, "popularity": 1000}],
+    }
+
+    async def search(q):
+        return answers.get(matching.normalize(q), [])
+    linked.igdb.search = search
+    # Fortnite von zwei Zuschauern, unterschiedlich geschrieben und auf PS4/PS5: beide zählen
+    out = ask(linked, "!hatplat fortnite")
+    assert "PS4: Zuschauer" in out and "PS5: Lena" in out
+    assert "Skyrim (PS3) platiniert: Zuschauer" in ask(linked, "!hatplat The Elder Scrolls V: Skyrim")
+    assert "Need for Speed™ (PS4) platiniert: Lena" in ask(linked, "!hatplat need for speed 2015")
+    # Gemeintes Spiel nicht in der Liste: kein „Drake's Fortune“ mehr
+    linked.archive.get("1001").titles = [t for t in linked.archive.get("1001").titles if "ortnite" not in t["name"].lower()]
+    linked.archive.get("1002").titles = [t for t in linked.archive.get("1002").titles if "ORTNITE" not in t["name"]]
+    assert ask(linked, "!hatplat fortnight") == "Niemand aus der Community hat Fortnite gespielt."
+
+    async def down(q):
+        return None
+    linked.igdb.search = down                    # IGDB nicht erreichbar: alte Suche
+    assert "Skyrim (PS3) platiniert" in ask(linked, "!hatplat skyrim")
