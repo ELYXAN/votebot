@@ -693,3 +693,16 @@ function syncThemePicker() {
 syncThemeSwitch();
 document.addEventListener("DOMContentLoaded", syncThemePicker);
 syncThemePicker();
+
+// Mac: Tastenkürzel mit ⌘ statt Strg anzeigen (z. B. bei der PSN-Anmeldung)
+function macShortcuts() {
+  if (!/Mac/i.test(navigator.platform || navigator.userAgent)) return;
+  document.querySelectorAll("kbd").forEach(k => {
+    if (/^(Strg|Ctrl)$/.test(k.textContent.trim())) k.textContent = "⌘";
+  });
+  document.querySelectorAll("[placeholder]").forEach(el => {
+    const p = el.getAttribute("placeholder");
+    if (/\b(Strg|Ctrl)\+/.test(p)) el.setAttribute("placeholder", p.replace(/\b(Strg|Ctrl)\+/g, "⌘"));
+  });
+}
+document.addEventListener("DOMContentLoaded", () => { macShortcuts(); setTimeout(macShortcuts, 800); });
