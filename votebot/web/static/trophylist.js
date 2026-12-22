@@ -328,20 +328,16 @@ function renderTrophylistGuide(g) {
   const box = $("tl-guide"), gd = g.guide, t = g.title;
   box.classList.toggle("hidden", !gd || !!g.loading);
   if (!gd || g.loading) return;
-  const range = (p) => p.low && p.high && p.low !== p.high ? `Guides ${tlHalf(p.low)}–${tlHalf(p.high)}` : "";
-  const line = (label, p, cls = "") => `<div class="tl-gl${cls}"><span class="tl-gl-k">${esc(label)}</span>${tlDiff(p.difficulty) || "<span></span>"}${tlHrs(p.hours) || "<span></span>"}${tlRunsTag(p.runs) || "<span></span>"}
-    <span class="tl-gl-v">${esc(range(p))}</span></div>`;
-  let html = line(t.defined.platinum ? "Platin" : "100 %", gd.plat);
+  // Je Teil eine Karte: Name oben, darunter nur die Plaketten (Schwierigkeit, Dauer, Durchgänge)
+  const card = (label, tags, cls = "") => tags ? `<div class="tl-gcard${cls}"><span class="tl-gcard-k" title="${esc(label)}">${esc(label)}</span><span class="tl-tags">${tags}</span></div>` : "";
+  const tags = (p) => tlDiff(p.difficulty) + tlHrs(p.hours) + tlRunsTag(p.runs);
+  let html = card(t.defined.platinum ? "Platin" : "100 %", tags(gd.plat), " main");
   if (gd.full && t.defined.platinum) {
-    html += `<div class="tl-gl tl-gl-full"><span class="tl-gl-k">100 %</span>${tlDiff(gd.full.difficulty, "Schwerster Teil laut Guides")}${tlHrs(gd.full.hours, "Dauer mit allen DLCs laut Guides") || "<span></span>"}<span></span>
-      <span class="tl-gl-v">mit allen DLCs</span></div>`;
-    html += gd.dlcs.map(d => line(d.name, d, " tl-gl-dlc")).join("");
-  } else if (!gd.dlcs.length && Object.keys(g.groups || {}).length > 1) {
-    html += '<div class="tl-gl tl-gl-dlc"><span class="tl-gl-k">DLCs</span><span></span><span></span><span></span><span class="tl-gl-v">Für die DLCs gibt es noch keinen Guide.</span></div>';
+    html += card("100 % mit DLCs", tlDiff(gd.full.difficulty, "Schwerster Teil laut Guides") + tlHrs(gd.full.hours, "Dauer mit allen DLCs laut Guides"), " full");
+    html += gd.dlcs.map(d => card(d.name, tags(d), " dlc")).join("");
   }
-  const n = gd.plat.count;
-  html += `<div class="tl-gl-src">Laut ${n} ${n === 1 ? "Trophäen-Guide" : "Trophäen-Guides"} (PSNProfiles, PowerPyx u. a. via PSNP+)</div>`;
   box.innerHTML = html;
+  box.classList.toggle("hidden", !html);
 }
 
 const TL_SORTS = {

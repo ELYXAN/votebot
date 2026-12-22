@@ -62,6 +62,7 @@ window.TALLY_EN = {
 "1. Verbindung zu OBS": "1. Connection to OBS",
 "10 Minuten nach dem Streamende stoppt Tally Bot und Trophy-Tracker. Geht der Stream vorher wieder live (z. B. nach einem Absturz), läuft alles weiter.": "10 minutes after the stream ends Tally stops the bot and the Trophy Tracker. If the stream goes live again before that (e.g. after a crash), everything keeps running.",
 "100 % laut Guides": "100 % according to guides",
+"100 % mit DLCs": "100% with DLCs",
 "100 % mit allen DLCs laut Guides": "100 % with all DLCs according to guides",
 "12 Monate": "12 months",
 "2. Spalten zuordnen": "2. Map columns",
