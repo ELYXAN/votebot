@@ -1,0 +1,469 @@
+// Trophäenliste: alle Spiele und Trophäen eines PSN-Kontos zum Nachschlagen.
+// Nutzt die Bausteine aus tracker.js (trCup, trImg, trRate, trWhen, …); app.js ruft
+// trophylistViewChanged() beim Bereichswechsel. Adresse: #trophylist = Spieleliste,
+// #trophylist/NPWR… = Trophäen dieses Spiels als eigene Seite.
+
+let _tli = null;                 // Spieleliste + Gesamtstand (/api/trophylist/titles)
+let _tliGame = null;             // gewähltes Spiel (/api/trophylist/game)
+let _tliInView = false;
+let _tliBusy = false;
+let _tliAcc = localStorage.getItem("tally-tl-account") || "";
+let _tliSel = localStorage.getItem("tally-tl-game") || "";
+let _tliStatus = "";
+let _tliPlat = "";
+let _tliFilter = "open";
+let _tliGameSort = localStorage.getItem("tally-tl-game-sort") || "recent";
+let _tliSort = localStorage.getItem("tally-tl-sort") || "game";
+let _tliListKey = "";
+let _tliReq = 0;
+let _tliGuides = {};             // np_id -> Schwierigkeit/Dauer laut Guides (/api/trophylist/guides)
+let _tliRoute = "";              // NP-ID aus der Adresse, "" = Spieleliste
+let _tliListScroll = 0;          // Scrollstand der Spieleliste (fürs Zurück)
+const _tliReveal = new Set();    // aufgedeckte versteckte Trophäen ("np_id:id")
+let _tliRevealAll = localStorage.getItem("tally-tl-reveal") === "1";   // alle versteckten aufdecken (gemerkt)
+
+const tlSum = (o) => TR_TYPES.reduce((n, k) => n + (Number((o || {})[k]) || 0), 0);
+const tlQuery = (o) => Object.entries(o).filter(([, v]) => v !== "" && v != null && v !== false)
+  .map(([k, v]) => `${k}=${encodeURIComponent(v === true ? 1 : v)}`).join("&");
+const tlNum = (n) => Number(n || 0).toLocaleString("de-DE");
+
+function trophylistViewChanged(name, pane) {
+  const inView = name === "trophylist";
+  const wasIn = _tliInView;
+  _tliInView = inView;
+  if (!inView) return;
+  _tliRoute = /^NPWR\d{5}_\d{2}$/i.test(pane || "") ? pane.toUpperCase() : "";
+  if (!wasIn || !_tli) loadTrophylist();
+  else tlApplyRoute();
+}
+
+// Liste oder Spiel zeigen, je nach Adresse
+function tlApplyRoute(fresh = false) {
+  const t = _tliRoute && ((_tli && _tli.titles) || []).find(x => x.np_id === _tliRoute);
+  const detail = !!t;
+  const wasDetail = !$("tl-detail").classList.contains("hidden");
+  $("tl-overview").classList.toggle("hidden", detail);
+  $("tl-detail").classList.toggle("hidden", !detail);
+  if (detail) {
+    if (!wasDetail) scrollTo({ top: 0 });
+    if (fresh || !_tliGame || _tliGame.np_id !== t.np_id || _tliGame.error) openTrophylistGame(t, fresh);
+    else renderTrophylistGame();
+  } else {
+    if (_tliRoute && _tli) {   // Spiel gibt es in diesem Konto nicht (mehr)
+      _tliRoute = "";
+      history.replaceState(null, "", "#trophylist");
+    }
+    if (wasDetail) requestAnimationFrame(() => scrollTo({ top: _tliListScroll }));
+  }
+}
+
+async function loadTrophylist(fresh = false) {
+  if (_tliBusy) return;
+  _tliBusy = true;
+  showMsg("msg-tl", "", "info");
+  try {
+    let linked = _tr ? _tr.linked : null;
+    if (linked === null) { try { _tr = await api("/api/tracker"); linked = _tr.linked; } catch (e) { linked = true; } }
+    $("tl-empty").innerHTML = linked ? "" : 'Tally ist noch nicht bei PSN angemeldet. Im <a href="#tracker/account">Trophy-Tracker unter „PSN-Konto“</a> in drei kurzen Schritten verbinden, dann erscheinen hier alle deine Spiele.';
+    $("tl-empty").classList.toggle("hidden", !!linked);
+    $("tl-main").classList.toggle("hidden", !linked);
+    if (!linked) return;
+    if (!_tli) $("tl-games").innerHTML = '<div class="li-empty tr-loading"><span class="tr-spin" aria-hidden="true"></span>Lade die Spiele von PSN …</div>';
+    try {
+      _tli = await api("/api/trophylist/titles?" + tlQuery({ online_id: _tliAcc, fresh }));
+    } catch (e) {
+      if (!_tli) $("tl-games").innerHTML = "";
+      showMsg("msg-tl", e.message, "err");
+      return;
+    }
+    renderTrophylist();
+    tlApplyRoute(fresh);
+    loadTrophylistGuides();
+  } finally { _tliBusy = false; }
+}
+
+// Guide-Werte kommen getrennt, weil das Nachschlagen bei großen Listen einige Sekunden dauert.
+async function loadTrophylistGuides() {
+  const acc = _tliAcc;
+  try {
+    const r = await api("/api/trophylist/guides?" + tlQuery({ online_id: acc }));
+    if (acc !== _tliAcc) return;
+    _tliGuides = r.guides || {};
+  } catch (e) { return; }
+  renderTrophylistGames();
+}
+
+// --- Guide-Werte -------------------------------------------------------------
+const tlHalf = (v) => (Math.round(v * 2) / 2).toLocaleString("de-DE");
+// Kurzformen: „6/10“ und „80h“, farbig nach Stufe (leicht → brutal)
+const tlLevel = (v, steps) => ["easy", "mid", "hard", "brutal"][steps.filter(x => v > x).length];
+function tlDiff(d, title) {
+  if (!d) return "";
+  return `<span class="tl-diff d-${tlLevel(d, [3, 5, 7])}" title="${esc(title || "Schwierigkeit laut Guides (1–10)")}">${tlHalf(d)}/10</span>`;
+}
+function tlHrs(h, title) {
+  if (!h) return "";
+  return `<span class="tl-diff d-${tlLevel(h, [15, 40, 100])}" title="${esc(title || "Dauer laut Guides")}">${h < 1 ? "<1" : Math.round(h)}h</span>`;
+}
+function tlRunsTag(n) {
+  if (!n) return "";
+  return `<span class="tl-diff d-${tlLevel(n, [1, 2, 3])}" title="${tlRuns(n)} laut Guides">${n}×</span>`;
+}
+function tlRuns(n) { return n ? `${n} ${n === 1 ? "Durchgang" : "Durchgänge"}` : ""; }
+// Hinter dem Spielnamen: Schwierigkeit, Dauer und Durchgänge der Platin (ohne Platin: 100 %)
+// laut Guides. 100 % mit DLCs steht ausführlich auf der Seite des Spiels.
+function tlGuideTags(t, g) {
+  if (!g) return "";
+  const p = g.plat;
+  const out = tlDiff(p.difficulty) + tlHrs(p.hours) + tlRunsTag(p.runs);
+  return out ? `<span class="tl-tags" title="${t.defined.platinum ? "Platin" : "100 %"} laut Guides">${out}</span>` : "";
+}
+
+async function trophylistRefresh() {
+  // Auf der Seite eines Spiels nur dieses Spiel neu laden (1 PSN-Anfrage)
+  const t = !$("tl-detail").classList.contains("hidden") && _tliGame && _tliGame.title;
+  if (t) return openTrophylistGame(t, true);
+  await loadTrophylist(true);
+}
+
+// --- Konto ------------------------------------------------------------------
+$("tl-account-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  tlSetAccount(($("tl-account").value || "").trim());
+});
+$("tl-account-own").addEventListener("click", () => tlSetAccount(""));
+
+function tlSetAccount(id) {
+  _tliAcc = id;
+  localStorage.setItem("tally-tl-account", id);
+  _tli = null; _tliGame = null; _tliListKey = ""; _tliShowAll = false;
+  $("tl-account").value = "";
+  $("tl-games").innerHTML = "";
+  if (location.hash !== "#trophylist") location.hash = "trophylist";
+  loadTrophylist();
+}
+
+// --- Gesamtstand und Spieleliste ---------------------------------------------
+function renderTrophylist() {
+  const d = _tli || {};
+  const s = d.summary || {};
+  setText("tl-account-name", d.own ? (d.online_id || "Dein Konto") : `${d.online_id} (anderes Konto)`);
+  $("tl-account-own").classList.toggle("hidden", !!d.own);
+  const pct = s.count ? Math.floor(100 * s.earned_count / s.count) : 0;
+  setText("tl-earned", tlNum(s.earned_count));
+  setText("tl-total", ` / ${tlNum(s.count)} Trophäen`);
+  setText("tl-pct", `${pct} %`);
+  $("tl-fill").style.width = pct + "%";
+  $("tl-types").innerHTML = TR_TYPES.filter(k => (s.defined || {})[k]).map(k =>
+    `<span class="tr-type">${trCup(k)}<b>${tlNum(s.earned[k])}</b><small>/ ${tlNum(s.defined[k])}</small></span>`).join("");
+  const stat = (n, label) => `<div class="tl-stat"><b>${tlNum(n)}</b><span>${label}</span></div>`;
+  $("tl-stats").innerHTML = stat(s.games, s.games === 1 ? "Spiel" : "Spiele") +
+    stat(s.complete, "auf 100 %") + stat(s.open, s.open === 1 ? "Trophäe offen" : "Trophäen offen");
+  renderTrophylistGames();
+}
+
+// Ohne Guide-Wert ans Ende
+const tlByGuide = (pick) => (a, b) => {
+  const x = pick(_tliGuides[a.np_id]), y = pick(_tliGuides[b.np_id]);
+  if (!x || !y) return (!x) - (!y) || a.name.localeCompare(b.name, "de");
+  return x - y || a.name.localeCompare(b.name, "de");
+};
+const TL_GAME_SORTS = {
+  recent: null,   // Reihenfolge von PSN: zuletzt gespielt zuerst
+  easy: tlByGuide(g => g && g.plat.difficulty),
+  short: tlByGuide(g => g && g.plat.hours),
+  close: (a, b) => (b.progress < 100) - (a.progress < 100) || b.progress - a.progress || tlOpen(a) - tlOpen(b),
+  open: (a, b) => tlOpen(b) - tlOpen(a) || a.name.localeCompare(b.name, "de"),
+  name: (a, b) => a.name.localeCompare(b.name, "de", { sensitivity: "base" }),
+};
+const tlOpen = (t) => tlSum(t.defined) - tlSum(t.earned);
+
+function tlGames() {
+  const q = ($("tl-game-search").value || "").trim().toLowerCase();
+  const list = ((_tli && _tli.titles) || []).filter(t =>
+    (!_tliPlat || String(t.platform).split(",").includes(_tliPlat)) &&
+    (!q || t.name.toLowerCase().includes(q)) &&
+    (_tliStatus === "open" ? t.progress < 100
+      : _tliStatus === "done" ? t.progress >= 100
+      : _tliStatus === "noplat" ? (t.defined.platinum && !t.earned.platinum) : true));
+  const sort = TL_GAME_SORTS[_tliGameSort];
+  return sort ? list.slice().sort(sort) : list;
+}
+
+let _tliShowAll = false;
+const TL_PAGE = 60;              // so viele Spiele zeigt die Liste, Rest über „Alle anzeigen“
+function renderTrophylistGames() {
+  if (!_tli) return;
+  const all = _tli.titles || [], list = tlGames();
+  const nAll = all.length, nList = list.length;
+  setText("tl-games-count", nList === nAll ? `${nAll} ${nAll === 1 ? "Spiel" : "Spiele"}`
+                                          : `${nList} von ${nAll} ${nAll === 1 ? "Spiel" : "Spielen"}`);
+  const tracked = _tr && _tr.title && _tr.title.np_id;
+  const limit = _tliShowAll ? list.length : TL_PAGE;
+  const rows = list.slice(0, limit).map(t => {
+    const got = tlSum(t.earned), total = tlSum(t.defined);
+    const pct = Math.max(0, Math.min(100, Math.round(Number(t.progress) || 0)));
+    const icon = trImg(t.icon);
+    const last = t.last_updated ? new Date(t.last_updated).toLocaleDateString("de-DE") : "";
+    const types = TR_TYPES.map(k => !t.defined[k] ? "<span></span>" :   // feste Spalten je Typ
+      `<span class="tl-gt${t.earned[k] >= t.defined[k] ? " full" : ""}">${trCup(k)}<b>${t.earned[k] || 0}</b><small>/${t.defined[k]}</small></span>`).join("");
+    const tag = t.np_id === tracked && _tli.own ? '<span class="li-tag">Im Tracker</span>' : "";
+    return `<div class="li tr-title tl-title${t.np_id === _tliSel ? " next" : ""}" data-np="${esc(t.np_id)}" tabindex="0" role="link">
+      <span class="li-lead tr-gicon"${icon ? ` style="--bg:url('${esc(encodeURI(icon).replace(/'/g, "%27"))}')"` : ""}>${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+      <span class="li-main"><span class="tl-name-row"><b>${esc(t.name)}</b>${tlGuideTags(t, _tliGuides[t.np_id])}</span><small>${esc(trPlatLabel(t.platform))}${last ? ` · zuletzt ${esc(last)}` : ""}${got < total ? ` · ${total - got} offen` : ""}</small></span>
+      <span class="tl-g-prog" title="${got} / ${total} Trophäen · ${pct} % abgeschlossen">
+        <span class="tl-g-head"><b class="tl-g-pct${t.earned.platinum ? " plat" : ""}">${t.earned.platinum ? trCup("platinum") : ""}${pct} %</b><small>${got} / ${total}</small></span>
+        <span class="tr-group-bar"><span style="width:${pct}%"></span></span></span>
+      <span class="tl-g-types">${types}</span>
+      <span class="li-act">${tag}<svg class="ic tl-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+    </div>`;
+  }).join("");
+  const more = list.length > limit ? `<button class="li-more" id="tl-more">Alle ${list.length} anzeigen</button>` : "";
+  $("tl-games").innerHTML = rows ? rows + more
+    : `<div class="li-empty">${all.length ? "Kein Spiel passt zum Filter." : "In dieser Liste sind noch keine Spiele."}</div>`;
+}
+
+$("tl-games").addEventListener("click", (ev) => {
+  if (ev.target.closest("#tl-more")) { _tliShowAll = true; return renderTrophylistGames(); }
+  const row = ev.target.closest(".tl-title");
+  if (!row) return;
+  _tliListScroll = scrollY;
+  location.hash = `trophylist/${row.dataset.np}`;
+});
+$("btn-tl-back").addEventListener("click", () => { location.hash = "trophylist"; });
+$("tl-games").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && ev.target.closest(".tl-title")) ev.target.click();
+});
+$("tl-game-search").addEventListener("input", renderTrophylistGames);
+$("tl-game-sort").value = _tliGameSort in TL_GAME_SORTS ? _tliGameSort : "recent";
+$("tl-game-sort").addEventListener("change", (ev) => {
+  _tliGameSort = ev.target.value;
+  localStorage.setItem("tally-tl-game-sort", _tliGameSort);
+  renderTrophylistGames();
+});
+for (const [id, attr, set] of [["tl-status", "s", (v) => { _tliStatus = v; }], ["tl-plat", "p", (v) => { _tliPlat = v; }]]) {
+  $(id).addEventListener("click", (ev) => {
+    const b = ev.target.closest(`button[data-${attr}]`);
+    if (!b) return;
+    set(b.dataset[attr]);
+    $(id).querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+    renderTrophylistGames();
+  });
+}
+
+// --- Ein Spiel ---------------------------------------------------------------
+async function openTrophylistGame(t, fresh = false) {
+  _tliSel = t.np_id;
+  localStorage.setItem("tally-tl-game", t.np_id);
+  $("tl-games").querySelectorAll(".tl-title").forEach(r => r.classList.toggle("next", r.dataset.np === t.np_id));
+  setText("tl-detail-account", _tli && _tli.online_id ? `Konto: ${_tli.online_id}` : "");
+  const req = ++_tliReq;
+  if (!_tliGame || _tliGame.np_id !== t.np_id) {
+    if (_tliGame) $("tl-search").value = "";
+    _tliGame = { np_id: t.np_id, title: t, loading: true };
+    renderTrophylistGame();
+  }
+  try {
+    const g = await api("/api/trophylist/game?" + tlQuery({ np_id: t.np_id, service: t.service, platform: t.platform,
+                                                             name: t.name, online_id: _tliAcc, fresh }));
+    if (req !== _tliReq) return;
+    _tliGame = { ...g, title: t };
+    // Stand in der Spieleliste gleich mitziehen
+    if (g.summary) {
+      t.earned = { ...g.summary.earned };
+      const n = g.summary.count, e = g.summary.earned_count;
+      if (t.progress < 100 || e < n) t.progress = e >= n ? 100 : Math.min(99, Math.round(100 * e / n));
+      _tliListKey = "";
+    }
+    showMsg("msg-tl-game", "", "info");
+  } catch (e) {
+    if (req !== _tliReq) return;
+    if (_tliGame.loading) _tliGame = { np_id: t.np_id, title: t, error: e.message };
+    else showAlert(e.message);
+  }
+  renderTrophylistGame();
+}
+
+function renderTrophylistGame() {
+  const g = _tliGame;
+  if (!g) return;
+  const t = g.title;
+  const icon = trImg(t.icon), img = $("tl-game-icon");
+  img.onerror = () => { img.onerror = null; img.src = "/static/favicon.svg"; };
+  if (img.getAttribute("src") !== (icon || "/static/favicon.svg")) img.src = icon || "/static/favicon.svg";
+  setText("tl-game-name", t.name);
+  setText("tl-game-plat", trPlatLabel(t.platform));
+  const s = g.summary || { earned_count: tlSum(t.earned), count: tlSum(t.defined), total: t.defined, earned: t.earned };
+  // wie bei PSN gerundet, aber 100 % erst, wenn wirklich alles da ist
+  const pct = !s.count ? 0 : s.earned_count >= s.count ? 100 : Math.min(99, Math.round(100 * s.earned_count / s.count));
+  setText("tl-game-earned", String(s.earned_count));
+  setText("tl-game-total", ` / ${s.count} Trophäen`);
+  setText("tl-game-pct", `${pct} %`);
+  $("tl-game-fill").style.width = pct + "%";
+  $("tl-game-types").innerHTML = TR_TYPES.filter(k => s.total[k]).map(k =>
+    `<span class="tr-type">${trCup(k)}<b>${s.earned[k] || 0}</b><small>/ ${s.total[k]}</small></span>`).join("");
+  const tracked = _tr && _tr.title && _tr.title.np_id === t.np_id;
+  const btn = $("btn-tl-track");
+  btn.classList.toggle("hidden", !(_tli && _tli.own));
+  btn.disabled = !!tracked;
+  btn.textContent = tracked ? "Wird im Tracker verfolgt" : "Im Tracker verfolgen";
+  setText("tl-game-when", g.loaded_at ? `Stand: ${trAgo(g.loaded_at)}` : "");
+
+  renderTrophylistGuide(g);
+  const lost = g.unobtainable || {};
+  const lostTxt = lost.whole ? "Dieses Spiel ist laut PSNP+ komplett nicht mehr erreichbar."
+    : lost.count === 1 ? "1 Trophäe ist laut PSNP+ nicht mehr erreichbar."
+    : lost.count ? `${lost.count} Trophäen sind laut PSNP+ nicht mehr erreichbar.` : "";
+  const platTxt = lost.platin && !lost.whole ? " Die Platin ist damit auch nicht mehr möglich." : "";
+  $("tl-lost").innerHTML = lostTxt ? `<div><span>🚫 ${esc(lostTxt)}${esc(platTxt)}</span>${lost.reason ? ` <span class="tl-reason">(${esc(lost.reason)})</span>` : ""}</div>` : "";
+  $("tl-lost").classList.toggle("hidden", !lostTxt);
+  const shut = g.shutdown;
+  $("tl-shutdown").textContent = shut ? `⚠️ Server-Abschaltung am ${new Date(shut.at * 1000).toLocaleDateString("de-DE")} angekündigt. Online-Trophäen danach nicht mehr erreichbar.` : "";
+  $("tl-shutdown").classList.toggle("hidden", !shut);
+  renderTrophylistTrophies();
+}
+
+// Spielseite: Werte aus den Guides ausführlich (Platin, 100 %, je DLC)
+function renderTrophylistGuide(g) {
+  const box = $("tl-guide"), gd = g.guide, t = g.title;
+  box.classList.toggle("hidden", !gd || !!g.loading);
+  if (!gd || g.loading) return;
+  const range = (p) => p.low && p.high && p.low !== p.high ? `Guides ${tlHalf(p.low)}–${tlHalf(p.high)}` : "";
+  const line = (label, p, cls = "") => `<div class="tl-gl${cls}"><span class="tl-gl-k">${esc(label)}</span>${tlDiff(p.difficulty) || "<span></span>"}${tlHrs(p.hours) || "<span></span>"}${tlRunsTag(p.runs) || "<span></span>"}
+    <span class="tl-gl-v">${esc(range(p))}</span></div>`;
+  let html = line(t.defined.platinum ? "Platin" : "100 %", gd.plat);
+  if (gd.full && t.defined.platinum) {
+    html += `<div class="tl-gl tl-gl-full"><span class="tl-gl-k">100 %</span>${tlDiff(gd.full.difficulty, "Schwerster Teil laut Guides")}${tlHrs(gd.full.hours, "Dauer mit allen DLCs laut Guides") || "<span></span>"}<span></span>
+      <span class="tl-gl-v">mit allen DLCs</span></div>`;
+    html += gd.dlcs.map(d => line(d.name, d, " tl-gl-dlc")).join("");
+  } else if (!gd.dlcs.length && Object.keys(g.groups || {}).length > 1) {
+    html += '<div class="tl-gl tl-gl-dlc"><span class="tl-gl-k">DLCs</span><span></span><span></span><span></span><span class="tl-gl-v">Für die DLCs gibt es noch keinen Guide.</span></div>';
+  }
+  const n = gd.plat.count;
+  html += `<div class="tl-gl-src">Laut ${n} ${n === 1 ? "Trophäen-Guide" : "Trophäen-Guides"} (PSNProfiles, PowerPyx u. a. via PSNP+)</div>`;
+  box.innerHTML = html;
+}
+
+const TL_SORTS = {
+  game: (a, b) => a.id - b.id,
+  rarest: byRate(1),
+  common: byRate(-1),
+  type: (a, b) => (TR_TYPE_RANK[a.type] ?? 9) - (TR_TYPE_RANK[b.type] ?? 9) || a.id - b.id,
+  recent: (a, b) => (b.earned_at || "").localeCompare(a.earned_at || "") || a.id - b.id,
+  name: (a, b) => tlShownName(a).localeCompare(tlShownName(b), "de", { sensitivity: "base" }) || a.id - b.id,
+};
+const tlSecret = (r) => r.hidden && !r.earned && !_tliRevealAll && !_tliReveal.has(`${_tliGame.np_id}:${r.id}`);
+const tlShownName = (r) => tlSecret(r) ? "\uffff" : r.name;
+
+function renderTrophylistTrophies() {
+  const g = _tliGame;
+  if (!g) return;
+  const box = $("tl-list");
+  if (g.loading || g.error) {
+    _tliListKey = "";
+    box.innerHTML = g.error ? `<div class="li-empty">${esc(g.error)}</div>`
+      : '<div class="li-empty tr-loading"><span class="tr-spin" aria-hidden="true"></span>Lade die Trophäen von PSN …</div>';
+    return;
+  }
+  const all = g.trophies || [];
+  const q = ($("tl-search").value || "").trim().toLowerCase();
+  let rows = _tliFilter === "earned" ? all.filter(r => r.earned) : _tliFilter === "open" ? all.filter(r => !r.earned)
+    : _tliFilter === "hidden" ? all.filter(r => r.hidden) : all.slice();
+  if (q) rows = rows.filter(r => (r.name + " " + r.detail).toLowerCase().includes(q) && !tlSecret(r));
+  rows.sort(TL_SORTS[_tliSort] || TL_SORTS.game);
+  const key = JSON.stringify([g.np_id, g.loaded_at, rows.map(r => r.id), [..._tliReveal], _tliRevealAll, _tliFilter, _tliSort]);
+  if (key === _tliListKey) return;
+  _tliListKey = key;
+  // Zähler in den Filtern
+  const nOpen = all.filter(r => !r.earned).length;
+  $("tl-filter").querySelector('[data-f="open"]').textContent = `Offen (${nOpen})`;
+  $("tl-filter").querySelector('[data-f="earned"]').textContent = `Erhalten (${all.length - nOpen})`;
+  const nHidden = all.filter(r => r.hidden).length;
+  $("tl-f-hidden").textContent = `Versteckt (${nHidden})`;
+  $("tl-f-hidden").classList.toggle("hidden", !nHidden && _tliFilter !== "hidden");
+  const nSecret = all.filter(r => r.hidden && !r.earned).length;
+  $("btn-tl-reveal").classList.toggle("hidden", !nSecret);
+  $("btn-tl-reveal").setAttribute("aria-pressed", _tliRevealAll ? "true" : "false");
+  $("btn-tl-reveal").querySelector("span").textContent = _tliRevealAll ? "Wieder verdecken" : "Alle aufdecken";
+
+  const rowHtml = (r) => {
+    const secret = tlSecret(r);
+    const icon = trImg(r.icon);
+    const lead = `<span class="li-lead tr-ticon${r.earned ? "" : " locked"}">${icon && !secret ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.replaceWith(document.createRange().createContextualFragment(trCup('${TR_TYPE[r.type] ? r.type : "bronze"}', false)))">` : trCup(r.type, false)}</span>`;
+    let info = "";
+    if (r.earned) {
+      const manual = r.source === "manual";
+      info = `<span class="tr-when"${manual ? ' title="Im Tracker von Hand abgehakt"' : ""}>${manual ? '<i class="tr-manual">abgehakt</i>' : ""}${esc(trWhen(r.earned_at))}</span>`;
+    } else if (r.lost) {
+      info = '<span class="li-pill tl-lost-pill" title="Laut PSNP+ nicht mehr erreichbar">nicht erreichbar</span>';
+    } else if (r.target && r.progress != null) {
+      info = `<span class="li-pill tr-progress-pill" title="Fortschritt (PS5)">${r.progress} / ${r.target}</span>`;
+    }
+    return `<div class="li tr-row${r.earned ? " got" : ""}${secret ? " secret" : ""}${r.lost && !r.earned ? " lost" : ""}" data-id="${r.id}">
+      ${lead}
+      <span class="li-main"><b>${trCup(r.type)}${esc(secret ? "Versteckte Trophäe" : r.name)}${r.hidden && !secret ? '<span class="tl-hid-tag" title="Versteckte Trophäe">versteckt</span>' : ""}</b><small>${esc(secret ? "Zum Aufdecken anklicken" : r.detail)}</small></span>
+      <span class="li-act tr-act"><span class="tr-c-info">${info}</span><span class="tr-c-rate">${trRate(r.rate)}</span></span>
+    </div>`;
+  };
+  if (!rows.length) {
+    box.innerHTML = `<div class="li-empty">${q ? "Keine Trophäe passt zur Suche." : _tliFilter === "hidden" ? "Dieses Spiel hat keine versteckten Trophäen." : _tliFilter === "earned" ? "Noch keine Trophäe erhalten." : _tliFilter === "open" ? "Alle Trophäen erhalten – Glückwunsch!" : "Keine Trophäen."}</div>`;
+    return;
+  }
+  const groups = g.groups || {};
+  const ids = [...new Set(all.map(r => r.group || "default"))]
+    .sort((a, b) => (a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b, undefined, { numeric: true })));
+  if (ids.length < 2) { box.innerHTML = rows.map(rowHtml).join(""); return; }
+  box.innerHTML = ids.map(gid => {
+    const part = rows.filter(r => (r.group || "default") === gid);
+    if (!part.length) return "";
+    const inGroup = all.filter(r => (r.group || "default") === gid);
+    const got = inGroup.filter(r => r.earned).length;
+    const pct = inGroup.length ? Math.round(100 * got / inGroup.length) : 0;
+    const title = gid === "default" ? "Hauptspiel" : (groups[gid] || `DLC ${gid}`);
+    return `<div class="tr-group-head${gid === "default" ? "" : " dlc"}">
+        <span class="tr-group-name">${gid === "default" ? "" : '<span class="tr-dlc-tag">DLC</span>'}${esc(title)}</span>
+        <span class="tr-group-bar"><span style="width:${pct}%"></span></span>
+        <span class="tr-group-count">${got} / ${inGroup.length}</span>
+      </div>${part.map(rowHtml).join("")}`;
+  }).join("");
+}
+
+$("tl-list").addEventListener("click", (ev) => {
+  const row = ev.target.closest(".tr-row.secret");
+  if (!row || !_tliGame) return;
+  _tliReveal.add(`${_tliGame.np_id}:${row.dataset.id}`);
+  renderTrophylistTrophies();
+});
+$("tl-filter").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-f]");
+  if (!b) return;
+  _tliFilter = b.dataset.f;
+  $("tl-filter").querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+  renderTrophylistTrophies();
+});
+$("btn-tl-reveal").addEventListener("click", () => {
+  _tliRevealAll = !_tliRevealAll;
+  localStorage.setItem("tally-tl-reveal", _tliRevealAll ? "1" : "0");
+  renderTrophylistTrophies();
+});
+$("tl-sort").value = _tliSort in TL_SORTS ? _tliSort : "game";
+$("tl-sort").addEventListener("change", (ev) => {
+  _tliSort = ev.target.value;
+  localStorage.setItem("tally-tl-sort", _tliSort);
+  renderTrophylistTrophies();
+});
+$("tl-search").addEventListener("input", renderTrophylistTrophies);
+
+$("btn-tl-track").addEventListener("click", async () => {
+  const t = _tliGame && _tliGame.title;
+  if (!t) return;
+  const btn = $("btn-tl-track");
+  btn.disabled = true;
+  try {
+    await api("/api/tracker/select", "POST", t);
+    toast(`${t.name} wird jetzt im Trophy-Tracker verfolgt.`);
+    _tr = await api("/api/tracker");
+  } catch (e) { showAlert(e.message); }
+  renderTrophylistGame();
+  renderTrophylistGames();
+});

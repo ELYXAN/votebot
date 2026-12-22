@@ -535,6 +535,8 @@ class PSNCommunity:
         self._region_task: asyncio.Task | None = None
         # Schwierigkeit/Stunden aus Trophäen-Guides (PSNP+ Guide-Sammlung), täglich aufgefrischt
         self.guides = psnguides.GuideDB(os.path.join(os.path.dirname(self.store.path), "psn_guides.json"))
+        # Englischer PSN-Name zu einer NP-ID (setzt die App aus der Trophäenliste), sonst None.
+        self.english_name = None
         self.unobtainable = psnunobtainable.UnobtainableList(
             os.path.join(os.path.dirname(self.store.path), "psn_unobtainable.json"))
         self.shutdowns = psnunobtainable.ShutdownList(os.path.join(os.path.dirname(self.store.path), "psn_shutdowns.json"))
@@ -1382,7 +1384,8 @@ class PSNCommunity:
                         and "PS5" not in psn.platforms(t.get("platform")) for t in hits)
             if n_old > n_new:
                 platforms = {"PS3"}
-        gg = self.guides.find(names, platforms)
+        gg = self.guides.find(self._guide_names(names, hits), platforms,
+                              [t["defined"] for t in hits if t.get("defined")] or None)
         if not (gg and gg.era):     # nur ein Spiel dieses Namens: Seltenheit wie bisher
             hits = [t for t in found if want in psn.platforms(t.get("platform"))] if want else found
             hits = hits or found
@@ -1450,6 +1453,13 @@ class PSNCommunity:
                     low = min(r[3] for r in rows)
                     rare = low if rare is None else max(rare, low)
         return plat, rare
+
+    def _guide_names(self, names: list[str], hits: list[dict]) -> list[str]:
+        """Namen für die (englischen) Guides: englische PSN-Namen der passenden Listen (aus der
+        Trophäenliste, falls bekannt) zuerst, dann die übrigen Namen, dazu die Schreibweisen aus
+        ``psnguides.name_variants`` („DIRT5™“ → „DIRT 5“, ohne „The Complete Edition“ …)."""
+        en = [self.english_name(t["np_id"]) for t in hits if t.get("np_id")] if self.english_name else []
+        return psnguides.name_variants([n for n in en if n] + names)
 
     def _guide_missing(self, query: str) -> str:
         if not self.guides.ready:

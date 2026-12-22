@@ -1,0 +1,54 @@
+# Baut die Mac-Version (unter Linux, wie lokal) und startet sie auf echten Macs
+# von GitHub: Apple-Chip (arm64) und Intel. Braucht keine Secrets.
+name: Mac
+
+on:
+  push:
+    paths:
+      - "packaging/mac/**"
+      - "packaging/windows/requirements-win*.txt"
+      - "votebot/**"
+      - "run.py"
+      - ".github/workflows/mac.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Werkzeuge
+        run: python -m pip install --quiet pillow
+      - name: Mac-Version bauen
+        run: ./packaging/mac/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tally-mac
+          path: dist/Tally-*-mac-*.zip
+          retention-days: 14
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tally-mac
+          path: dist
+      - name: Tally auf dem Mac starten und prüfen (${{ matrix.arch }})
+        run: bash packaging/mac/ci_test.sh dist/Tally-*-mac-${{ matrix.arch }}.zip

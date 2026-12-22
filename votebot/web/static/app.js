@@ -275,7 +275,7 @@ function applyStatus(s) {
 
   if (s.update && changed("update", s.update)) renderUpdate(s.update);
   if (s.update) setText("app-version", "v" + s.update.current);
-  _runMode = { background: !!s.background, service: !!s.service };
+  _runMode = { background: !!s.background, service: !!s.service, mac: !!s.mac };
 
   // Vote-Event: Anzeige im Widget und Countdown in der Kopfzeile.
   _event = bot.event || null;
@@ -959,8 +959,9 @@ async function pollUpdate() {
 
 // --- Tally beenden (Windows-Version ohne Konsolenfenster) ---
 // Wie Tally wieder gestartet wird, hängt davon ab, wie es läuft.
-let _runMode = { background: false, service: false };
+let _runMode = { background: false, service: false, mac: false };
 function restartHint() {
+  if (_runMode.background && _runMode.mac) return "Wieder starten mit einem Doppelklick auf Tally im Programme-Ordner.";
   if (_runMode.background) return "Wieder starten über das Startmenü oder die Desktop-Verknüpfung.";
   if (_runMode.service) return "Tally läuft als Dienst. Wieder starten mit: systemctl --user start votebot";
   return "Wieder starten mit: python run.py";
@@ -1469,7 +1470,7 @@ $("sug-list").addEventListener("click", async (ev) => {
 });
 
 // --- Navigation: Bereiche als Tabs (Adresse #dashboard, #votes, …) ---
-const VIEWS = ["dashboard", "votes", "games", "gamelist", "trophy", "tracker", "deaths", "community", "chat", "discord", "history", "log", "settings"];
+const VIEWS = ["dashboard", "votes", "games", "gamelist", "trophy", "tracker", "trophylist", "deaths", "community", "chat", "discord", "history", "log", "settings"];
 let _prefilling = false;   // Einstellungen werden gerade vorbefüllt -> nicht speichern
 
 // Adresse: #bereich oder #bereich/unterbereich (z. B. #settings/rewards).
@@ -1505,6 +1506,7 @@ function showView(hash) {
   if (name === "dashboard") { renderGreeting(true); replayDashboard(); }  // neue Begrüßung, Diagramme bauen sich auf
   if (name === "history") replayCharts(document.querySelector('.view[data-view="history"]'));
   trackerViewChanged(name, pane);
+  trophylistViewChanged(name, pane);
   deathsViewChanged(name, pane);
   voteAlertsViewChanged(name, pane);
   specialVotesViewChanged(name, pane);
@@ -1555,7 +1557,8 @@ document.querySelector('section[data-view="settings"]').addEventListener("change
 
 // --- Aktualisieren-Knöpfe: drehen sich, solange geladen wird ---
 const REFRESHERS = { standings: () => loadStandings(true), trophy: () => loadTrophy(true),
-                     tracker: () => trackerSyncNow(), titles: () => loadTrackerTitles(true) };
+                     tracker: () => trackerSyncNow(), titles: () => loadTrackerTitles(true),
+                     trophylist: () => trophylistRefresh() };
 document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button.refresh-btn[data-refresh]");
   if (!btn || btn.classList.contains("busy")) return;

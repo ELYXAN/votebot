@@ -170,7 +170,18 @@ async function refresh() {
   $("to-dashboard").classList.toggle("hidden", !stateCache.status.complete);
   $("wz-beta-link").classList.toggle("hidden", !stateCache.status.complete);
   lockSidenav(!stateCache.status.complete);
+  $("wz-skip-twitch").classList.toggle("hidden", !!stateCache.status.complete);
 }
+
+// Ohne Twitch: nur die Trophäen-Funktionen (PSN-Anmeldung im Trophy-Tracker)
+$("wz-skip-twitch-btn").addEventListener("click", async () => {
+  try {
+    await api("/api/setup/skip-twitch", "POST", { skip: true });
+    location.href = "/#trophylist";
+  } catch (e) {
+    alert(e.message);
+  }
+});
 
 // Vor dem Abschluss führt jeder Bereich des Dashboards nur zurück hierher:
 // Seitenleiste sichtbar sperren statt im Kreis zu schicken.

@@ -9,6 +9,7 @@ Titel teilen ("last of us" -> "Guardians of the Galaxy"), verworfen werden.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from rapidfuzz import fuzz
 
@@ -38,9 +39,14 @@ _GERMAN = {"mehrspieler": "multiplayer"}
 _SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")   # „Geometry Wars³“ = „Geometry Wars 3“
 
 
+_COMPAT = re.compile("[\u2160-\u217f\uff01-\uff5e]+")
+
+
 def normalize(text: str) -> str:
     """Kleinbuchstaben, Apostrophe entfernt, Satzzeichen zu Leerzeichen."""
-    text = _APOSTROPHES.sub("", (text or "").lower())
+    # „DARK SOULS Ⅱ“, „Danganronpa １・２“: römische Zahlzeichen und Vollbreite wie normale Zeichen
+    text = _COMPAT.sub(lambda m: unicodedata.normalize("NFKC", m.group()), text or "")
+    text = _APOSTROPHES.sub("", text.lower())
     text = re.sub(r"([^\W\d_])([⁰¹²³⁴⁵⁶⁷⁸⁹])", r"\1 \2", text).translate(_SUPERSCRIPT)
     return " ".join(_GERMAN.get(w, w) for w in _NON_WORD.sub(" ", text).replace("_", " ").split())
 

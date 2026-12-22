@@ -505,7 +505,9 @@ class PSNClient:
                 "paused_for": max(0, int(self._blocked_until - now + 0.999))}
 
     # --- Anfragen ------------------------------------------------------------
-    async def get(self, url: str, params: dict | None = None) -> dict:
+    async def get(self, url: str, params: dict | None = None, lang: str | None = None) -> dict:
+        """GET mit Anmeldung und Schutzgrenze. ``lang`` (z. B. "en-US") fragt Namen in einer
+        anderen Sprache an als üblich (Deutsch)."""
         self._check_budget()
         for attempt in (1, 2):
             token = await self._token(force=attempt == 2)
@@ -521,7 +523,8 @@ class PSNClient:
                 try:
                     async with self.session_factory() as s:
                         async with s.get(url, params=params,
-                                         headers={**API_HEADERS, "Authorization": f"Bearer {token}"}) as r:
+                                         headers={**API_HEADERS, **({"Accept-Language": lang} if lang else {}),
+                                                  "Authorization": f"Bearer {token}"}) as r:
                             status, body = r.status, await _json(r)
                             retry_after = r.headers.get("Retry-After")
                 except (aiohttp.ClientError, asyncio.TimeoutError) as e:
@@ -541,16 +544,21 @@ class PSNClient:
                                    f"Kontos alle PSN-Abfragen für {_wait_text(pause)}.", pause)
             if status < 400:
                 self._strikes = 0
+            if status >= 500:
+                raise PSNError(f"Sonys PSN-Server hatte gerade eine Störung (Fehler {status}). Das liegt nicht an "
+                               "Tally; der nächste Versuch klappt meist wieder.")
             if status >= 400:
                 raise PSNError(f"PSN-Fehler {status}: {_err_text(body) or 'unbekannt'}")
             return body
         raise PSNError("PSN-Anfrage fehlgeschlagen.")
 
-    async def _paged(self, url: str, key: str, params: dict | None = None, limit: int = 800) -> list:
+    async def _paged(self, url: str, key: str, params: dict | None = None, limit: int = 800,
+                     lang: str | None = None) -> list:
         out: list = []
         offset = 0
         while True:
-            body = await self.get(url, {**(params or {}), "limit": limit, "offset": offset})
+            body = await self.get(url, {**(params or {}), "limit": limit, "offset": offset},
+                                  **({"lang": lang} if lang else {}))
             out.extend(body.get(key) or [])
             nxt = body.get("nextOffset")
             if not nxt or nxt <= offset or len(out) >= int(body.get("totalItemCount") or 0):
@@ -628,9 +636,10 @@ class PSNClient:
                 "tier": int(body.get("tier") or 0),
                 "earned": counts(body.get("earnedTrophies"))}
 
-    async def trophy_titles(self, account_id: str) -> list[dict]:
-        """Alle Spiele mit Trophäenliste des Nutzers, zuletzt gespielte zuerst."""
-        raw = await self._paged(f"{TROPHY_BASE}/users/{account_id}/trophyTitles", "trophyTitles")
+    async def trophy_titles(self, account_id: str, lang: str | None = None) -> list[dict]:
+        """Alle Spiele mit Trophäenliste des Nutzers, zuletzt gespielte zuerst. ``lang="en-US"``
+        liefert die englischen Spielnamen (für die Suche in englischen Guide-Sammlungen)."""
+        raw = await self._paged(f"{TROPHY_BASE}/users/{account_id}/trophyTitles", "trophyTitles", lang=lang)
         titles = [title_from_api(t) for t in raw]
         titles.sort(key=lambda t: t.get("last_updated") or "", reverse=True)
         return titles

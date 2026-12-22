@@ -42,8 +42,9 @@ class FakePSN(psn.PSNClient):
         self.fail = None
         self.level, self.gold, self.prog_b = 120, 10, 35
 
-    async def get(self, url, params=None):
+    async def get(self, url, params=None, lang=None):
         self.calls.append(url)
+        self.langs = getattr(self, "langs", []) + [lang]
         if self.fail:
             raise self.fail
         if url.endswith("/trophyGroups/all/trophies") and "/users/" not in url:
@@ -56,7 +57,7 @@ class FakePSN(psn.PSNClient):
             return {"trophyLevel": self.level, "progress": 40,
                     "earnedTrophies": {"platinum": 3, "gold": self.gold, "silver": 20, "bronze": 50}}
         if url.endswith("/trophyTitles") and "/users/" in url:
-            t = [{"npCommunicationId": NP_PS5, "trophyTitleName": "A", "trophyTitlePlatform": "PS5", "progress": 100},
+            t = [{"npCommunicationId": NP_PS5, "trophyTitleName": "A (en)" if lang == "en-US" else "A", "trophyTitlePlatform": "PS5", "progress": 100},
                  {"npCommunicationId": NP_PS3, "trophyTitleName": "B", "trophyTitlePlatform": "PS3", "progress": self.prog_b}]
             return {"trophyTitles": t, "totalItemCount": 2}
         if url.endswith("/profile2"):

@@ -223,6 +223,9 @@ class VoteBot:
         YouTube, Death Counter …), nur Votes werden erstattet."""
         if not cfg_mod.is_setup_complete(self.cfg):
             return "Bitte zuerst die Einrichtung abschließen (Twitch-Login)."
+        if cfg_mod.is_twitch_skipped(self.cfg):
+            return ("Twitch ist nicht verbunden: Tally läuft gerade nur mit den Trophäen-Funktionen. "
+                    "Für Votes und Chat unter Einrichtung bei Twitch anmelden.")
         return None
 
     def vote_list_missing(self) -> bool:

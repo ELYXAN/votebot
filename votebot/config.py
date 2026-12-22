@@ -435,7 +435,13 @@ def is_setup_complete(cfg: dict) -> bool:
     """Das Nötigste fürs Dashboard: Twitch-App und Streamer-Login. Vote-Liste,
     Belohnungen, Chat-Account und AI lassen sich danach im Dashboard einrichten
     (ob der Bot starten kann, prüft ``VoteBot.start_blocker``)."""
-    return is_twitch_app_configured(cfg) and is_broadcaster_linked(cfg)
+    return (is_twitch_app_configured(cfg) and is_broadcaster_linked(cfg)) or is_twitch_skipped(cfg)
+
+
+def is_twitch_skipped(cfg: dict) -> bool:
+    """Twitch bewusst übersprungen („nur Trophäen-Funktionen“): Dashboard ohne Twitch-Login.
+    Votes, Chat und Belohnungen gehen dann nicht, Trophy-Tracker und Trophäenliste schon."""
+    return bool(cfg.get("twitch_skipped")) and not is_broadcaster_linked(cfg)
 
 
 def setup_status(cfg: dict) -> dict:
@@ -451,6 +457,7 @@ def setup_status(cfg: dict) -> dict:
         "sheets_saved": is_sheets_configured(cfg),
         "openai": bool(cfg.get("openai", {}).get("api_key")),
         "complete": is_setup_complete(cfg),
+        "twitch_skipped": is_twitch_skipped(cfg),
     }
 
 

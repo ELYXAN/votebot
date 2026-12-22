@@ -238,3 +238,102 @@ def test_platinfo_picks_version_from_query(tmp_path):
     assert ask(com, "!platinfo Demon's Souls PS3").startswith("🏆 Demon's Souls (PS3) – Platin: Schwierigkeit 8/10")
     assert ask(com, "!platinfo Demon's Souls Remake").startswith("🏆 Demon's Souls (PS5)")
     assert ask(com, "!100%info Demon's Souls PS5").startswith("💯 Demon's Souls (PS5) – 100 %")
+
+
+def test_commands_find_guides_without_igdb(tmp_path):
+    """Ohne IGDB-Treffer: englischer PSN-Name aus der Trophäenliste und Schreibweisen wie „DIRT5™“
+    oder „… The Complete Edition“ führen trotzdem zum Guide."""
+    from test_community_archive import FakePSN, ask
+    from votebot.community import LinkStore, PSNCommunity
+    raw = {
+        "1": {"n": "Indiana Jones and the Great Circle Trophy Guide", "g": [1], "r": [3, 1, 45], "d": 1, "u": ["A"]},
+        "2": {"n": "Dirt 5 Trophy Guide", "g": [2], "r": [3, 1, 25], "d": 1, "u": ["A"]},
+        "3": {"n": "BioShock Infinite Trophy Guide", "g": [3], "r": [6, 2, 20], "d": 1, "u": ["A"]},
+        "4": {"n": "LEGO Ninjago Movie: The Video Game Trophy Guide", "g": [4], "r": [2, 1, 18], "d": 1, "u": ["A"]},
+    }
+    com = PSNCommunity({"psn_community": {"enabled": True, "cooldown": 0}}, FakePSN(),
+                       LinkStore(str(tmp_path / "psn_links.json")))
+    com.guides = make_db(tmp_path, raw)
+
+    async def meant(q):
+        return None
+    com.igdb.meant = meant
+    games = {"NP_IJ": "Indiana Jones und der Große Kreis", "NP_D5": "DIRT5™",
+             "NP_BI": "BioShock Infinite: The Complete Edition", "NP_LN": "The LEGO® NINJAGO® Movie Video Game"}
+    com.streamer_titles = lambda: [{"np_id": k, "name": v, "platform": "PS5"} for k, v in games.items()]
+    com.english_name = {"NP_IJ": "Indiana Jones and the Great Circle"}.get
+    for np_id, name in games.items():
+        com.current_game = lambda np_id=np_id, name=name: {"name": name, "np_id": np_id}
+        assert ask(com, "!platinfo").startswith("🏆 "), name
+    assert "Indiana Jones and the Great Circle" in ask(com, "!platinfo indiana jones und der große kreis")
+    assert ask(com, "!platinfo dirt5").startswith("🏆 Dirt 5")
+
+
+SHORT = {
+    "1": {"n": "Grand Theft Auto IV Trophy Guide", "g": [12], "r": [8, 1, 70], "t": [1, 3, 5, 42], "d": 1, "u": ["A"]},
+    "2": {"n": "Grand Theft Auto IV - TLAD DLC Trophy Guide", "g": [12], "r": [2, 1, 6], "d": 1, "u": ["A"]},
+    "3": {"n": "The Elder Scrolls V: Skyrim Trophy Guide", "g": [1161], "r": [5, 1, 125], "t": [1, 1, 14, 35],
+          "d": 1, "u": ["A"]},
+    "4": {"n": "Plants vs. Zombies: Garden Warfare Trophy Guide", "g": [2802], "r": [3, 1, 25], "t": [1, 3, 10, 32],
+          "d": 1, "u": ["A"]},
+    "5": {"n": "Call of Duty: Modern Warfare 3 Trophy Guide", "g": [1154], "r": [7, 1, 35], "t": [1, 1, 12, 37],
+          "d": 1, "u": ["A"]},
+    "6": {"n": "Call of Duty: Modern Warfare III Trophy Guide", "g": [24463], "r": [6, 1, 60], "t": [1, 5, 5, 29],
+          "d": 1, "u": ["A"]},
+    "7": {"n": "Call of Duty: Modern Warfare 3 - Modern Warfare 3 - Vertigo DLC Trophy Guide", "g": [1154],
+          "r": [4, 2, 2], "d": 1, "u": ["A"]},
+}
+
+
+def counts(p, g, s, b):
+    return [{"platinum": p, "gold": g, "silver": s, "bronze": b}]
+
+
+def test_short_sony_names(tmp_path):
+    """Sony kürzt Namen ab („GTA IV“) oder lässt die Serie weg („Skyrim“, „Modern Warfare® 3“)."""
+    db = make_db(tmp_path, SHORT)
+    gta = db.find(["GTA IV"], {"PS3"}, counts(1, 3, 5, 57))     # Liste mit DLCs: mehr Bronze
+    assert gta.name == "Grand Theft Auto IV" and list(gta.dlcs) == ["TLAD"]
+    assert db.find(["Skyrim"], {"PS4"}, counts(1, 1, 20, 54)).name == "The Elder Scrolls V: Skyrim"
+    assert db.find(["PvZ Garden Warfare"], {"PS4"}).name == "Plants vs. Zombies: Garden Warfare"
+    mw3 = db.find(["Modern Warfare® 3"], {"PS3"}, counts(1, 1, 25, 50))
+    assert mw3.name == "Call of Duty: Modern Warfare 3" and list(mw3.dlcs) == ["Vertigo"]
+    assert db.find(["Modern Warfare® 3"], {"PS5"}, counts(1, 5, 5, 29)).name == "Call of Duty: Modern Warfare III"
+    assert db.find(["Modern Warfare® 3"], {"PS3"}) is None                 # ohne Zahlen nicht eindeutig
+    assert db.find(["Skyrim"], {"PS4"}, counts(1, 0, 0, 10)) is None       # Zahlen passen nicht
+    assert db.find(["GTA"], {"PS3"}) is None
+
+
+def test_sony_spellings(tmp_path):
+    """Unicode-Zahlzeichen, angehängte Trophäen-Wörter, Marken davor, fehlender Untertitel."""
+    raw = {
+        "1": {"n": "Dark Souls II Trophy Guide", "g": [1], "r": [6, 2, 70], "t": [1, 4, 10, 28], "d": 1, "u": ["A"]},
+        "2": {"n": "Silence Trophy Guide", "g": [2], "r": [2, 1, 10], "d": 1, "u": ["A"]},
+        "3": {"n": "NHL 20 Trophy Guide", "g": [3], "r": [4, 1, 50], "d": 1, "u": ["A"]},
+        "4": {"n": "Sly 2: Band of Thieves Trophy Guide", "g": [4], "r": [3, 1, 15], "t": [1, 2, 9, 22], "d": 1,
+              "u": ["A"]},
+        "5": {"n": "Batman: The Telltale Series Trophy Guide", "g": [5], "r": [1, 1, 10], "t": [1, 2, 9, 22], "d": 1,
+              "u": ["A"]},
+        "6": {"n": "Batman: Arkham Knight Trophy Guide", "g": [6], "r": [6, 1, 70], "t": [1, 5, 14, 27], "d": 1,
+              "u": ["A"]},
+    }
+    db = make_db(tmp_path, raw)
+    assert db.find(P.name_variants(["DARK SOULS Ⅱ"])).name == "Dark Souls II"
+    assert db.find(P.name_variants(["Silence Trophy Pack"])).name == "Silence"
+    assert db.find(P.name_variants(["EA SPORTS™ NHL™ 20"])).name == "NHL 20"
+    assert db.find(["Sly 2"], {"PS3"}, counts(1, 2, 9, 22)).name == "Sly 2: Band of Thieves"
+    assert db.find(["Sly 2"]).name == "Sly 2: Band of Thieves"              # eindeutig
+    assert db.find(["Sly 2"], {"PS3"}, counts(1, 2, 9, 30)) is None          # ohne Untertitel nur genau
+    assert db.find(["Batman"]) is None                                        # mehrdeutig
+    assert db.find(["Batman"], {"PS3"}, counts(1, 2, 9, 22)).name == "Batman: The Telltale Series"
+
+
+def test_short_name_ambiguous_by_counts(tmp_path):
+    """„MONOPOLY®“ ist „New Monopoly“; „Monopoly: Star Wars …“ hat zufällig dieselben Zahlen."""
+    raw = {
+        "1": {"n": "New Monopoly Trophy Guide", "g": [1], "r": [2, 1, 20], "t": [1, 5, 15, 10], "d": 1, "u": ["A"]},
+        "2": {"n": "Monopoly: Star Wars Heroes vs. Villains Trophy Guide", "g": [2], "r": [2, 1, 20],
+              "t": [1, 5, 15, 10], "d": 1, "u": ["A"]},
+    }
+    db = make_db(tmp_path, raw)
+    assert db.find(["MONOPOLY®"], {"PS5"}, counts(1, 5, 15, 10)) is None

@@ -1,0 +1,38 @@
+Tally für den Mac
+=================
+
+Tally läuft im Hintergrund und wird im Browser bedient (http://localhost:17563).
+
+1. Installieren
+   „Tally“ aus diesem Ordner in den Ordner „Programme“ ziehen.
+
+2. Beim ersten Öffnen
+   Tally ist nicht von Apple signiert. macOS blockiert die App deshalb beim ersten Start.
+   Am einfachsten geht es mit einer Zeile im Terminal (Programme → Dienstprogramme → Terminal):
+
+       xattr -dr com.apple.quarantine /Applications/Tally.app
+
+   Danach Tally ganz normal per Doppelklick öffnen.
+
+   Ohne Terminal: Tally doppelklicken, die Meldung mit „Fertig“ schließen, dann
+   Systemeinstellungen → Datenschutz & Sicherheit → ganz unten bei „Tally“ auf
+   „Dennoch öffnen“ klicken und bestätigen.
+
+3. Einrichten
+   Der Browser öffnet die Einrichtung. Wer nur die Trophäen-Funktionen braucht, klickt
+   oben auf „Ohne Twitch weiter“. Danach unter Trophy-Tracker → „PSN-Konto“ bei PSN
+   anmelden. Dann zeigt die Trophäenliste alle Spiele und fehlenden Trophäen.
+
+4. Benutzen und beenden
+   - Dashboard wieder öffnen: Tally im Programme-Ordner doppelklicken (läuft Tally schon,
+     öffnet sich nur der Browser).
+   - Beenden: Knopf oben rechts im Dashboard (Ein/Aus-Symbol).
+   - Einstellungen und PSN-Anmeldung liegen in ~/Library/Application Support/Tally und
+     bleiben bei einem Update erhalten. Dort steht auch das Protokoll (tally.log).
+
+5. Update
+   Neue Version von https://github.com/ELYXAN/votebot/releases laden, Tally beenden und
+   die alte App im Programme-Ordner durch die neue ersetzen (danach Schritt 2 wiederholen).
+
+Welche Version?  → Apple-Menü  → Über diesen Mac:
+   „Chip Apple M…“ = arm64-Version, „Prozessor Intel …“ = intel-Version.

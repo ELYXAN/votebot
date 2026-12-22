@@ -1,0 +1,187 @@
+"""Trophäenliste: Spiele und Trophäen eines Kontos, Zwischenspeicher, unerreichbare Trophäen."""
+from conftest import run
+
+from test_tracker import NP_PS3, NP_PS5, make
+from votebot.trophylist import TrophyList
+
+
+class FakeLost:
+    """Wie psnunobtainable.UnobtainableList, nur ohne Netz."""
+
+    ready = True
+
+    def __init__(self, entries):
+        self.entries = entries
+
+    async def ensure(self):
+        pass
+
+    def find(self, names):
+        return self.entries
+
+
+class Entry:
+    def __init__(self, platforms, trophies, note=""):
+        self.platforms, self.trophies, self.note = platforms, trophies, note
+
+    @property
+    def whole(self):
+        return 0 in self.trophies
+
+    @property
+    def first(self):
+        return 1 in self.trophies
+
+
+def test_titles_with_summary():
+    tr, client = make()
+    tl = TrophyList(tr)
+    out = run(tl.titles())
+    assert out["own"] and out["online_id"] == "Streamer"
+    assert {t["np_id"] for t in out["titles"]} == {NP_PS5, NP_PS3}
+    s = out["summary"]
+    assert s["games"] == 2 and s["complete"] == 1
+
+
+def test_game_rows_cache_and_manual_marks():
+    tr, client = make()
+    tl = TrophyList(tr)
+    client.earned_state[NP_PS5] = {1: {"earned": True, "earnedDateTime": "2026-12-01T10:00:00Z",
+                                       "trophyEarnedRate": "80.5"}}
+    g = run(tl.game(NP_PS5, "trophy2", "PS5", "A"))
+    rows = {r["id"]: r for r in g["trophies"]}
+    assert rows[1]["earned"] and rows[1]["rate"] == 80.5
+    assert not rows[0]["earned"] and not rows[0]["lost"]
+    assert g["summary"]["earned_count"] == 1 and g["summary"]["count"] == 4
+    assert g["groups"]["001"] == "Federn-DLC"
+    n = len(client.calls)
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A"))           # alles aus dem Zwischenspeicher
+    assert len(client.calls) == n
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A", fresh=True))  # nur der Stand wird neu geholt
+    assert len(client.calls) == n + 1 and "/users/" in client.calls[-1]
+    # PS3: im Tracker abgehakte Trophäen zählen fürs eigene Konto mit
+    tr.manual[NP_PS3] = {"1": "2026-12-02T10:00:00Z"}
+    g3 = run(tl.game(NP_PS3, "trophy", "PS3", "B"))
+    assert {r["id"]: r["source"] for r in g3["trophies"]}[1] == "manual"
+
+
+def test_fresh_is_throttled():
+    tr, client = make()
+    tl = TrophyList(tr)
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A", fresh=True))
+    try:
+        run(tl.game(NP_PS5, "trophy2", "PS5", "A", fresh=True))
+    except ValueError as e:
+        assert "warten" in str(e)
+    else:
+        raise AssertionError("zweites Neuladen sofort danach muss gebremst werden")
+
+
+def test_invalid_id():
+    tr, _ = make()
+    try:
+        run(TrophyList(tr).game("abc"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError
+
+
+def test_unobtainable_by_platform():
+    tr, _ = make()
+    lost = FakeLost([Entry(["PS5"], [1, 3], "Servers shut down on January 5th, 2024"),
+                     Entry(["PS3"], [0])])
+    tl = TrophyList(tr, unobtainable=lost)
+    g = run(tl.game(NP_PS5, "trophy2", "PS5", "A"))
+    rows = {r["id"]: r["lost"] for r in g["trophies"]}
+    # PSNP+ zählt ab 1: Nummer 1 = Trophäe 0 (Platin), Nummer 3 = Trophäe 2
+    assert rows == {0: True, 1: False, 2: True, 3: False}
+    assert g["unobtainable"]["count"] == 2 and g["unobtainable"]["platin"] and not g["unobtainable"]["whole"]
+    assert "05.01.2024" in g["unobtainable"]["reason"]
+    g3 = run(tl.game(NP_PS3, "trophy", "PS3", "B"))
+    assert g3["unobtainable"]["whole"] and all(r["lost"] for r in g3["trophies"])
+
+
+class FakeGuides:
+    """Wie psnguides.GuideDB, nur ohne Netz."""
+
+    ready = True
+    fetched_at = 1.0
+
+    def __init__(self, found):
+        self.found, self.asked = found, []
+
+    async def ensure(self):
+        pass
+
+    def find(self, names, platforms=None, counts=None):
+        self.asked.append((names, platforms))
+        return self.found
+
+
+def _guide(d, runs, hours):
+    from votebot.psnguides import Guide
+    return Guide("powerpyx/x", {"n": "X Trophy Guide", "r": [d, runs, hours], "d": 1700000000000})
+
+
+def test_guides_platin_and_100_percent():
+    from votebot.psnguides import GameGuides
+    tr, _ = make()
+    gg = GameGuides("A", [_guide(5, 2, 40), _guide(7, 2, 30)], {"Die Erweiterung": [_guide(8, 1, 15)]})
+    db = FakeGuides(gg)
+    tl = TrophyList(tr, guides=db)
+    out = run(tl.guides_for([{"np_id": NP_PS5, "name": "Die A", "platform": "PS5"}]))[NP_PS5]
+    assert out["plat"]["difficulty"] == 6 and out["plat"]["low"] == 5 and out["plat"]["high"] == 7
+    assert out["plat"]["hours"] == 35 and out["plat"]["runs"] == 2
+    assert out["full"] == {"difficulty": 8, "hours": 50}
+    assert db.asked[0][0][:2] == ["Die A", "The A"] and db.asked[0][1] == {"PS5"}   # deutscher Artikel, Plattform
+    run(tl.guides_for([{"np_id": NP_PS5, "name": "Die A", "platform": "PS5"}]))
+    assert len(db.asked) == 1                                      # gemerkt
+    db.fetched_at = 2.0                                            # neue Fassung der Sammlung
+    run(tl.guides_for([{"np_id": NP_PS5, "name": "Die A", "platform": "PS5"}]))
+    assert len(db.asked) == 2
+    g = run(tl.game(NP_PS5, "trophy2", "PS5", "Die A"))
+    assert g["guide"]["full"]["hours"] == 50
+
+
+def test_guides_ignore_dlc_hits_and_missing():
+    from votebot.psnguides import GameGuides
+    tr, _ = make()
+    dlc = GameGuides("A – DLC", [_guide(3, 1, 5)], {}, dlc=True)
+    assert run(TrophyList(tr, guides=FakeGuides(dlc)).guides_for([{"np_id": NP_PS5, "name": "A", "platform": "PS5"}])) == {}
+    assert run(TrophyList(tr, guides=FakeGuides(None)).guides_for([{"np_id": NP_PS5, "name": "A", "platform": "PS5"}])) == {}
+    assert run(TrophyList(tr).guides_for([{"np_id": NP_PS5, "name": "A", "platform": "PS5"}])) == {}
+
+
+def test_guides_use_english_names(tmp_path):
+    """PSN liefert deutsche Namen, die Guides sind englisch: einmal englisch nachfragen, dauerhaft merken."""
+    from votebot.psnguides import GameGuides
+    tr, client = make()
+    db = FakeGuides(GameGuides("A", [_guide(3, 1, 45)], {}))
+    path = str(tmp_path / "names.json")
+    tl = TrophyList(tr, guides=db, names_file=path)
+    out = run(tl.title_guides())
+    assert NP_PS5 in out["guides"]
+    assert "en-US" in client.langs
+    assert db.asked[0][0][0] == "A (en)"                      # englischer Name zuerst
+    n = len(client.calls)
+    tl2 = TrophyList(tr, guides=FakeGuides(db.found), names_file=path)   # nach Neustart: aus der Datei
+    run(tl2.title_guides())
+    assert all(lang != "en-US" for lang in client.langs[n:])
+
+
+def test_names_split_glued_numbers():
+    tr, _ = make()
+    tl = TrophyList(tr)
+    assert "DIRT 5™" in tl._names_for("X", "DIRT5™")
+    assert tl._names_for("X", "Dirt 5") == ["Dirt 5"]
+
+
+def test_names_without_edition_suffix():
+    tr, _ = make()
+    tl = TrophyList(tr)
+    assert "BioShock Infinite" in tl._names_for("X", "BioShock Infinite: The Complete Edition")
+    assert "DEATH STRANDING" in tl._names_for("X", "DEATH STRANDING DIRECTOR'S CUT")
+    assert "BioShock 2" in tl._names_for("X", "BioShock 2 Remastered")
+    for name in ("Chess Royal", "Persona 5 Royal", "Gold Rush", "Ultimate Chicken Horse"):
+        assert tl._names_for("X", name) == [name]

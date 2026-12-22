@@ -1179,6 +1179,123 @@
         </div>
       </section>
 
+      <!-- ========== Trophäenliste ========== -->
+      <section class="view" data-view="trophylist" data-title="Trophäenliste" hidden>
+        <header class="view-head">
+          <div><h2>Trophäenliste</h2><p>Alle Spiele und Trophäen eines PSN-Kontos auf einen Blick. Praktisch als Begleiter neben dem Spielen: Hier siehst du sofort, welche Trophäen dir noch fehlen, ohne dich durch die Trophäensammlung der PS5 zu klicken.</p></div>
+          <div class="head-actions">
+            <button class="refresh-btn" data-refresh="trophylist" title="Stand neu von PSN laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg><span>Neu laden</span></button>
+          </div>
+        </header>
+
+        <div class="empty surface hidden" id="tl-empty"></div>
+        <div id="tl-main" class="hidden">
+          <div id="tl-overview">
+          <div class="tr-hero surface tl-hero">
+            <div class="tl-hero-main">
+              <div class="tr-hero-title"><h3 id="tl-account-name"></h3>
+                <form class="tl-account" id="tl-account-form" autocomplete="off">
+                  <input type="text" id="tl-account" maxlength="16" placeholder="Anderes Konto (PSN-ID)" aria-label="PSN-ID des Kontos">
+                  <button class="small secondary" type="submit">Anzeigen</button>
+                  <button class="small ghost hidden" type="button" id="tl-account-own">Zurück zu meinem Konto</button>
+                </form>
+              </div>
+              <div class="tr-progress">
+                <div class="tr-count"><b id="tl-earned"></b><span id="tl-total"></span></div>
+                <div class="tr-bar"><div class="tr-fill" id="tl-fill"></div></div>
+                <div class="tr-pct" id="tl-pct"></div>
+              </div>
+              <div class="tr-types" id="tl-types"></div>
+            </div>
+            <div class="tl-hero-side" id="tl-stats"></div>
+          </div>
+          <div class="msg" id="msg-tl"></div>
+
+            <section class="panel tl-games">
+              <header class="panel-head">
+                <div><h3>Spiele</h3><p>Spiel anklicken, um seine Trophäen zu sehen.</p></div>
+                <span class="panel-count" id="tl-games-count"></span>
+              </header>
+              <div class="panel-tool">
+                <div class="chip-toggle" id="tl-status" role="group" aria-label="Status">
+                  <button data-s="" class="active">Alle</button>
+                  <button data-s="open">Unvollständig</button>
+                  <button data-s="noplat">Platin fehlt</button>
+                  <button data-s="done">Fertig</button>
+                </div>
+                <div class="chip-toggle" id="tl-plat" role="group" aria-label="Plattform">
+                  <button data-p="" class="active">Alle</button>
+                  <button data-p="PS5">PS5</button>
+                  <button data-p="PS4">PS4</button>
+                  <button data-p="PS3">PS3</button>
+                  <button data-p="PSVITA">Vita</button>
+                </div>
+                <div class="tr-sort"><select id="tl-game-sort" aria-label="Spiele sortieren">
+                  <option value="recent">Zuletzt gespielt</option>
+                  <option value="close">Fast fertig zuerst</option>
+                  <option value="open">Meiste offene Trophäen</option>
+                  <option value="easy">Leichteste Platin zuerst</option>
+                  <option value="short">Kürzeste Platin zuerst</option>
+                  <option value="name">Name A–Z</option>
+                </select></div>
+                <input type="search" id="tl-game-search" placeholder="Spiel suchen …" aria-label="Spiel suchen">
+              </div>
+              <div class="panel-body" id="tl-games"></div>
+            </section>
+          </div>
+
+          <div id="tl-detail" class="hidden">
+            <div class="tl-back-bar">
+              <button class="small secondary" id="btn-tl-back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Alle Spiele</span></button>
+              <span class="muted" id="tl-detail-account"></span>
+            </div>
+            <section class="panel tl-detail">
+              <div id="tl-game">
+                <div class="tl-game-head">
+                  <img class="tl-game-icon" id="tl-game-icon" alt="">
+                  <div class="tl-game-main">
+                    <div class="tr-hero-title"><h3 id="tl-game-name"></h3><span class="tr-plat" id="tl-game-plat"></span></div>
+                    <div class="tr-progress">
+                      <div class="tr-count"><b id="tl-game-earned"></b><span id="tl-game-total"></span></div>
+                      <div class="tr-bar"><div class="tr-fill" id="tl-game-fill"></div></div>
+                      <div class="tr-pct" id="tl-game-pct"></div>
+                    </div>
+                    <div class="tr-types" id="tl-game-types"></div>
+                  </div>
+                  <div class="tl-game-side">
+                    <button class="small secondary" id="btn-tl-track">Im Tracker verfolgen</button>
+                    <small class="muted" id="tl-game-when"></small>
+                  </div>
+                </div>
+                <div class="tl-guide-box hidden" id="tl-guide"></div>
+                <div class="banner warn tl-note hidden" id="tl-lost"></div>
+                <div class="banner warn tl-note hidden" id="tl-shutdown"></div>
+                <div class="panel-tool">
+                  <div class="chip-toggle" id="tl-filter" role="group" aria-label="Filter">
+                    <button data-f="open" class="active">Offen</button>
+                    <button data-f="earned">Erhalten</button>
+                    <button data-f="all">Alle</button>
+                    <button data-f="hidden" id="tl-f-hidden">Versteckt</button>
+                  </div>
+                  <button class="small secondary tl-reveal" id="btn-tl-reveal" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg><span>Alle aufdecken</span></button>
+                  <div class="tr-sort"><select id="tl-sort" aria-label="Trophäen sortieren">
+                    <option value="game">Reihenfolge im Spiel</option>
+                    <option value="common">Häufigste zuerst</option>
+                    <option value="rarest">Seltenste zuerst</option>
+                    <option value="type">Nach Typ (Platin → Bronze)</option>
+                    <option value="recent">Zuletzt erhalten zuerst</option>
+                    <option value="name">Name A–Z</option>
+                  </select></div>
+                  <input type="search" id="tl-search" placeholder="Trophäe suchen …" aria-label="Trophäe suchen">
+                </div>
+                <div class="msg panel-msg" id="msg-tl-game"></div>
+                <div class="panel-body" id="tl-list"></div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
       <!-- ========== Death Counter ========== -->
       <section class="view" data-view="deaths" data-title="Death Counter" hidden>
         <header class="view-head">
@@ -2148,6 +2265,7 @@
   <script src="/static/vote-sounds.js"></script>
   <script src="/static/vote-alerts.js"></script>
   <script src="/static/tracker.js"></script>
+  <script src="/static/trophylist.js"></script>
   <script src="/static/deaths.js"></script>
   <script src="/static/special-votes.js"></script>
   <script src="/static/event-queue.js"></script>

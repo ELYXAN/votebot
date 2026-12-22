@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -64,7 +65,9 @@ def main() -> None:
     print("=" * 60)
     print("  Tally - Twitch Vote Tracker")
     print(f"  Dashboard: {url}")
-    if os.environ.get("TALLY_BACKGROUND") == "1":
+    if os.environ.get("TALLY_BACKGROUND") == "1" and sys.platform == "darwin":
+        print("  (Läuft im Hintergrund. Beenden über den Knopf oben rechts im Dashboard.)")
+    elif os.environ.get("TALLY_BACKGROUND") == "1":
         print("  (Läuft im Hintergrund. Beenden über das Tally-Symbol neben der Uhr.)")
     else:
         print("  (Zum Beenden hier Strg+C drücken.)")

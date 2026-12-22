@@ -10,6 +10,7 @@ import html as html_mod
 import os
 import re
 import secrets
+import sys
 import time
 from contextlib import asynccontextmanager
 
@@ -30,6 +31,7 @@ from ..deaths import DeathCounter, PERMISSIONS as DEATH_PERMISSIONS, SNAPSHOT_WI
 from ..obs import OBSError
 from ..livechat import ChatHub
 from ..tracker import SWITCH_MODES, TrophyTracker
+from ..trophylist import TrophyList
 from ..streamwatch import StreamWatcher
 from .. import suggestions as suggest_mod
 from ..bot import VoteBot
@@ -89,6 +91,11 @@ class AppState:
         self.psn_extras = [psn.PSNClient(self.cfg, cfg_mod.save_config, key=f"psn_archive{i}", stagger=i + 1)
                            for i in range(1, 5)]
         self.community = PSNCommunity(self.cfg, self.psn, helper=self.psn_helper, extras=self.psn_extras)
+        # Tab „Trophäenliste“: alle Spiele und Trophäen eines Kontos zum Nachschlagen.
+        self.trophylist = TrophyList(self.tracker, self.community.unobtainable, self.community.shutdowns,
+                                     self.community.guides,
+                                     os.path.join(cfg_mod.DATA_DIR, "trophy_names_en.json"))
+        self.community.english_name = self.trophylist.english_name   # Guide-Befehle: englische Namen
         # Datensicherung: alle Tally-Daten regelmäßig als ZIP in einen Ordner (z. B. OneDrive).
         self.databackup = databackup.DataBackup(self.cfg, cfg_mod.save_config)
         # Beta: eigene Spieleliste (games.json), unabhängig vom Google Sheet.
@@ -320,6 +327,7 @@ async def api_state():
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
+    pub["mac"] = sys.platform == "darwin"
     # Unter systemd gestartet (Linux-Dienst)? Dann braucht der Neustart systemctl.
     pub["service"] = lifecycle.under_systemd()
     return pub
@@ -342,6 +350,16 @@ async def set_twitch_app(payload: dict):
     cfg_mod.save_config(state.cfg)
     log.info("Twitch-App gespeichert (Client-ID: %s…).", client_id[:6])
     return {"ok": True, "redirect_uri": state.cfg["redirect_uri"]}
+
+
+@app.post("/api/setup/skip-twitch")
+async def skip_twitch(payload: dict):
+    """Ohne Twitch weiter (nur Trophäen-Funktionen) bzw. das wieder zurücknehmen."""
+    state.cfg["twitch_skipped"] = bool(payload.get("skip", True))
+    cfg_mod.save_config(state.cfg)
+    log.info("Einrichtung: Twitch %s.", "übersprungen (nur Trophäen-Funktionen)" if state.cfg["twitch_skipped"]
+             else "wieder als Pflichtschritt")
+    return {"ok": True, "status": cfg_mod.setup_status(state.cfg)}
 
 
 # --- Weitergabe / Bundle (nur Entwickler-Modus sinnvoll) ----------------
@@ -2009,6 +2027,40 @@ async def tracker_titles(fresh: bool = False):
     return {"titles": titles}
 
 
+@app.get("/api/trophylist/titles")
+async def trophylist_titles(online_id: str = "", fresh: bool = False):
+    """Spiele eines Kontos (leer = Konto des Trackers) mit Gesamtstand."""
+    if not state.psn.linked:
+        return JSONResponse({"error": "Tally ist noch nicht bei PSN angemeldet."}, status_code=400)
+    try:
+        return await state.trophylist.titles(online_id, fresh)
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+
+
+@app.get("/api/trophylist/guides")
+async def trophylist_guides(online_id: str = ""):
+    """Schwierigkeit und Dauer laut Guides je Spiel (getrennt, weil das Nachschlagen dauert)."""
+    if not state.psn.linked:
+        return JSONResponse({"error": "Tally ist noch nicht bei PSN angemeldet."}, status_code=400)
+    try:
+        return await state.trophylist.title_guides(online_id)
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+
+
+@app.get("/api/trophylist/game")
+async def trophylist_game(np_id: str, service: str = "", platform: str = "", name: str = "",
+                          online_id: str = "", fresh: bool = False):
+    """Alle Trophäen eines Spiels mit dem Stand des Kontos."""
+    if not state.psn.linked:
+        return JSONResponse({"error": "Tally ist noch nicht bei PSN angemeldet."}, status_code=400)
+    try:
+        return await state.trophylist.game(np_id, service, platform, name, online_id, fresh)
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+
+
 @app.get("/api/tracker/now-playing")
 async def tracker_now_playing():
     """Gerade gespieltes Spiel per PSN-Präsenz (nur PS4/PS5)."""
@@ -3043,6 +3095,7 @@ def _full_status() -> dict:
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
+    pub["mac"] = sys.platform == "darwin"
     # Unter systemd gestartet (Linux-Dienst)? Dann braucht der Neustart systemctl.
     pub["service"] = lifecycle.under_systemd()
     return pub

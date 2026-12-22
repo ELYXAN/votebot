@@ -25,7 +25,7 @@ import unicodedata
 
 import aiohttp
 
-from . import igdb
+from . import igdb, matching
 
 log = logging.getLogger("votebot.psnguides")
 
@@ -50,6 +50,38 @@ _DLC = re.compile(r"\bDLCs?\b", re.I)
 # Namenszusätze, die keinen DLC bezeichnen (Neuauflage, Spielmodus …)
 _NOT_DLC = {"remastered", "remake", "thegame", "newgame", "definitiveedition", "completeedition",
             "gameoftheyearedition", "goty", "directorscut", "deluxeedition", "ultimateedition"}
+
+
+# Zusätze von Neuauflagen mit derselben Trophäenliste wie das Grundspiel (nicht „Remake“:
+# das ist meist ein anderes Spiel mit eigener Liste)
+EDITION = re.compile(
+    r"[\s:–-]*(?:\(|\b)(?:the\s+)?(?:"
+    # dürfen allein stehen („… Complete“, „… Director's Cut“)
+    r"(?:complete|definitive|ultimate|enhanced|game\s+of\s+the\s+year|goty)(?:\s+edition)?|director'?s\s+cut|"
+    # nur mit „Edition“ („Chess Royal“ ist ein eigenes Spiel)
+    r"(?:gold|special|collector'?s|deluxe|premium|anniversary|extended)\s+edition"
+    r")\)?\s*$|[\s:–-]+(?:remastered|hd(?:\s+remaster)?)\s*$", re.I)
+
+
+_TROPHY_TAIL = re.compile(r"[\s:–-]*\b(?:troph(?:y|ies|ys)|trophäen)(?:[\s-]*(?:set|pack|satz|sammlung))?\s*$", re.I)
+_BRAND = re.compile(r"^\s*(?:EA\s+SPORTS|Disney\s*[•·/]\s*Pixar|Disney)\W*\s+", re.I)
+
+
+def name_variants(names: list[str]) -> list[str]:
+    """Namen plus Schreibweisen, unter denen die (englischen) Guides ein Spiel führen können:
+    deutscher Artikel → „The“, Zahl am Wort abgetrennt („DIRT5™“ → „DIRT 5“), ohne
+    Ausgaben-Zusatz („… The Complete Edition“, „… Remastered“) und ohne „The“ (steht in
+    Guides oft an anderer Stelle). Die Originale bleiben vorn."""
+    out = [n for n in names if n]
+    out += [re.sub(r"^(?:die|der|das)\s+", "The ", n, flags=re.I) for n in out]
+    out += [re.sub(r"(?<=[A-Za-z])(?=\d)", " ", n) for n in out]
+    out += [EDITION.sub("", n).strip(" :-–") for n in out]
+    # „Silence Trophy Pack“, „Pacific Wings Trophys“; „EA SPORTS™ NHL™ 20“, „Disney•Pixar Toy Story 3“
+    out += [_TROPHY_TAIL.sub("", n).strip(" :-–") for n in out]
+    out += [_BRAND.sub("", n).strip(" :-–") for n in out]
+    # „The LEGO NINJAGO Movie Video Game“ heißt bei den Guides „LEGO Ninjago Movie: The Video Game“
+    out += [re.sub(r"\s+", " ", re.sub(r"\bthe\b", "", n, flags=re.I)).strip(" :-–") for n in out]
+    return list(dict.fromkeys(n for n in out if n))
 
 
 def clean_name(name: str) -> str:
@@ -329,6 +361,27 @@ class GuideDB(DailyFile):
                     by_game.setdefault(n, set()).add(g.name)
                     self._by_ids.setdefault(n, []).append(g)
         self._raw, self._base, self._dlc, self._keys, self._by_game = raw, base, dlc, list(base), by_game
+        # Kurznamen der Sony-Listen: „Skyrim“, „Modern Warfare® 3“ (Serie weggelassen) und
+        # „GTA IV“, „PvZ Garden Warfare“ (Serie abgekürzt) -> Vergleichsformen der Guide-Namen
+        self._short: dict[str, set[str]] = {}
+        # „Sly 2“, „Brothers“: Sony-Name ohne Untertitel („Sly 2: Band of Thieves“)
+        self._prefix: dict[str, set[str]] = {}
+        self._by_counts: dict[tuple, set[str]] = {}     # Trophäenzahlen -> Vergleichsformen
+        for k, gs in base.items():
+            for g in gs:
+                parts = re.split(r":\s+|\s+[-–—]\s+", g.name, maxsplit=1)
+                if len(parts) == 2 and (sub := igdb.list_key(parts[1])) and sub != k:
+                    self._short.setdefault(sub, set()).add(k)
+                if len(g.trophies) == 4:
+                    self._by_counts.setdefault(tuple(int(x or 0) for x in g.trophies), set()).add(k)
+                if len(parts) == 2 and (pre := igdb.list_key(parts[0])) and pre != k:
+                    self._prefix.setdefault(pre, set()).add(k)
+            words = k.split()
+            for j in range(2, min(len(words), 6) + 1):
+                if not all(w.isalpha() for w in words[:j]):
+                    break
+                short = " ".join(["".join(w[0] for w in words[:j])] + words[j:])
+                self._short.setdefault(short, set()).add(k)
 
     @property
     def ready(self) -> bool:
@@ -342,13 +395,16 @@ class GuideDB(DailyFile):
                 "fetched_at": self.fetched_at, "checked_at": self.checked_at}
 
     # --- Nachschlagen --------------------------------------------------------
-    def find(self, names: list[str], platforms: set[str] | None = None) -> GameGuides | None:
+    def find(self, names: list[str], platforms: set[str] | None = None,
+             counts: list[dict] | None = None) -> GameGuides | None:
         """Guides zum Spiel mit einem dieser Namen (Sony-Listenname, IGDB-Namen …), sonst zum DLC
         mit einem dieser Namen. ``platforms`` (PS3, PS4, PS5 …) der passenden Sony-Listen entscheidet,
-        wenn zwei Spiele gleich heißen (Original und Remake)."""
-        return self._find_game(names, platforms) or self._find_dlc(names)
+        wenn zwei Spiele gleich heißen (Original und Remake). ``counts`` (Trophäen je Art der
+        Sony-Listen) sichern Kurznamen ab („GTA IV“ = „Grand Theft Auto IV“)."""
+        return self._find_game(names, platforms, counts) or self._find_dlc(names)
 
-    def _find_game(self, names: list[str], platforms: set[str] | None) -> GameGuides | None:
+    def _find_game(self, names: list[str], platforms: set[str] | None,
+                   counts: list[dict] | None = None) -> GameGuides | None:
         from rapidfuzz import fuzz, process
         cands: list[Guide] = []
         for n in names:
@@ -365,6 +421,8 @@ class GuideDB(DailyFile):
                 if hit and igdb.numbers(hit[0]) == igdb.numbers(k):
                     cands = self._base[hit[0]]
                     break
+        if not cands:
+            cands = self._find_short(names, counts)
         if not cands:
             return None
         # Gleicher Name, verschiedene Spiele (z. B. Neuauflagen): die Gruppe mit den meisten Guides
@@ -406,6 +464,44 @@ class GuideDB(DailyFile):
         if era == "new":
             dlcs = {k: v2 for k, v in dlcs.items() if (v2 := [d for d in v if d.date >= PS5_ERA])}
         return GameGuides(name, base, dlcs, era=era)
+
+    def _find_short(self, names: list[str], counts: list[dict] | None) -> list[Guide]:
+        """Hauptspiel-Guides zu einem Kurznamen („Skyrim“, „GTA IV“). Passen die Trophäen der
+        Sony-Liste nicht (Platin gleich, sonst nicht weniger als laut Guide: die Liste kann DLCs
+        enthalten), ist es ein anderes Spiel. Ohne Trophäenzahlen nur, wenn es eindeutig ist."""
+        for index, exact in ((self._short, False), (self._prefix, True)):
+            for n in names:
+                q = igdb.list_key(n)
+                keys = index.get(q, set()) - {q}
+                if not keys:
+                    continue
+                gs = [g for k in sorted(keys) for g in self._base[k]]
+                if counts:
+                    # Ohne Untertitel ist der Name kurz und oft mehrdeutig („Batman“): nur bei genau
+                    # denselben Trophäenzahlen (Liste ohne DLCs) und wenn kein anderes Spiel mit
+                    # diesen Zahlen den Namen auch enthält („MONOPOLY®“: „New Monopoly“ und
+                    # „Monopoly: Star Wars …“ haben dieselben)
+                    gs = [g for g in gs if _fits(g.trophies, counts, exact)]
+                    if exact and gs and self._ambiguous(q, gs, counts):
+                        gs = []
+                elif len({frozenset(g.games) for g in gs}) > 1:
+                    gs = []
+                if gs:
+                    return gs
+        return []
+
+    def _ambiguous(self, q: str, found: list[Guide], counts: list[dict]) -> bool:
+        """Gibt es ein anderes Spiel (andere Spielnummer) mit diesen Trophäenzahlen, dessen
+        Guide-Name alle Wörter von ``q`` enthält?"""
+        words, games = set(q.split()), frozenset().union(*(g.games for g in found))
+        for c in counts:
+            have = tuple(int(c.get(k) or 0) for k in ("platinum", "gold", "silver", "bronze"))
+            for k in self._by_counts.get(have, set()):
+                if words <= set(k.split()) and any(
+                        g.games and not g.games & games and [int(x or 0) for x in g.trophies] == list(have)
+                        for g in self._base[k]):
+                    return True
+        return False
 
     def _dlcs_of(self, games: frozenset, name: str) -> dict[str, list[Guide]]:
         dlcs: dict[str, list[Guide]] = {}
@@ -464,12 +560,18 @@ class GuideDB(DailyFile):
         """„Bloodborne - The Old Hunters DLC“ (Spiel „Bloodborne“) -> „The Old Hunters“;
         „Saints Row IV - Enter the Dominatrix DLC“ (Spiel „Saints Row IV: Re-Elected“)
         -> „Enter the Dominatrix“: gemeinsame Wörter am Anfang fallen weg."""
+        def fold(w: str) -> str:          # „IV“ == „4“ („Grand Theft Auto IV - TLAD“)
+            return _fold(matching._arabic(_fold(w)))
         words = re.findall(r"\S+", _DLC.sub("", full))
-        game_words = [_fold(w) for w in re.findall(r"\S+", game)]
+        game_words = [fold(w) for w in re.findall(r"\S+", game)]
         i = 0
-        while i < len(words) and i < len(game_words) and _fold(words[i]) == game_words[i] and _fold(words[i]):
+        while i < len(words) and i < len(game_words) and fold(words[i]) == game_words[i] and fold(words[i]):
             i += 1
         rest = " ".join(words[i:]) if i else " ".join(words)
+        # „Call of Duty: Modern Warfare 3 - Modern Warfare 3 - Vertigo DLC“: Spielname doppelt
+        sub = re.split(r":\s+", game, maxsplit=1)[-1]
+        if i and sub != game:
+            rest = re.sub(r"^[\s\-–—:|]*" + re.escape(sub) + r"(?=[\s\-–—:|])", "", rest, flags=re.I)
         if not i and re.search(r"\S(?::| [-–—|]) ", rest):   # „RE4: Separate Ways“ zum Spiel „Resident Evil 4“
             rest = re.split(r"(?<=\S)(?::| [-–—|]) ", rest, maxsplit=1)[1]
         if i:   # „Resident Evil 4 Remake: Separate Ways“ zum Spiel „Resident Evil 4“
@@ -495,6 +597,20 @@ def _same_game(a: str, b: str) -> bool:
     wa, wb = set(a.split()), set(b.split())
     diff = wa ^ wb
     return all(w in _EDITION_WORDS or re.fullmatch(r"(19|20)\d\d", w) for w in diff)
+
+
+def _fits(trophies: list, counts: list[dict], exact: bool = False) -> bool:
+    """Passt eine Guide-Trophäenzahl [Platin, Gold, Silber, Bronze] zu einer der Sony-Listen?
+    Die Liste darf mehr haben (DLCs), mit ``exact`` nicht."""
+    if len(trophies) != 4:
+        return False
+    for c in counts:
+        have = [int(c.get(k) or 0) for k in ("platinum", "gold", "silver", "bronze")]
+        if exact and have == [int(t or 0) for t in trophies]:
+            return True
+        if not exact and have[0] == trophies[0] and all(int(t or 0) <= h for t, h in zip(trophies, have)):
+            return True
+    return False
 
 
 def _fold(text: str) -> str:
