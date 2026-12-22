@@ -661,17 +661,19 @@ class PSNClient:
             "group": t.get("trophyGroupId") or "default",
             "target": _int_or_none(t.get("trophyProgressTargetValue")),
         } for t in body.get("trophies") or []]
-        names: dict[str, str] = {}
         if not groups:
-            return trophies, names
+            return trophies, {}
         try:
-            gbody = await self.get(f"{TROPHY_BASE}/npCommunicationIds/{np_id}/trophyGroups",
-                                   {"npServiceName": service})
-            for g in gbody.get("trophyGroups") or []:
-                names[g.get("trophyGroupId") or "default"] = g.get("trophyGroupName") or ""
+            return trophies, await self.group_names(np_id, service)
         except PSNError:
-            pass
-        return trophies, names
+            return trophies, {}
+
+    async def group_names(self, np_id: str, service: str, lang: str | None = None) -> dict[str, str]:
+        """Namen der Trophäengruppen (Hauptspiel, DLCs), mit ``lang`` in einer anderen Sprache."""
+        body = await self.get(f"{TROPHY_BASE}/npCommunicationIds/{np_id}/trophyGroups",
+                              {"npServiceName": service}, **({"lang": lang} if lang else {}))
+        return {g.get("trophyGroupId") or "default": g.get("trophyGroupName") or ""
+                for g in body.get("trophyGroups") or []}
 
     async def earned(self, account_id: str, np_id: str, service: str) -> dict[int, dict]:
         """Fortschritt des Nutzers je Trophäe: earned, Zeitpunkt, Seltenheit,

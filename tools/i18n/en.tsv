@@ -2194,7 +2194,6 @@ Dieses Spiel hat keine versteckten Trophäen.	This game has no hidden trophies.
 Leichteste Platin zuerst	Easiest platinum first
 Kürzeste Platin zuerst	Shortest platinum first
 Schwierigkeit laut Guides (1–10)	Difficulty according to guides (1–10)
-Schwerster Teil laut Guides	Hardest part according to guides
 {} Durchgang	{} playthrough
 {} Durchgänge	{} playthroughs
 Guides {}–{}	Guides {}–{}
@@ -2210,7 +2209,6 @@ Platin laut Guides	Platinum according to guides
 100 % laut Guides	100 % according to guides
 100 % mit allen DLCs laut Guides	100 % with all DLCs according to guides
 Dauer laut Guides	Duration according to guides
-Dauer mit allen DLCs laut Guides	Duration with all DLCs according to guides
 {} · {} offen	{} · {} left
 {} Durchgang laut Guides	{} playthrough according to guides
 {} Durchgänge laut Guides	{} playthroughs according to guides
@@ -2219,4 +2217,5 @@ Nur Trophy-Tracker und Trophäenliste?	Only Trophy Tracker and Trophy List?
 Dafür brauchst du kein Twitch. Du meldest dich danach nur bei PSN an. Twitch kannst du hier jederzeit später verbinden.	You don't need Twitch for that. You'll only sign in to PSN afterwards. You can connect Twitch here any time later.
 Ohne Twitch weiter	Continue without Twitch
 Wieder starten mit einem Doppelklick auf Tally im Programme-Ordner.	Start again by double-clicking Tally in the Applications folder.
-100 % mit DLCs	100% with DLCs
+Guide bei {} öffnen	Open guide on {}
+Eingabe löschen	Clear input

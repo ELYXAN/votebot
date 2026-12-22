@@ -243,6 +243,21 @@ input[type=text], input[type=search], input[type=date], input[type=password], in
   font-size: .95rem;
   transition: border-color .15s, box-shadow .15s, background .15s;
 }
+/* Suchfeld mit „x“ zum Leeren (makeClearable in common.js) */
+.search-box { position: relative; display: block; min-width: 0; }
+.search-box > input { padding-right: 2.3rem; }
+.search-box > input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.search-box > .search-x {
+  position: absolute; right: .4rem; top: 0; bottom: 0; margin: auto 0; display: grid; place-items: center;
+  width: 1.6rem; height: 1.6rem; min-height: 0; padding: 0; border: 0; border-radius: 7px;
+  background: none; box-shadow: none; color: var(--muted); cursor: pointer; transition: color .15s, background .15s;
+}
+.search-box > .search-x:hover, .search-box > .search-x:focus-visible { color: var(--text); background: rgba(var(--ink),0.1); }
+/* Ohne die Hover-Bewegung und den Lichtstreifen der übrigen Knöpfe: Das „x“ bleibt ruhig stehen */
+.search-box > .search-x:is(:hover, :active, :focus-visible):not(:disabled) { transform: none; filter: none; box-shadow: none; opacity: 1; }
+.search-box > .search-x::after { content: none; }
+.search-box > .search-x .ic { width: .95rem; height: .95rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.search-box > input:placeholder-shown + .search-x { display: none; }
 input:focus, select:focus {
   outline: none;
   border-color: var(--accent);
@@ -362,8 +377,9 @@ input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin
 .dd-list.up { transform: translateY(4px); }
 .dd-list.show { opacity: 1; transform: none; }
 .dd-opts { overflow-y: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
+.dd-list .search-box { flex: 0 0 auto; margin: 0 0 5px; }
 .dd-list .dd-search {
-  flex: 0 0 auto; width: 100%; margin: 0 0 5px; padding: .5rem .7rem; font-size: .88rem;
+  width: 100%; margin: 0; padding: .5rem 2.3rem .5rem .7rem; font-size: .88rem;
   background: rgba(0,0,0,0.3); border: 1px solid var(--edge-soft); border-radius: 9px;
 }
 .dd-group { padding: .5rem .7rem .25rem; font-size: .68rem; font-weight: 700; letter-spacing: 1.3px; text-transform: uppercase; color: var(--faint); }
@@ -1011,7 +1027,7 @@ small.note { color: var(--muted); display: block; margin-top: .45rem; font-size:
 .th-date { flex: none; width: 5.6rem; color: var(--faint); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .tag.trophy_hour { background: rgba(74,158,255,0.18); color: #b9dcff; }
 .th-head .muted { font-size: .85rem; }
-.a-th input[type=search] { margin-top: .2rem; }
+.a-th .search-box { margin-top: .2rem; }
 input[type=date] { color-scheme: dark; }
 .rw-actions { display: flex; align-items: center; gap: .45rem; flex: none; }
 .rw-actions .rw-limit { display: flex; gap: .5rem; flex: none; }
@@ -1319,7 +1335,8 @@ button.secondary:hover, button.ghost:hover, button.danger:hover, .seg > button:h
 }
 .panel-tool-label { font-size: .78rem; font-weight: 650; color: var(--muted); margin-right: .2rem; white-space: nowrap; }
 .panel-tool > input { flex: 1 1 8rem; width: auto; min-width: 0; padding: .55rem .75rem; font-size: .88rem; }
-.panel-tool > input[type=search] { flex-basis: 100%; }
+.panel-tool > .search-box { flex: 1 1 100%; }
+.panel-tool > .search-box > input { padding: .55rem 2.3rem .55rem .75rem; font-size: .88rem; }
 .panel-msg { margin: 0; padding: 0 1.15rem; min-height: 0; }
 .panel-msg:not(:empty) { padding: .55rem 1.15rem; border-bottom: 1px solid var(--edge-soft); }
 .panel-body.scroll { max-height: 380px; overflow-y: auto; }
@@ -1532,7 +1549,7 @@ button.secondary:hover:not(:disabled), button.ghost:hover:not(:disabled), button
 .tr-pick-layout { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .panel-body.scroll.tall { max-height: 640px; }
 .panel-form.one { grid-template-columns: minmax(0, 1fr); }
-.tr-pick-layout .panel-tool > input[type=search] { flex: 1 1 12rem; flex-basis: auto; }
+.tr-pick-layout .panel-tool > .search-box { flex: 1 1 12rem; flex-basis: auto; }
 /* Spieleliste: breiteres Feld, Bild ganz sichtbar, unscharfe Kopie füllt die Ränder */
 .li.tr-title { grid-template-columns: 4.3rem minmax(0, 1fr) auto; }
 .tr-gicon { width: 4.3rem; border-radius: 10px; position: relative; isolation: isolate; }
@@ -1749,7 +1766,7 @@ a.tr-step-btn:hover { background: rgba(var(--ink),0.13); }
 .tl-stat b { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .tl-stat span { font-size: .76rem; color: var(--muted); white-space: nowrap; }
 .tl-games .panel-tool { flex-wrap: wrap; }
-.tl-games .panel-tool > input[type=search] { flex: 1 1 14rem; }
+.tl-games .panel-tool > .search-box { flex: 1 1 14rem; }
 .tl-games .tr-sort { width: 13rem; }
 /* Spielzeilen über die ganze Breite: Bild | Name | Fortschritt | Trophäen je Typ | Pfeil */
 .tl-games .li.tl-title { grid-template-columns: 4.3rem minmax(0, 1fr) minmax(10rem, 14rem) 17.5rem auto; gap: 1.3rem; cursor: pointer; }
@@ -1809,16 +1826,15 @@ a.tr-step-btn:hover { background: rgba(var(--ink),0.13); }
 [data-theme="light"] .tl-diff.d-mid { color: #2a6fd6; }
 [data-theme="light"] .tl-diff.d-hard { color: #c46a12; }
 [data-theme="light"] .tl-diff.d-brutal { color: #d63a32; }
-.tl-guide-box { margin: .9rem 1.2rem 0; display: flex; flex-wrap: wrap; gap: .6rem; }
-.tl-gcard { display: flex; flex-direction: column; gap: .45rem; min-width: 0; max-width: 16rem; padding: .6rem .8rem .7rem;
-  border-radius: 12px; background: rgba(var(--ink),0.04); border: 1px solid var(--edge-soft); }
-.tl-gcard.main { background: rgba(127,139,255,0.08); border-color: rgba(127,139,255,0.28); }
-.tl-gcard-k { font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-dim);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-gcard.main .tl-gcard-k { color: var(--text); }
-.tl-gcard .tl-tags { gap: .4rem; }
-.tl-gcard .tl-diff { height: 22px; font-size: .8rem; padding: 0 .55rem; }
-.tl-gcard.dlc .tl-gcard-k { text-transform: none; letter-spacing: 0; font-size: .78rem; font-weight: 600; }
+/* Gruppenkopf (Hauptspiel, DLC): Name, Guide-Werte und Knopf zum Guide */
+.tl-group-head .tr-group-name { gap: .6rem; }
+.tl-group-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl-group-head .tl-tags { flex: none; flex-wrap: nowrap; }
+.tl-guide-link { display: inline-flex; align-items: center; gap: .3rem; flex: none; box-sizing: border-box; height: 22px; padding: 0 .6rem;
+  border-radius: 999px; border: 1px solid rgba(127,139,255,0.4); background: rgba(127,139,255,0.14); color: var(--accent-soft);
+  font-size: .72rem; font-weight: 700; line-height: 1; text-decoration: none; transition: background .15s, color .15s; }
+.tl-guide-link:hover, .tl-guide-link:focus-visible { background: rgba(127,139,255,0.28); color: var(--text); }
+.tl-guide-link .ic { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .tl-reveal { display: inline-flex; align-items: center; gap: .4rem; flex: none; }
 .tl-reveal .ic, .tl-back-bar .ic, .tl-chev { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tl-reveal .ic { width: 1rem; height: 1rem; }
@@ -1826,7 +1842,7 @@ a.tr-step-btn:hover { background: rgba(var(--ink),0.13); }
 .tl-hid-tag { margin-left: .55rem; font-size: .64rem; font-weight: 750; letter-spacing: .03em; padding: .08rem .45rem; border-radius: 999px;
   background: rgba(127,139,255,0.16); color: var(--accent-soft); white-space: nowrap; }
 .tl-note { margin: .9rem 1.2rem 0; }
-#tl-game .panel-tool > input[type=search] { flex: 1 1 12rem; }
+#tl-game .panel-tool > .search-box { flex: 1 1 12rem; }
 #tl-list .tr-act { display: grid; grid-template-columns: 7.2rem 6.4rem; gap: 1.4rem; align-items: center; }
 .tl-lost-pill { background: rgba(255,107,99,0.14); color: var(--red); border-color: rgba(255,107,99,0.4); white-space: nowrap; }
 .tr-row.lost .li-main b { text-decoration: line-through; text-decoration-color: rgba(255,107,99,0.6); }
@@ -1837,6 +1853,10 @@ a.tr-step-btn:hover { background: rgba(var(--ink),0.13); }
   .tl-stat { align-items: flex-start; }
   .tl-game-icon { height: 64px; min-width: 64px; max-width: 120px; }
   .tl-game-side { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) {
+  .tl-group-head { grid-template-columns: minmax(0, 1fr) auto; row-gap: .5rem; }
+  .tl-group-head .tr-group-name { grid-column: 1 / -1; flex-wrap: wrap; }
 }
 
 /* ========== Death Counter ========== */
@@ -2360,7 +2380,7 @@ iframe { color-scheme: normal; }
 .gl-body { padding: 1.1rem 1.15rem 1.2rem; }
 .gl-body > .pane-desc:last-child { margin-bottom: 0; }
 .gl-table-wrap + .pane-desc { margin-top: .7rem; }
-.gl-tool input[type="search"] { flex: 1 1 14rem; min-width: 0; }
+.gl-tool .search-box { flex: 1 1 14rem; min-width: 0; }
 .gl-tool > .dd, .gl-tool > select { width: 13rem; flex: none; }
 .gl-li { cursor: pointer; }
 .gl-li:hover { background: rgba(var(--ink),0.04); }

@@ -337,3 +337,36 @@ def test_short_name_ambiguous_by_counts(tmp_path):
     }
     db = make_db(tmp_path, raw)
     assert db.find(["MONOPOLY®"], {"PS5"}, counts(1, 5, 15, 10)) is None
+
+
+def test_guide_urls_and_preference():
+    def g(key, a, t=(1, 1, 1, 1), d=1):
+        return P.Guide(key, {"n": "X Trophy Guide", "a": a, "r": [3, 1, 5], "t": list(t), "d": d})
+    assert g("torn-trophy-guide/", 4386).url == "https://knoef.info/torn-trophy-guide/"
+    assert g("far-cry-5/guide/", 33064).url == "https://www.playstationtrophies.org/game/far-cry-5/guide/"
+    assert g("trophy-tom/mixtape-trophy-guide/", 148000).url == "https://www.trophytom.com/mixtape-trophy-guide/"
+    assert g("unbekannt/", 0).url == "" and g('x" onclick="/', 16).url == ""
+    pyx, old, new = g("x-roadmap/", 16, d=9), g("1", 1), g("2", 1, (1, 2, 2, 2), d=5)
+    assert P.best_link([pyx, old, new])["url"].endswith("/guide/2")
+    assert P.best_link([pyx, old, new], [1, 1, 1, 1])["url"].endswith("/guide/1")   # gleiche Trophäenzahlen
+    assert P.best_link([pyx])["source"] == "PowerPyx" and P.best_link([g("unbekannt/", 0)]) is None
+
+
+def test_match_dlc_groups():
+    def g(key, t):
+        return P.Guide(key, {"n": "Far Cry 5 DLC Trophy Guide", "a": 1, "r": [3, 1, 5], "t": t})
+    a, a2, b, c = g("1", [0, 1, 1, 5]), g("2", [1, 2, 10, 38]), g("3", [0, 1, 1, 5]), g("4", [0, 0, 2, 6])
+    gg = P.GameGuides("Far Cry 5", [], {"Hours of Darkness": [a], "Hours of Darkness Vietnam": [a2],
+                                        "Lost on Mars": [b], "Season 2": [c]})
+
+    def group(names, counts):
+        return {"names": names, "counts": counts}
+    groups = {"001": group(["Düstere Stunden"], [0, 1, 1, 5]), "002": group(["Far Cry®5: Lost on Mars"], [0, 1, 1, 5]),
+              "003": group(["Season 3"], [0, 0, 1, 6])}
+    # Zahlen im Namen müssen stimmen; ohne passenden Namen lieber kein Guide
+    assert P.match_groups(gg, groups, by_counts=False) == {"002": [b]}
+    groups["001"]["names"].append("Hours of Darkness")
+    assert P.match_groups(gg, groups) == {"001": [a, a2], "002": [b]}
+    # eindeutig gleiche Trophäenzahlen
+    groups["003"] = group(["Zweite Staffel"], [0, 0, 2, 6])
+    assert P.match_groups(gg, groups)["003"] == [c]

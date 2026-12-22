@@ -111,7 +111,7 @@ function tlRunsTag(n) {
 }
 function tlRuns(n) { return n ? `${n} ${n === 1 ? "Durchgang" : "Durchgänge"}` : ""; }
 // Hinter dem Spielnamen: Schwierigkeit, Dauer und Durchgänge der Platin (ohne Platin: 100 %)
-// laut Guides. 100 % mit DLCs steht ausführlich auf der Seite des Spiels.
+// laut Guides. Die Werte je DLC stehen auf der Seite des Spiels.
 function tlGuideTags(t, g) {
   if (!g) return "";
   const p = g.plat;
@@ -309,7 +309,6 @@ function renderTrophylistGame() {
   btn.textContent = tracked ? "Wird im Tracker verfolgt" : "Im Tracker verfolgen";
   setText("tl-game-when", g.loaded_at ? `Stand: ${trAgo(g.loaded_at)}` : "");
 
-  renderTrophylistGuide(g);
   const lost = g.unobtainable || {};
   const lostTxt = lost.whole ? "Dieses Spiel ist laut PSNP+ komplett nicht mehr erreichbar."
     : lost.count === 1 ? "1 Trophäe ist laut PSNP+ nicht mehr erreichbar."
@@ -323,21 +322,15 @@ function renderTrophylistGame() {
   renderTrophylistTrophies();
 }
 
-// Spielseite: Werte aus den Guides ausführlich (Platin, 100 %, je DLC)
-function renderTrophylistGuide(g) {
-  const box = $("tl-guide"), gd = g.guide, t = g.title;
-  box.classList.toggle("hidden", !gd || !!g.loading);
-  if (!gd || g.loading) return;
-  // Je Teil eine Karte: Name oben, darunter nur die Plaketten (Schwierigkeit, Dauer, Durchgänge)
-  const card = (label, tags, cls = "") => tags ? `<div class="tl-gcard${cls}"><span class="tl-gcard-k" title="${esc(label)}">${esc(label)}</span><span class="tl-tags">${tags}</span></div>` : "";
-  const tags = (p) => tlDiff(p.difficulty) + tlHrs(p.hours) + tlRunsTag(p.runs);
-  let html = card(t.defined.platinum ? "Platin" : "100 %", tags(gd.plat), " main");
-  if (gd.full && t.defined.platinum) {
-    html += card("100 % mit DLCs", tlDiff(gd.full.difficulty, "Schwerster Teil laut Guides") + tlHrs(gd.full.hours, "Dauer mit allen DLCs laut Guides"), " full");
-    html += gd.dlcs.map(d => card(d.name, tags(d), " dlc")).join("");
-  }
-  box.innerHTML = html;
-  box.classList.toggle("hidden", !html);
+// Spielseite, Kopf einer Trophäengruppe: Schwierigkeit, Dauer, Durchgänge und Knopf zum Guide
+function tlGroupGuide(g, gid) {
+  const gd = g.guide;
+  const p = gd && ((gd.groups || {})[gid] || (gid === "default" ? gd.plat : null));
+  if (!p) return "";
+  const tags = tlDiff(p.difficulty) + tlHrs(p.hours) + tlRunsTag(p.runs);
+  const l = p.link && /^https:\/\//.test(p.link.url) ? p.link : null;
+  return (tags ? `<span class="tl-tags">${tags}</span>` : "") + (l
+    ? `<a class="tl-guide-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="Guide bei ${esc(l.source)} öffnen">Guide<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h11v11M19 5L5 19"/></svg></a>` : "");
 }
 
 const TL_SORTS = {
@@ -408,7 +401,6 @@ function renderTrophylistTrophies() {
   const groups = g.groups || {};
   const ids = [...new Set(all.map(r => r.group || "default"))]
     .sort((a, b) => (a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b, undefined, { numeric: true })));
-  if (ids.length < 2) { box.innerHTML = rows.map(rowHtml).join(""); return; }
   box.innerHTML = ids.map(gid => {
     const part = rows.filter(r => (r.group || "default") === gid);
     if (!part.length) return "";
@@ -416,8 +408,8 @@ function renderTrophylistTrophies() {
     const got = inGroup.filter(r => r.earned).length;
     const pct = inGroup.length ? Math.round(100 * got / inGroup.length) : 0;
     const title = gid === "default" ? "Hauptspiel" : (groups[gid] || `DLC ${gid}`);
-    return `<div class="tr-group-head${gid === "default" ? "" : " dlc"}">
-        <span class="tr-group-name">${gid === "default" ? "" : '<span class="tr-dlc-tag">DLC</span>'}${esc(title)}</span>
+    return `<div class="tr-group-head tl-group-head${gid === "default" ? "" : " dlc"}">
+        <span class="tr-group-name">${gid === "default" ? "" : '<span class="tr-dlc-tag">DLC</span>'}<span class="tl-group-title" title="${esc(title)}">${esc(title)}</span>${tlGroupGuide(g, gid)}</span>
         <span class="tr-group-bar"><span style="width:${pct}%"></span></span>
         <span class="tr-group-count">${got} / ${inGroup.length}</span>
       </div>${part.map(rowHtml).join("")}`;

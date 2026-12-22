@@ -16,6 +16,9 @@ merkt sich jedes Ergebnis, bis eine neue Fassung der Sammlung kommt. Die Guides 
 PSN liefert die Spielnamen aber deutsch („Indiana Jones und der Große Kreis“). Für die Suche
 holt Tally die Spieleliste deshalb einmal zusätzlich auf Englisch und merkt sich die englischen
 Namen dauerhaft (``trophy_names_en.json``); neue Anfragen gibt es nur für neue Spiele.
+Auf der Seite eines Spiels stehen die Werte je Trophäengruppe (Hauptspiel, DLCs) samt Link zum
+Guide. Lassen sich die deutschen DLC-Namen keinem Guide zuordnen, kostet das beim ersten Öffnen
+eine weitere Anfrage für die englischen.
 
 Nicht mehr erreichbare Trophäen kommen aus der PSNP+-Liste der Community
 (``psnunobtainable``); deren Nummern zählen ab 1 in der Reihenfolge des Spiels, PSN zählt
@@ -51,7 +54,8 @@ class TrophyList:
         self.names_file = names_file
         self._en: dict[str, str] = self._load_names()       # NP-ID -> englischer Spielname
         self._en_asked: dict[str, float] = {}                # Konto -> wann zuletzt englisch gefragt
-        self._guide_cache: dict[tuple[str, str], dict | None] = {}
+        self._guide_cache: dict[tuple[str, str], tuple] = {}     # (GameGuides, Kurzform) oder (None, None)
+        self._en_groups: OrderedDict[str, dict[str, str]] = OrderedDict()   # NP-ID -> englische DLC-Namen
         self._guide_version = 0.0
         self.unobtainable = unobtainable
         self.shutdowns = shutdowns
@@ -166,7 +170,9 @@ class TrophyList:
             counts: dict[str, int] = {}
             for t in trophies:
                 counts[t.get("type") or ""] = counts.get(t.get("type") or "", 0) + 1
-            guide = await asyncio.to_thread(self._guide_lookup, name, platform, np_id, counts)
+            gg, info = await asyncio.to_thread(self._guide_entry, name, platform, np_id, counts)
+            if info:
+                guide = {**info, "groups": await self._guide_groups(gg, np_id, service, name, trophies, groups)}
         return {"np_id": np_id, "groups": groups, "trophies": rows, "loaded_at": ts, "guide": guide,
                 "summary": self.tracker._summary(rows),
                 "unobtainable": {"reason": lost["reason"], "whole": lost["whole"], "count": len(lost["ids"]),
@@ -239,16 +245,54 @@ class TrophyList:
 
     # --- Guides (Schwierigkeit, Dauer) ------------------------------------------
     def _guide_lookup(self, name: str, platform: str, np_id: str = "", counts: dict | None = None) -> dict | None:
-        """Guide-Werte zu einem Spiel (läuft im Hintergrund-Thread, Ergebnis gemerkt).
+        return self._guide_entry(name, platform, np_id, counts)[1]
+
+    def _guide_entry(self, name: str, platform: str, np_id: str, counts: dict | None) -> tuple:
+        """Guides eines Spiels und ihre Kurzform (läuft im Hintergrund-Thread, Ergebnis gemerkt).
         ``counts``: Trophäen je Art der Liste, sichert Kurznamen wie „GTA IV“ ab."""
         names = self._names_for(np_id, name)
         key = (names[0], platform)
         if key in self._guide_cache:
             return self._guide_cache[key]
         gg = self.guides.find(names, set(psn.platforms(platform)) or None, [counts] if counts else None)
-        info = guide_info(gg) if gg and not gg.dlc and gg.base else None
-        self._guide_cache[key] = info
-        return info
+        found = (gg, guide_info(gg)) if gg and not gg.dlc and gg.base else (None, None)
+        self._guide_cache[key] = found
+        return found
+
+    async def _guide_groups(self, gg, np_id: str, service: str, name: str, trophies: list[dict],
+                            names: dict[str, str]) -> dict[str, dict]:
+        """Guide-Werte und Link je Trophäengruppe: "default" = Hauptspiel, sonst DLC."""
+        counts: dict[str, list[int]] = {}
+        for t in trophies:
+            c = counts.setdefault(t.get("group") or "default", [0, 0, 0, 0])
+            if t.get("type") in TYPES:
+                c[TYPES.index(t["type"])] += 1
+        out = {"default": {**_part(gg.base), "link": psnguides.best_link(gg.base, counts.get("default"))}}
+        dlcs = {gid: {"names": [names.get(gid) or ""], "counts": c} for gid, c in counts.items() if gid != "default"}
+        if not dlcs or not gg.dlcs:
+            return out
+        games = [name, self.english_name(np_id)]
+        found = psnguides.match_groups(gg, dlcs, games, by_counts=False)
+        matched = {id(g) for gs in found.values() for g in gs}
+        if len(found) < len(dlcs) and any(id(g) not in matched for gs in gg.dlcs.values() for g in gs):
+            en = await self._english_groups(np_id, service)
+            for gid, d in dlcs.items():
+                d["names"].append(en.get(gid) or "")
+            found = psnguides.match_groups(gg, dlcs, games)
+        for gid, gs in found.items():
+            out[gid] = {**_part(gs), "link": psnguides.best_link(gs, dlcs[gid]["counts"])}
+        return out
+
+    async def _english_groups(self, np_id: str, service: str) -> dict[str, str]:
+        if np_id not in self._en_groups:
+            try:
+                self._en_groups[np_id] = await self.psn.group_names(np_id, service, lang="en-US")
+            except psn.PSNError as e:       # nur Zusatzinfo: beim nächsten Öffnen erneut
+                log.info("Trophäenliste: englische DLC-Namen gerade nicht abrufbar (%s).", e)
+                return {}
+            while len(self._en_groups) > DEFS_KEEP:
+                self._en_groups.popitem(last=False)
+        return self._en_groups[np_id]
 
     async def _guides_ready(self) -> bool:
         if not self.guides:

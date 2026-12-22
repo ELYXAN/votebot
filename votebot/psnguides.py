@@ -92,6 +92,31 @@ def clean_name(name: str) -> str:
     return out
 
 
+# Quelle laut Kennzeichen ``a`` der Sammlung (Bitfeld) -> (Name, Adresse des Guides). Die
+# Reihenfolge ist zugleich die Vorliebe für den Guide-Knopf der Trophäenliste.
+SITES = (
+    (1, "PSNProfiles", "https://psnprofiles.com/guide/{}"),
+    (16, "PowerPyx", "https://www.powerpyx.com/{}"),
+    (2, "Knoef", "https://knoef.info/{}"),
+    (8, "PlayStationTrophies", "https://www.playstationtrophies.org/game/{}"),
+    (4, "PlatGet", "https://platget.com/{}"),
+)
+_KEY_OK = re.compile(r"[\w./%+~-]+")
+
+
+def site_of(key: str, flags: int) -> tuple[str, str, int]:
+    """(Quelle, Adresse, Rang) eines Guides; Adresse "" = unbekannt."""
+    if _KEY_OK.fullmatch(key):
+        for rank, (bit, name, url) in enumerate(SITES):
+            if flags & bit:
+                return name, url.format(key), rank
+        if key.startswith("trophy-tom/"):
+            return "Trophy Tom", "https://www.trophytom.com/" + key.removeprefix("trophy-tom/"), len(SITES)
+        if key.isdigit():
+            return SITES[0][1], SITES[0][2].format(key), 0
+    return source_of(key), "", 99
+
+
 def source_of(key: str) -> str:
     """Quelle eines Guides aus seinem Schlüssel in der Sammlung."""
     if key.isdigit():
@@ -108,7 +133,8 @@ def source_of(key: str) -> str:
 
 
 class Guide:
-    __slots__ = ("key", "name", "dlc", "games", "difficulty", "runs", "hours", "trophies", "source", "date")
+    __slots__ = ("key", "name", "dlc", "games", "difficulty", "runs", "hours", "trophies", "source", "date",
+                 "url", "rank")
 
     def __init__(self, key: str, raw: dict) -> None:
         r = list(raw.get("r") or [0, 0, 0]) + [0, 0, 0]
@@ -120,7 +146,7 @@ class Guide:
         self.runs = float(r[1] or 0)
         self.hours = float(r[2] or 0)
         self.trophies = list(raw.get("t") or [])
-        self.source = source_of(key)
+        self.source, self.url, self.rank = site_of(key, int(raw.get("a") or 0))
         self.date = int(raw.get("d") or 0)
 
 
@@ -170,6 +196,77 @@ def hours(guides: list[Guide]) -> float:
 def runs(guides: list[Guide]) -> int:
     """Durchgänge laut Guides; Unplausibles (Online-Spiele mit „100“) zählt nicht."""
     return round(_median([g.runs for g in guides if 0 < g.runs <= MAX_RUNS]))
+
+
+def best_link(guides: list[Guide], counts: list[int] | None = None) -> dict | None:
+    """Guide zum Öffnen: PSNProfiles vor PowerPyx vor den übrigen; gibt es dort mehrere, der mit
+    denselben Trophäenzahlen (``counts``), dann der neueste."""
+    found = [g for g in guides if g.url]
+    if not found:
+        return None
+    g = min(found, key=lambda g: (g.rank, not counts or _counts(g) != counts, -g.date))
+    return {"url": g.url, "source": g.source}
+
+
+def _counts(g: Guide) -> list[int]:
+    return [int(x or 0) for x in g.trophies]
+
+
+def match_groups(gg: "GameGuides", groups: dict[str, dict], game_names: list[str] = (),
+                 by_counts: bool = True) -> dict[str, list[Guide]]:
+    """Trophäengruppen einer Sony-Liste (nur DLCs: ID -> {"names": [...], "counts": [P, G, S, B]})
+    den DLC-Guides zuordnen. Zuerst über den Namen; mit ``by_counts`` bekommen übrige Gruppen
+    einen übrigen Guide mit denselben Trophäenzahlen, wenn das auf beiden Seiten eindeutig ist
+    (deutscher Gruppenname ohne englischen). Im Zweifel bleibt eine Gruppe ohne Guide."""
+    out: dict[str, list[Guide]] = {}
+    games = [n for n in dict.fromkeys([gg.name, *game_names]) if n]
+    prefixes = [k + " " for k in map(igdb.list_key, games) if k]
+
+    def name_forms(name: str) -> set[str]:      # mit und ohne Spielnamen davor („Bloodborne: The Old Hunters“)
+        k = igdb.list_key(name)
+        return {f for f in [k] + [igdb.list_key(GuideDB._dlc_name(name, game)) for game in games]
+                + [k.removeprefix(p) for p in prefixes] if f}
+    forms = {gid: set().union(*(name_forms(n) for n in g["names"] if n)) for gid, g in groups.items()}
+    left = []
+    for label, guides in gg.dlcs.items():
+        k = igdb.list_key(label)
+        scores = {gid: s for gid, ks in forms.items()
+                  if (s := max((_label_score(k, x) for x in ks), default=0))}
+        # Nur ein Teil des Namens passt: nicht, wenn die Trophäenzahlen dagegen sprechen
+        scores = {gid: s for gid, s in scores.items() if s > 80 or not any(
+            c[0] == 0 and sum(c) and c != groups[gid]["counts"] for c in map(_counts, guides) if len(c) == 4)}
+        top = [gid for gid, s in scores.items() if s == max(scores.values())]
+        if len(top) == 1:
+            out.setdefault(top[0], []).extend(guides)
+        else:
+            left.append((label, guides))
+    if not by_counts:
+        return out
+    if len(groups) == 1 and not out and len(gg.dlcs) == 1 and left and left[0][0] == "DLC":
+        return {next(iter(groups)): list(left[0][1])}      # Guide heißt nur „… DLC“, es gibt nur einen
+    free = [gid for gid in groups if gid not in out]
+    for label, guides in left:
+        have = [c for c in map(_counts, guides) if len(c) == 4 and c[0] == 0 and sum(c) >= 3]
+        hit = [gid for gid in free if groups[gid]["counts"] in have]
+        rivals = [lb for lb, gs in left if hit and any(_counts(g) == groups[hit[0]]["counts"] for g in gs)]
+        if len(hit) == 1 and len(rivals) == 1:
+            out[hit[0]] = list(guides)
+    return out
+
+
+def _label_score(a: str, b: str) -> float:
+    """Wie gut passen zwei DLC-Namen (Vergleichsform)? 0 = gar nicht, 80 = einer steckt ganz im
+    anderen („Hours of Darkness“ / „Hours of Darkness Vietnam“), 100 = gleich."""
+    from rapidfuzz import fuzz
+    if not a or not b or igdb.numbers(a) != igdb.numbers(b):
+        return 0
+    if a == b:
+        return 100
+    ratio = fuzz.ratio(a, b)
+    if ratio >= 88:
+        return ratio
+    short, long = sorted((set(a.split()), set(b.split())), key=len)
+    return 80 if len(short) >= 2 and short <= long else 0
 
 
 def hardest(guides: list[Guide]) -> float:

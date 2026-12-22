@@ -324,7 +324,8 @@ function makeDropdown(select) {
   const box = document.createElement("div");
   box.className = "dd-opts";
   box.setAttribute("role", "listbox");
-  list.append(search, box);
+  const searchBox = makeClearable(search);
+  list.append(searchBox, box);
 
   let active = -1;      // markierter Eintrag (Index im <select>)
   let visible = [];     // Indizes der aktuell sichtbaren Einträge
@@ -388,7 +389,7 @@ function makeDropdown(select) {
     if (select.disabled || isOpen()) return;
     search.value = "";
     const withSearch = select.options.length >= DD_SEARCH_MIN;
-    search.classList.toggle("hidden", !withSearch);
+    searchBox.classList.toggle("hidden", !withSearch);
     renderList();
     document.body.appendChild(list);
     wrap.classList.add("open");
@@ -469,12 +470,37 @@ function makeDropdown(select) {
   syncButton();
 }
 
+// Suchfelder: Sobald etwas drinsteht, erscheint rechts ein „x“ zum Leeren. Sichtbar ist es
+// allein über CSS (:placeholder-shown), also auch richtig, wenn ein Skript den Wert setzt.
+function makeClearable(input) {
+  if (input.closest(".search-box")) return;
+  const wrap = document.createElement("span");
+  wrap.className = "search-box";
+  if (input.parentNode) input.parentNode.insertBefore(wrap, input);
+  if (!input.placeholder) input.placeholder = " ";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "search-x";
+  btn.title = "Eingabe löschen";
+  btn.setAttribute("aria-label", "Eingabe löschen");
+  btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  btn.addEventListener("click", () => {
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus({ preventScroll: true });
+  });
+  wrap.append(input, btn);
+  return wrap;
+}
+
 function enhanceControls(root) {
+  if (root.matches && root.matches('input[type="search"]')) makeClearable(root);
   if (root.matches && root.matches('input[type="number"]')) makeStepper(root);
   if (root.matches && root.matches("select")) makeDropdown(root);
   if (root.querySelectorAll) {
     root.querySelectorAll('input[type="number"]').forEach(makeStepper);
     root.querySelectorAll("select").forEach(makeDropdown);
+    root.querySelectorAll('input[type="search"]').forEach(makeClearable);
   }
 }
 

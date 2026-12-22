@@ -185,3 +185,34 @@ def test_names_without_edition_suffix():
     assert "BioShock 2" in tl._names_for("X", "BioShock 2 Remastered")
     for name in ("Chess Royal", "Persona 5 Royal", "Gold Rush", "Ultimate Chicken Horse"):
         assert tl._names_for("X", name) == [name]
+
+
+def test_guide_values_and_link_per_group():
+    """Je Trophäengruppe eigene Werte und Link; deutsche DLC-Namen über die englischen zugeordnet."""
+    from votebot.psnguides import GameGuides, Guide
+
+    def guide(key, flags, trophies, r):
+        return Guide(key, {"n": "A Trophy Guide", "a": flags, "r": r, "t": trophies, "d": 1700000000000})
+    base = [guide("a-trophy-guide-roadmap/", 16, [1, 1, 0, 1], [3, 1, 20]), guide("11", 1, [1, 1, 0, 1], [3, 1, 20])]
+    tr, client = make()
+    names = client.group_names
+
+    async def group_names(np_id, service, lang=None):
+        out = await names(np_id, service, lang)
+        return {**out, "001": "A: Feather Hunt"} if lang == "en-US" else out
+    client.group_names = group_names
+    dlc = GameGuides("A", base, {"Feather Hunt": [guide("22", 1, [0, 0, 1, 0], [6, 2, 5])],
+                                 "Other Story": [guide("33", 1, [0, 0, 1, 0], [9, 1, 9])]})
+    tl = TrophyList(tr, guides=FakeGuides(dlc))
+    groups = run(tl.game(NP_PS5, "trophy2", "PS5", "A"))["guide"]["groups"]
+    assert groups["default"]["link"] == {"url": "https://psnprofiles.com/guide/11", "source": "PSNProfiles"}
+    assert groups["001"]["difficulty"] == 6 and groups["001"]["link"]["url"].endswith("/guide/22")
+    n = len(client.calls)
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A"))           # englische Namen gemerkt
+    assert len(client.calls) == n
+    # Ohne DLC-Guides keine zusätzliche Anfrage und nur das Hauptspiel
+    tr, client = make()
+    tl = TrophyList(tr, guides=FakeGuides(GameGuides("A", base[:1], {})))
+    groups = run(tl.game(NP_PS5, "trophy2", "PS5", "A"))["guide"]["groups"]
+    assert list(groups) == ["default"] and groups["default"]["link"]["source"] == "PowerPyx"
+    assert "en-US" not in client.langs
