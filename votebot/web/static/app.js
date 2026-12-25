@@ -1499,8 +1499,6 @@ function showView(hash) {
     view.querySelectorAll(".pane").forEach(p => { p.hidden = p.dataset.pane !== pane; });
   }
   document.title = `Tally – ${view.dataset.title}`;
-  // Tab-Leiste (schmale Fenster): aktiven Tab sichtbar machen
-  document.querySelector(`#sidenav a[data-view="${name}"]`).scrollIntoView({ block: "nearest", inline: "nearest" });
   // Daten, die nur in diesem Bereich zu sehen sind, frisch holen
   if (name === "trophy") loadTrophy();
   if (name === "dashboard") { renderGreeting(true); replayDashboard(); }  // neue Begrüßung, Diagramme bauen sich auf

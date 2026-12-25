@@ -25,7 +25,7 @@ from .. import hotkeys as hotkeys_mod
 from .. import advent as advent_mod, birthdays as bday_mod, events as events_mod
 from .. import discord as discord_mod
 from ..community import PSNCommunity
-from .. import databackup, gamelist, gamesync, lifecycle, logging_setup, psn, trophyhour, twitch, youtube
+from .. import databackup, gamelist, gamesync, lifecycle, logging_setup, network, psn, trophyhour, twitch, youtube
 from .. import ytvotes as ytvotes_mod
 from ..deaths import DeathCounter, PERMISSIONS as DEATH_PERMISSIONS, SNAPSHOT_WIDTH
 from ..obs import OBSError
@@ -201,8 +201,10 @@ async def lifespan(app: FastAPI):
     state.community.start()       # Live-Ansagen der PSN-Community
     state.databackup.start()      # automatische Datensicherung
     state.gamesync.start()        # Beta: Vote-Liste automatisch mit dem Sheet abgleichen (wenn eingeschaltet)
+    await net.startup()           # Zugriff aus dem lokalen Netzwerk (wenn eingeschaltet)
     name_task = asyncio.create_task(_fill_display_name())  # noqa: F841 (läuft einmal kurz im Hintergrund)
     yield
+    await net.stop()
     await state.gamesync.stop()
     await state.community.stop()
     await state.tracker.stop_idle()
@@ -223,6 +225,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Tally", lifespan=lifespan)
+net = network.NetworkAccess(state.cfg, cfg_mod.save_config, app)
 
 
 def _page(name: str) -> FileResponse:
@@ -1714,6 +1717,8 @@ async def sheets_cleanup():
 # --- OpenAI / Matching / sonstige Einstellungen --------------------------
 @app.post("/api/openai")
 async def set_openai(payload: dict):
+    if payload.get("api_key") and network.is_remote():
+        return _err(network.PC_ONLY_TEXT, 403)
     if "api_key" in payload:
         key = (payload.get("api_key") or "").strip()
         if key:  # leere Eingabe lässt bestehenden Key unangetastet
@@ -2061,6 +2066,17 @@ async def trophylist_game(np_id: str, service: str = "", platform: str = "", nam
         return _psn_error(e)
 
 
+@app.get("/api/trophylist/english")
+async def trophylist_english(np_id: str, service: str = "", platform: str = ""):
+    """Englische Texte der Trophäen eines Spiels (Umschalter DE/EN)."""
+    if not state.psn.linked:
+        return JSONResponse({"error": "Tally ist noch nicht bei PSN angemeldet."}, status_code=400)
+    try:
+        return await state.trophylist.english(np_id, service, platform)
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+
+
 @app.get("/api/tracker/now-playing")
 async def tracker_now_playing():
     """Gerade gespieltes Spiel per PSN-Präsenz (nur PS4/PS5)."""
@@ -2333,6 +2349,8 @@ def _num(v, lo: int, hi: int) -> int:
 
 @app.post("/api/deaths/settings")
 async def deaths_settings(payload: dict):
+    if "obs" in payload and network.is_remote():      # Adresse und Passwort von OBS
+        return _err(network.PC_ONLY_TEXT, 403)
     c = state.deaths.conf
     restart_hotkeys = False
     try:
@@ -2475,6 +2493,8 @@ def _clean_text(v, limit: int = 120) -> str:
 async def chat_settings_set(payload: dict):
     s = state.chat.settings
     tw, yt, tt, ov = (payload.get(k) for k in ("twitch", "youtube", "tiktok", "overlay"))
+    if isinstance(yt, dict) and yt.get("api_key") and network.is_remote():
+        return _err(network.PC_ONLY_TEXT, 403)
     if isinstance(tw, dict):
         if "enabled" in tw:
             s["twitch"]["enabled"] = bool(tw["enabled"])
@@ -3031,6 +3051,44 @@ async def gamelist_output_delete():
     state.gamesync.set_output(None)
     log.info("Vote-Liste (Beta): Ziel-Sheet getrennt.")
     return {"ok": True, **state.gamesync.status()}
+
+
+# --- Zugriff aus dem lokalen Netzwerk (nur am PC, siehe network.pc_only) -------
+@app.get("/api/network")
+async def network_status():
+    return net.status()
+
+
+@app.post("/api/network")
+async def network_enable(payload: dict):
+    try:
+        await net.set_enabled(bool(payload.get("enabled")))
+    except network.NetworkError as e:
+        return _err(str(e))
+    return net.status()
+
+
+@app.post("/api/network/pair")
+async def network_pair():
+    """Neuen Kopplungscode erzeugen (ein alter verfällt)."""
+    try:
+        net.new_code()
+    except network.NetworkError as e:
+        return _err(str(e))
+    return net.status()
+
+
+@app.delete("/api/network/pair")
+async def network_pair_cancel():
+    net.cancel_code()
+    return net.status()
+
+
+@app.delete("/api/network/devices/{dev_id}")
+async def network_device_remove(dev_id: str):
+    if not net.remove(dev_id):
+        return _err("Dieses Gerät gibt es nicht mehr.", 404)
+    return net.status()
 
 
 @app.get("/api/log/settings")

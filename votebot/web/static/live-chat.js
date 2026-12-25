@@ -161,7 +161,7 @@ async function chatSaveSources() {
 }
 
 // --- OBS-Overlay -------------------------------------------------------------------
-function chatOverlayUrl() { return `${location.origin}/overlay/chat`; }
+function chatOverlayUrl() { return `${TALLY_LOCAL}/overlay/chat`; }
 function copyChatOverlayUrl() {
   navigator.clipboard.writeText(chatOverlayUrl()).then(() => toast("Adresse kopiert.")).catch(() => {});
 }

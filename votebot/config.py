@@ -144,6 +144,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "poll_seconds": 30,
         "overlay": {"layout": "card", "recent": 3, "popup": True, "popup_seconds": 7, "scale": 100},
     },
+    # Zugriff aus dem lokalen Netzwerk (network.py): gekoppelte Geräte, nur Hashes der Tokens.
+    "network": {"enabled": False, "devices": []},
     # Death Counter: Chat-Befehl, Tastenkürzel, OBS-Overlay und automatische
     # Erkennung per OBS-WebSocket (Zähler und Todesbilder stehen in deaths.json).
     "deaths": {

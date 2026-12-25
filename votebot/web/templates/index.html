@@ -50,12 +50,12 @@
     <button class="theme-switch" id="theme-toggle" type="button" role="switch" aria-checked="true" onclick="toggleTheme()" title="Dunkler Modus" aria-label="Dunkler Modus"><span class="ts-knob" aria-hidden="true"></span><span class="ts-ic ts-sun"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg></span><span class="ts-ic ts-moon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5z"/></svg></span></button>
     <div class="bot-ctl">
       <button id="btn-toggle" onclick="toggleBot()">Starten</button>
-      <button class="power" id="btn-quit" onclick="quitTally()" title="Tally beenden" aria-label="Tally beenden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
+      <button class="power pc-only" id="btn-quit" onclick="quitTally()" title="Tally beenden" aria-label="Tally beenden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
     </div>
   </header>
 
   <div class="app">
-    <!-- Navigation: links als Seitenleiste, auf schmalen Fenstern als Tab-Leiste -->
+    <!-- Navigation: links als Seitenleiste, auf schmalen Fenstern hinter dem Menü-Knopf -->
     <nav class="sidenav" id="sidenav" aria-label="Bereiche"></nav>
 
     <main class="main">
@@ -1277,6 +1277,10 @@
                     <button data-f="hidden" id="tl-f-hidden">Versteckt</button>
                   </div>
                   <button class="small secondary tl-reveal" id="btn-tl-reveal" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg><span>Alle aufdecken</span></button>
+                  <div class="chip-toggle" id="tl-lang" role="group" aria-label="Sprache der Trophäen">
+                    <button data-l="de" title="Trophäen auf Deutsch anzeigen" aria-pressed="true" class="active">DE</button>
+                    <button data-l="en" title="Trophäen auf Englisch anzeigen" aria-pressed="false">EN</button>
+                  </div>
                   <div class="tr-sort"><select id="tl-sort" aria-label="Trophäen sortieren">
                     <option value="game">Reihenfolge im Spiel</option>
                     <option value="common">Häufigste zuerst</option>
@@ -1995,7 +1999,7 @@
             <button data-pane="sheet" role="tab">Google Sheet</button>
             <button data-pane="ai" role="tab">AI-Chat</button>
             <button data-pane="app" role="tab">App &amp; Updates</button>
-            <button data-pane="backup" role="tab">Datensicherung</button>
+            <button data-pane="backup" role="tab" class="pc-only">Datensicherung</button>
             <button data-pane="psn" role="tab">PSN-Anmeldungen</button>
           </nav>
 
@@ -2174,6 +2178,31 @@
                   <div class="sr-ctrl"><button class="secondary small" id="btn-upd-check" onclick="checkUpdate()">Jetzt prüfen</button></div>
                 </div>
               </div>
+              <div class="pc-only">
+                <h3 class="sec-title">Lokales Netzwerk</h3>
+                <div class="set-list">
+                  <label class="set-row">
+                    <span class="sr-text"><span class="sr-label">Im lokalen Netzwerk erreichbar</span><span class="sr-desc">Öffne Tally auch auf dem iPad, dem Handy oder einem anderen PC im selben WLAN. Nur gekoppelte Geräte haben Zugriff. Schalte es in fremden Netzwerken aus, die Verbindung ist nicht verschlüsselt.</span><span class="sr-desc" id="net-error"></span></span>
+                    <span class="sr-ctrl"><input type="checkbox" role="switch" id="net-enabled"></span>
+                  </label>
+                  <div id="net-rows" class="hidden">
+                    <div class="set-row">
+                      <div class="sr-text"><div class="sr-label">Adresse</div><div class="net-addr" id="net-url" data-no-i18n></div><div class="sr-desc" id="net-alt" data-no-i18n></div></div>
+                      <div class="sr-ctrl"><button class="secondary small" id="btn-net-copy">Kopieren</button></div>
+                    </div>
+                    <div class="set-row">
+                      <div class="sr-text"><div class="sr-label">Neues Gerät</div><div class="sr-desc">Zugangsdaten, Datensicherung, Updates und Beenden bleiben dem PC vorbehalten.</div></div>
+                      <div class="sr-ctrl"><button class="secondary small" id="btn-net-pair">Gerät koppeln</button></div>
+                    </div>
+                    <div class="net-pair hidden" id="net-pair">
+                      <div class="net-qr" id="net-qr"></div>
+                      <div class="net-pair-text"><div>Scanne den QR-Code mit der Kamera des Geräts. Oder öffne dort die Adresse oben und gib diesen Code ein:</div>
+                        <div class="net-code" id="net-code" data-no-i18n></div><div id="net-left"></div></div>
+                    </div>
+                    <div id="net-devices"></div>
+                  </div>
+                </div>
+              </div>
               <div class="msg" id="msg-settings"></div>
             </div>
 
@@ -2274,6 +2303,7 @@
   <script src="/static/community.js"></script>
   <script src="/static/databackup.js"></script>
   <script src="/static/psn-logins.js"></script>
+  <script src="/static/network.js"></script>
   <script src="/static/gamelist.js"></script>
   <script src="/static/app.js"></script>
 </body>

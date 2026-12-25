@@ -15,6 +15,9 @@ google-auth>=2.28
 # Death Counter: Standbilder aus OBS vergleichen
 pillow>=10.0
 
+# QR-Code zum Koppeln von Geräten im lokalen Netzwerk
+segno>=1.6
+
 # Spielnamen-Fuzzy-Matching
 rapidfuzz>=3.6
 

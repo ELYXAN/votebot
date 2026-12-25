@@ -2219,3 +2219,25 @@ Ohne Twitch weiter	Continue without Twitch
 Wieder starten mit einem Doppelklick auf Tally im Programme-Ordner.	Start again by double-clicking Tally in the Applications folder.
 Guide bei {} öffnen	Open guide on {}
 Eingabe löschen	Clear input
+Sprache der Trophäen	Trophy language
+Trophäen auf Deutsch anzeigen	Show trophies in German
+Trophäen auf Englisch anzeigen	Show trophies in English
+Lokales Netzwerk	Local network
+Im lokalen Netzwerk erreichbar	Reachable in the local network
+Öffne Tally auch auf dem iPad, dem Handy oder einem anderen PC im selben WLAN. Nur gekoppelte Geräte haben Zugriff. Schalte es in fremden Netzwerken aus, die Verbindung ist nicht verschlüsselt.	Open Tally on your iPad, phone or another PC in the same Wi-Fi too. Only paired devices have access. Switch it off in other people's networks, the connection is not encrypted.
+Neues Gerät	New device
+Zugangsdaten, Datensicherung, Updates und Beenden bleiben dem PC vorbehalten.	Credentials, data backup, updates and quitting stay on the PC.
+Gerät koppeln	Pair device
+Scanne den QR-Code mit der Kamera des Geräts. Oder öffne dort die Adresse oben und gib diesen Code ein:	Scan the QR code with the device's camera. Or open the address above on it and enter this code:
+Gilt noch {} Min. und nur einmal.	Valid for {} more min and only once.
+Gerät gekoppelt.	Device paired.
+Gekoppelt am {} · zuletzt aktiv {}	Paired on {} · last active {}
+Gerät entfernen?	Remove device?
+Es hat danach keinen Zugriff mehr auf Tally, bis du es neu koppelst.	It then has no access to Tally until you pair it again.
+Schalte zuerst den Netzwerkzugriff ein.	Switch on network access first.
+Dieses Gerät gibt es nicht mehr.	This device no longer exists.
+Der Netzwerkzugriff konnte nicht gestartet werden.	Network access could not be started.
+Port {} ist nicht verfügbar ({}).	Port {} is not available ({}).
+Das geht aus Sicherheitsgründen nur direkt am PC, auf dem Tally läuft.	For security reasons this only works directly on the PC running Tally.
+Menü öffnen	Open menu
+Menü schließen	Close menu

@@ -20,6 +20,9 @@ Auf der Seite eines Spiels stehen die Werte je Trophäengruppe (Hauptspiel, DLCs
 Guide. Lassen sich die deutschen DLC-Namen keinem Guide zuordnen, kostet das beim ersten Öffnen
 eine weitere Anfrage für die englischen.
 
+Trophäen lassen sich auf der Seite eines Spiels auf Englisch umschalten (``english``): die
+offiziellen Texte von PSN, 1–2 Anfragen beim ersten Umschalten je Spiel, danach gemerkt.
+
 Nicht mehr erreichbare Trophäen kommen aus der PSNP+-Liste der Community
 (``psnunobtainable``); deren Nummern zählen ab 1 in der Reihenfolge des Spiels, PSN zählt
 ab 0 – Nummer n ist also Trophäe n-1.
@@ -56,6 +59,7 @@ class TrophyList:
         self._en_asked: dict[str, float] = {}                # Konto -> wann zuletzt englisch gefragt
         self._guide_cache: dict[tuple[str, str], tuple] = {}     # (GameGuides, Kurzform) oder (None, None)
         self._en_groups: OrderedDict[str, dict[str, str]] = OrderedDict()   # NP-ID -> englische DLC-Namen
+        self._en_trophies: OrderedDict[str, dict[int, dict]] = OrderedDict()   # NP-ID -> englische Trophäentexte
         self._guide_version = 0.0
         self.unobtainable = unobtainable
         self.shutdowns = shutdowns
@@ -138,12 +142,17 @@ class TrophyList:
             self._earned.move_to_end(key)
         return ts, data
 
-    async def game(self, np_id: str, service: str = "", platform: str = "", name: str = "",
-                   online_id: str = "", fresh: bool = False) -> dict:
+    @staticmethod
+    def _list_key(np_id: str, service: str, platform: str) -> tuple[str, str]:
+        """Geprüfte NP-ID und der dazugehörige PSN-Dienst."""
         np_id = (np_id or "").strip().upper()
         if not np_id.startswith("NPWR") or len(np_id) < 12:
             raise ValueError("Ungültige Trophäenlisten-ID.")
-        service = service if service in ("trophy", "trophy2") else psn.service_for(platform)
+        return np_id, service if service in ("trophy", "trophy2") else psn.service_for(platform)
+
+    async def game(self, np_id: str, service: str = "", platform: str = "", name: str = "",
+                   online_id: str = "", fresh: bool = False) -> dict:
+        np_id, service = self._list_key(np_id, service, platform)
         if fresh:
             self.tracker.cooldown("list-" + np_id)
         acc = await self._account(online_id)
@@ -293,6 +302,23 @@ class TrophyList:
             while len(self._en_groups) > DEFS_KEEP:
                 self._en_groups.popitem(last=False)
         return self._en_groups[np_id]
+
+    async def english(self, np_id: str, service: str = "", platform: str = "") -> dict:
+        """Offizielle englische Namen und Beschreibungen der Trophäen und die DLC-Namen."""
+        np_id, service = self._list_key(np_id, service, platform)
+        if np_id not in self._en_trophies:
+            trophies, _ = await self.psn.title_definitions(np_id, service, groups=False, lang="en-US")
+            if not trophies:
+                raise ValueError("PSN liefert für dieses Spiel keine Trophäen.")
+            self._en_trophies[np_id] = {t["id"]: {"name": t["name"], "detail": t["detail"], "group": t["group"]}
+                                        for t in trophies}
+            while len(self._en_trophies) > DEFS_KEEP:
+                self._en_trophies.popitem(last=False)
+        self._en_trophies.move_to_end(np_id)
+        texts = self._en_trophies[np_id]
+        has_dlc = any(t["group"] != "default" for t in texts.values())
+        return {"np_id": np_id, "groups": await self._english_groups(np_id, service) if has_dlc else {},
+                "trophies": {i: {"name": t["name"], "detail": t["detail"]} for i, t in texts.items()}}
 
     async def _guides_ready(self) -> bool:
         if not self.guides:

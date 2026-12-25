@@ -21,6 +21,9 @@ let _tliRoute = "";              // NP-ID aus der Adresse, "" = Spieleliste
 let _tliListScroll = 0;          // Scrollstand der Spieleliste (fürs Zurück)
 const _tliReveal = new Set();    // aufgedeckte versteckte Trophäen ("np_id:id")
 let _tliRevealAll = localStorage.getItem("tally-tl-reveal") === "1";   // alle versteckten aufdecken (gemerkt)
+let _tliLang = localStorage.getItem("tally-tl-lang") === "en" ? "en" : "de";   // Sprache der Trophäentexte (gemerkt)
+const _tliEn = {};               // np_id -> englische Texte (/api/trophylist/english)
+const _tliEnBusy = new Set();
 
 const tlSum = (o) => TR_TYPES.reduce((n, k) => n + (Number((o || {})[k]) || 0), 0);
 const tlQuery = (o) => Object.entries(o).filter(([, v]) => v !== "" && v != null && v !== false)
@@ -282,7 +285,41 @@ async function openTrophylistGame(t, fresh = false) {
     else showAlert(e.message);
   }
   renderTrophylistGame();
+  loadTrophylistEnglish();
 }
+
+// --- Sprache der Trophäen (DE/EN) ----------------------------------------------
+// Englische Texte erst holen, wenn sie gebraucht werden; bis dahin bleiben die deutschen stehen.
+async function loadTrophylistEnglish() {
+  const g = _tliGame;
+  if (_tliLang !== "en" || !g || !g.trophies || _tliEn[g.np_id] || _tliEnBusy.has(g.np_id)) return;
+  const t = g.title;
+  _tliEnBusy.add(g.np_id);
+  try {
+    _tliEn[g.np_id] = await api("/api/trophylist/english?" + tlQuery({ np_id: t.np_id, service: t.service, platform: t.platform }));
+  } catch (e) {
+    if (_tliGame && _tliGame.np_id === g.np_id && _tliLang === "en") {
+      _tliLang = "de";           // nur für jetzt: die gemerkte Wahl bleibt
+      showAlert(e.message);
+    }
+  } finally { _tliEnBusy.delete(g.np_id); }
+  renderTrophylistTrophies();
+}
+function tlRenderLang() {
+  $("tl-lang").querySelectorAll("button").forEach(b => {
+    const on = b.dataset.l === _tliLang;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+$("tl-lang").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-l]");
+  if (!b) return;
+  _tliLang = b.dataset.l;
+  localStorage.setItem("tally-tl-lang", _tliLang);
+  renderTrophylistTrophies();
+  loadTrophylistEnglish();
+});
 
 function renderTrophylistGame() {
   const g = _tliGame;
@@ -346,6 +383,7 @@ const tlShownName = (r) => tlSecret(r) ? "\uffff" : r.name;
 
 function renderTrophylistTrophies() {
   const g = _tliGame;
+  tlRenderLang();
   if (!g) return;
   const box = $("tl-list");
   if (g.loading || g.error) {
@@ -354,13 +392,17 @@ function renderTrophylistTrophies() {
       : '<div class="li-empty tr-loading"><span class="tr-spin" aria-hidden="true"></span>Lade die Trophäen von PSN …</div>';
     return;
   }
-  const all = g.trophies || [];
+  const en = _tliLang === "en" ? _tliEn[g.np_id] : null;
+  const all = !en ? g.trophies || [] : (g.trophies || []).map(r => {
+    const x = en.trophies[r.id] || {};
+    return { ...r, name: x.name || r.name, detail: x.detail || r.detail };
+  });
   const q = ($("tl-search").value || "").trim().toLowerCase();
   let rows = _tliFilter === "earned" ? all.filter(r => r.earned) : _tliFilter === "open" ? all.filter(r => !r.earned)
     : _tliFilter === "hidden" ? all.filter(r => r.hidden) : all.slice();
   if (q) rows = rows.filter(r => (r.name + " " + r.detail).toLowerCase().includes(q) && !tlSecret(r));
   rows.sort(TL_SORTS[_tliSort] || TL_SORTS.game);
-  const key = JSON.stringify([g.np_id, g.loaded_at, rows.map(r => r.id), [..._tliReveal], _tliRevealAll, _tliFilter, _tliSort]);
+  const key = JSON.stringify([g.np_id, g.loaded_at, rows.map(r => r.id), [..._tliReveal], _tliRevealAll, _tliFilter, _tliSort, !!en]);
   if (key === _tliListKey) return;
   _tliListKey = key;
   // Zähler in den Filtern
@@ -398,7 +440,7 @@ function renderTrophylistTrophies() {
     box.innerHTML = `<div class="li-empty">${q ? "Keine Trophäe passt zur Suche." : _tliFilter === "hidden" ? "Dieses Spiel hat keine versteckten Trophäen." : _tliFilter === "earned" ? "Noch keine Trophäe erhalten." : _tliFilter === "open" ? "Alle Trophäen erhalten – Glückwunsch!" : "Keine Trophäen."}</div>`;
     return;
   }
-  const groups = g.groups || {};
+  const groups = { ...g.groups, ...(en && en.groups) };
   const ids = [...new Set(all.map(r => r.group || "default"))]
     .sort((a, b) => (a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b, undefined, { numeric: true })));
   box.innerHTML = ids.map(gid => {

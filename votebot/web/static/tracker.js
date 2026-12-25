@@ -399,7 +399,7 @@ $("tr-now").addEventListener("click", (ev) => {
 });
 
 // --- OBS-Overlay ----------------------------------------------------------------
-function overlayUrl(kind = "trophies") { return `${location.origin}/overlay/${kind}`; }
+function overlayUrl(kind = "trophies") { return `${TALLY_LOCAL}/overlay/${kind}`; }
 function copyOverlayUrl(kind = "trophies") {
   navigator.clipboard.writeText(overlayUrl(kind)).then(() => toast("Adresse kopiert.")).catch(() => {});
 }

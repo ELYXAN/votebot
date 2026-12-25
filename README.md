@@ -65,6 +65,17 @@ Everything is set up and controlled in a **local web dashboard**. You never edit
 
 Tally then opens the dashboard at **http://localhost:17563**, and the setup wizard walks you through the rest.
 
+### Open Tally on an iPad, phone or another PC
+
+*Settings → App & Updates → Local network*: switch on "Im lokalen Netzwerk erreichbar" (reachable in the local network),
+click "Gerät koppeln" (pair device) and scan the QR code. The device then opens Tally at `http://<IP of your PC>:17564`.
+
+- Off by default. Only paired devices get in; you can remove them at any time.
+- Credentials, data backups, updates, pairing and quitting stay on the PC itself.
+- The connection is plain HTTP: use it at home, not in public networks, and never forward the port to the internet.
+- If a firewall is active on the PC, allow incoming TCP port 17564 in the private network.
+- An icon on the iPad home screen may keep its own sign-in and ask for a code once more.
+
 ### What you need
 
 - A Twitch channel with **Affiliate or Partner** status (channel points).
@@ -443,6 +454,7 @@ votebot/
   advent.py         Advent vote on the four Advent Sundays
   trophyhour.py     Trophy Hour queue (sheet "Trophy Hour Liste")
   suggestions.py    Game suggestions via channel points
+  network.py        Access from the local network: second port, device pairing, PC-only actions
   psn.py            PlayStation Network: NPSSO sign-in, trophy requests
   tracker.py        Trophy tracker (polling loop, PS3 ticks, overlay data)
   community.py      PSN community: chat commands, links, live announcements

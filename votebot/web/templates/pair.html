@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tally</title>
+  <!-- Ohne Dateien aus /static: Die gibt es im Netzwerk erst nach dem Koppeln. -->
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+           font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; }
+    .card { box-sizing: border-box; width: min(24rem, 92vw); text-align: center; padding: 2rem 1.6rem;
+            background: #161b22; border: 1px solid #30363d; border-radius: 16px; }
+    h1 { margin: 0 0 .6rem; font-size: 1.35rem; }
+    p { margin: 0 0 1.2rem; color: #9aa5b1; line-height: 1.5; }
+    input { box-sizing: border-box; width: 100%; padding: .7rem; text-align: center; font-size: 1.8rem; letter-spacing: .35em;
+            color: inherit; background: #0d1117; border: 1px solid #30363d; border-radius: 10px; }
+    button, a.btn { display: block; box-sizing: border-box; width: 100%; margin-top: .9rem; padding: .8rem; border: 0; border-radius: 10px;
+             font-size: 1rem; font-weight: 600; color: #fff; background: #6a5cff; cursor: pointer; text-decoration: none; }
+    button:disabled { opacity: .6; }
+    #err { margin: .9rem 0 0; color: #ff8b85; }
+    #err:empty { display: none; }
+    body[data-mode="pair"] .pc, body[data-mode="pc"] .pair { display: none; }
+  </style>
+</head>
+<body data-mode="{{mode}}">
+  <div class="card pc">
+    <h1>Nur am PC</h1>
+    <p>Diese Seite geht aus Sicherheitsgründen nur direkt am PC, auf dem Tally läuft.</p>
+    <a class="btn" href="/">Zum Dashboard</a>
+  </div>
+  <form class="card pair" id="form" autocomplete="off">
+    <h1>Mit Tally koppeln</h1>
+    <p>Öffne Tally am PC, dort „Einstellungen → App &amp; Updates → Gerät koppeln“, und gib den Code hier ein.</p>
+    <input id="code" inputmode="numeric" maxlength="7" placeholder="000000" aria-label="Kopplungscode" required>
+    <button id="go">Koppeln</button>
+    <p id="err" role="alert"></p>
+  </form>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    function deviceName() {
+      const ua = navigator.userAgent;
+      const dev = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iPad"
+        : /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows-PC"
+        : /Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux-PC" : "Gerät";
+      const br = /Edg/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome"
+        : /Safari/.test(ua) ? "Safari" : "";
+      return br ? `${dev} (${br})` : dev;
+    }
+    async function pair() {
+      $("go").disabled = true;
+      $("err").textContent = "";
+      try {
+        const r = await fetch("/pair", { method: "POST", headers: { "Content-Type": "application/json" },
+                                         body: JSON.stringify({ code: $("code").value, name: deviceName() }) });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok) return location.replace("/");
+        $("err").textContent = d.error || "Das hat nicht geklappt.";
+      } catch (e) { $("err").textContent = "Tally ist gerade nicht erreichbar."; }
+      $("go").disabled = false;
+    }
+    $("form").addEventListener("submit", (ev) => { ev.preventDefault(); pair(); });
+    if (document.body.dataset.mode === "pair") {
+      const m = /^#(\d{6})$/.exec(location.hash);       // aus dem QR-Code
+      if (m) { history.replaceState(null, "", "/pair"); $("code").value = m[1]; pair(); }
+      else $("code").focus();
+    }
+  </script>
+</body>
+</html>

@@ -645,12 +645,12 @@ class PSNClient:
         return titles
 
     async def title_definitions(self, np_id: str, service: str,
-                                groups: bool = True) -> tuple[list[dict], dict[str, str]]:
+                                groups: bool = True, lang: str | None = None) -> tuple[list[dict], dict[str, str]]:
         """Alle Trophäen eines Spiels (Namen, Beschreibung, Typ, Symbol) und die
         Namen der Trophäengruppen (Hauptspiel, DLCs; ``groups=False`` spart die
-        zweite Anfrage)."""
+        zweite Anfrage), mit ``lang`` in einer anderen Sprache."""
         body = await self.get(f"{TROPHY_BASE}/npCommunicationIds/{np_id}/trophyGroups/all/trophies",
-                              {"npServiceName": service})
+                              {"npServiceName": service}, **({"lang": lang} if lang else {}))
         trophies = [{
             "id": int(t.get("trophyId", 0)),
             "name": t.get("trophyName") or "",
@@ -664,7 +664,7 @@ class PSNClient:
         if not groups:
             return trophies, {}
         try:
-            return trophies, await self.group_names(np_id, service)
+            return trophies, await self.group_names(np_id, service, lang)
         except PSNError:
             return trophies, {}
 

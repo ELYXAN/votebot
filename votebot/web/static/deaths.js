@@ -419,7 +419,7 @@ $("dc-tpls").addEventListener("click", async (ev) => {
 });
 
 // --- OBS-Overlay ------------------------------------------------------------
-const deathsOverlayUrl = () => `${location.origin}/overlay/deaths`;
+const deathsOverlayUrl = () => `${TALLY_LOCAL}/overlay/deaths`;
 function copyDeathsOverlayUrl() {
   navigator.clipboard.writeText(deathsOverlayUrl()).then(() => toast("Adresse kopiert.")).catch(() => {});
 }
@@ -489,7 +489,7 @@ function renderDeathsControl(d) {
     el.textContent = DC_HK_STATUS[st] || base + off;
     el.classList.toggle("err", !!DC_HK_STATUS[st]);
   }
-  setText("dc-remote", `curl -X POST ${location.origin}/api/deaths/add -H "Content-Type: application/json" -d "{\\"source\\":\\"remote\\"}"`);
+  setText("dc-remote", `curl -X POST ${TALLY_LOCAL}/api/deaths/add -H "Content-Type: application/json" -d "{\\"source\\":\\"remote\\"}"`);
   _dcPrefill = true;
   dcFill("dc-perm", s.chat_permission);
   dcFill("dc-merge", s.merge_seconds);

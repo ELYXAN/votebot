@@ -300,3 +300,11 @@
   :root[data-ui="shadcn"] .nav-badge { top: .05rem; right: .05rem; min-width: 1rem; height: 1rem; font-size: .6rem; padding: 0 .25rem; }
   :root[data-ui="shadcn"] .nav-badge.dot { top: .3rem; right: .35rem; width: .45rem; height: .45rem; }
 }
+
+/* Handy: aufklappbare Navigation, Einträge groß genug für den Finger */
+@media (max-width: 760px) {
+  :root[data-ui="shadcn"] .app { grid-template-columns: minmax(0, 1fr); }
+  :root[data-ui="shadcn"] .sidenav a { min-height: 2.75rem; padding: .5rem .75rem; gap: .75rem; font-size: 1rem; }
+  :root[data-ui="shadcn"] .sidenav .ic { width: 20px; height: 20px; }
+  :root[data-ui="shadcn"] .nav-toggle.news::before { background: #3b82f6; }
+}

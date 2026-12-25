@@ -5,7 +5,7 @@ let _va = null;
 let _vaPrefill = false;
 let _vaTimer = null;
 
-function voteOverlayUrl() { return `${location.origin}/overlay/votes`; }
+function voteOverlayUrl() { return `${TALLY_LOCAL}/overlay/votes`; }
 function copyVoteOverlayUrl() {
   navigator.clipboard.writeText(voteOverlayUrl()).then(() => toast("Adresse kopiert.")).catch(() => {});
 }

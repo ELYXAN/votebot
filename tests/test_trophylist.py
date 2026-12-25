@@ -216,3 +216,29 @@ def test_guide_values_and_link_per_group():
     groups = run(tl.game(NP_PS5, "trophy2", "PS5", "A"))["guide"]["groups"]
     assert list(groups) == ["default"] and groups["default"]["link"]["source"] == "PowerPyx"
     assert "en-US" not in client.langs
+
+
+def test_english_trophy_texts():
+    """Umschalter DE/EN: englische Texte je Spiel einmal holen, die deutschen bleiben unberührt."""
+    tr, client = make()
+    get = client.get
+
+    async def english_get(url, params=None, lang=None):
+        body = await get(url, params, lang)
+        if lang == "en-US" and url.endswith("/trophies"):
+            return {"trophies": [{**t, "trophyName": f"EN {t['trophyId']}", "trophyDetail": "en"} for t in body["trophies"]]}
+        if lang == "en-US" and url.endswith("/trophyGroups"):
+            return {"trophyGroups": [{"trophyGroupId": "001", "trophyGroupName": "Feather DLC"}]}
+        return body
+    client.get = english_get
+    tl = TrophyList(tr)
+    en = run(tl.english(NP_PS5, "trophy2", "PS5"))
+    assert en["trophies"][1] == {"name": "EN 1", "detail": "en"} and en["groups"] == {"001": "Feather DLC"}
+    assert client.langs == ["en-US", "en-US"]
+    run(tl.english(NP_PS5, "trophy2", "PS5"))                # gemerkt
+    assert len(client.calls) == 2
+    g = run(tl.game(NP_PS5, "trophy2", "PS5", "A"))
+    assert g["trophies"][1]["name"] == "Erste Schritte" and g["groups"]["001"] == "Federn-DLC"
+    n = len(client.calls)
+    assert run(tl.english(NP_PS3, "trophy", "PS3"))["groups"] == {}
+    assert len(client.calls) == n + 1                        # ohne DLC nur eine Anfrage

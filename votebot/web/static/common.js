@@ -1,5 +1,24 @@
 // Gemeinsame Helfer für Wizard & Dashboard.
 
+// Gerät im lokalen Netzwerk (iPad, Handy)? Dann fehlen Dinge, die nur am PC gehen (.pc-only),
+// und OBS-Adressen zeigen trotzdem auf den PC selbst.
+const TALLY_REMOTE = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const TALLY_LOCAL = TALLY_REMOTE ? "http://localhost:17563" : location.origin;
+document.documentElement.classList.toggle("is-remote", TALLY_REMOTE);
+// Ohne HTTPS gibt es navigator.clipboard nur auf localhost: Ersatz über ein Textfeld
+if (!navigator.clipboard) {
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => {
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(t);
+    t.select();
+    const ok = document.execCommand("copy");
+    t.remove();
+    if (!ok) throw new Error("Kopieren nicht möglich");
+  } } });
+}
+
 async function api(path, method = "GET", body = null) {
   const opts = { method, headers: {} };
   if (body !== null) {
@@ -10,6 +29,7 @@ async function api(path, method = "GET", body = null) {
   let data = {};
   try { data = await res.json(); } catch (e) {}
   if (!res.ok) {
+    if (res.status === 401 && data.pair) location.reload();   // Gerät wurde entfernt: Kopplungsseite
     throw new Error(data.error || data.detail || `HTTP ${res.status}`);
   }
   return data;
@@ -620,7 +640,7 @@ const SIDENAV_HTML = `
       <a href="/#history" data-view="history" title="Verlauf"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Verlauf</span></a>
       <a href="/#log" data-view="log" title="Live-Log"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12.5 15H17"/></svg><span>Live-Log</span><b class="nav-badge warn hidden" id="nav-log" title="Neue Warnungen oder Fehler"></b></a>
       <span class="nav-gap"></span>
-      <a href="/setup" data-view="setup" title="Einrichtung"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5l5 5M4 20l5.5-1.5L19 9a2.1 2.1 0 0 0-3-3l-9.5 9.5z"/><path d="M4 4l1 2.5L7.5 7 5 8l-1 2.5L3 8 .5 7 3 6z" transform="translate(1 0)"/></svg><span>Einrichtung</span></a>
+      <a href="/setup" class="pc-only" data-view="setup" title="Einrichtung"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5l5 5M4 20l5.5-1.5L19 9a2.1 2.1 0 0 0-3-3l-9.5 9.5z"/><path d="M4 4l1 2.5L7.5 7 5 8l-1 2.5L3 8 .5 7 3 6z" transform="translate(1 0)"/></svg><span>Einrichtung</span></a>
       <a href="/#settings" data-view="settings" title="Einstellungen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Einstellungen</span><b class="nav-badge dot hidden" id="nav-settings" title="Neue Version verfügbar"></b></a>`;
 
 function buildSidenav() {
@@ -629,6 +649,41 @@ function buildSidenav() {
   nav.innerHTML = SIDENAV_HTML;
   const active = nav.dataset.active;
   if (active) nav.querySelector(`a[data-view="${active}"]`)?.classList.add("active");
+  buildNavToggle(nav);
+}
+
+// Schmale Fenster: Menü-Knopf in der Kopfzeile klappt die Navigation von links auf (style.css)
+function buildNavToggle(nav) {
+  const bar = document.querySelector("header.topbar");
+  if (!bar) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "nav-toggle";
+  btn.setAttribute("aria-controls", "sidenav");
+  btn.innerHTML = '<svg class="ic bars" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="ic x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  bar.prepend(btn);
+  const backdrop = document.createElement("div");
+  backdrop.className = "nav-backdrop";
+  nav.after(backdrop);
+  const isOpen = () => document.documentElement.classList.contains("nav-open");
+  const set = (open) => {
+    document.documentElement.classList.toggle("nav-open", open);
+    btn.setAttribute("aria-expanded", String(open));
+    btn.title = btn.ariaLabel = open ? "Menü schließen" : "Menü öffnen";
+    if (open) nav.querySelector("a.active")?.scrollIntoView({ block: "nearest" });
+  };
+  set(false);
+  btn.addEventListener("click", () => set(!isOpen()));
+  backdrop.addEventListener("click", () => set(false));
+  nav.addEventListener("click", (ev) => { if (ev.target.closest("a")) set(false); });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && isOpen()) { set(false); btn.focus(); }
+  });
+  matchMedia("(max-width: 760px)").addEventListener("change", () => set(false));
+  // Zähler und Warnungen im zugeklappten Menü als Punkt am Knopf zeigen (grüne „läuft“-Punkte nicht)
+  const news = () => btn.classList.toggle("news", !!nav.querySelector(".nav-badge:not(.dot):not(.hidden)"));
+  new MutationObserver(news).observe(nav, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  news();
 }
 
 // Kopfzeilenhöhe für die klebende Navigation
