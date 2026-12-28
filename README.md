@@ -306,6 +306,7 @@ Most commands also take `@viewer` or a PSN ID to look at someone else. Periods a
 | `!platnummer <no.>` | Which game was your platinum no. X |
 | `!platdatum <game>` | The day you platinumed a game |
 | `!plats [heute\|woche\|monat\|jahr]` | Your platinums in a period |
+| `!recap [year]` | Your platinums of the year with highlights |
 | `!platrekord` | The day you earned the most platinums |
 | `!nostalgie` | Platinums you earned on today's date in earlier years |
 | `!längsteplat` / `!schnellsteplat` | Longest / shortest time from first trophy to platinum |

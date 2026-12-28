@@ -242,3 +242,129 @@ def test_english_trophy_texts():
     n = len(client.calls)
     assert run(tl.english(NP_PS3, "trophy", "PS3"))["groups"] == {}
     assert len(client.calls) == n + 1                        # ohne DLC nur eine Anfrage
+
+
+def test_search_url_uses_english_names():
+    """Suche zu einer fehlenden Trophäe: englische Namen, Texte je Spiel nur einmal holen."""
+    from urllib.parse import parse_qs, urlparse
+    tr, client = make()
+    get = client.get
+
+    async def english_get(url, params=None, lang=None):
+        body = await get(url, params, lang)
+        if lang == "en-US" and url.endswith("/trophies"):
+            return {"trophies": [{**t, "trophyName": f"First & Best {t['trophyId']}"} for t in body["trophies"]]}
+        if lang == "en-US" and url.endswith("/trophyGroups"):
+            return {"trophyGroups": [{"trophyGroupId": "default", "trophyGroupName": "Great Circle™ Trophies"}]}
+        return body
+    client.get = english_get
+    tl = TrophyList(tr)
+
+    def query(*a, **kw):
+        url = urlparse(run(tl.search_url(*a, **kw)))
+        assert url.netloc == "www.google.com"
+        return parse_qs(url.query)["q"][0]
+    assert query(NP_PS5, 1, "trophy2", "PS5", "Großer Kreis", "Erste Schritte") == "Great Circle First & Best 1 trophy"
+    n = len(client.calls)
+    assert "First & Best 2" in query(NP_PS5, 2, "trophy2", "PS5")
+    assert len(client.calls) == n
+
+
+def test_search_url_falls_back_without_psn():
+    from votebot import psn
+    tr, client = make()
+    client.fail = psn.PSNError("weg")
+    url = run(TrophyList(tr).search_url(NP_PS5, 1, "trophy2", "PS5", "Großer Kreis", "Erste Schritte"))
+    assert "Kreis+Erste+Schritte+trophy&" in url
+
+
+# --- Spielzeit ------------------------------------------------------------------
+
+def test_duration_seconds():
+    from votebot.psn import duration_seconds
+    assert duration_seconds("PT228H56M33S") == 228 * 3600 + 56 * 60 + 33
+    assert duration_seconds("PT45M") == 2700 and duration_seconds("P1DT2H") == 26 * 3600
+    assert duration_seconds("PT1M2.5S") == 62
+    assert duration_seconds("") == duration_seconds(None) == duration_seconds("quatsch") == 0
+
+
+def _with_library(titles, library, mapping, no_trophies=()):
+    """Tracker mit eigener Spieleliste [(NP-ID, Name, Plattform)], Bibliothek [(ID, Name, Dauer)]
+    und Sonys Zuordnung {Spiel-ID: [NP-IDs]}. ``asked`` sammelt die Zuordnungs-Anfragen."""
+    from votebot import psn
+    tr, client = make()
+    asked = []
+
+    async def get(url, params=None, lang=None):
+        if "/gamelist/v2/" in url:
+            return {"titles": [{"titleId": i, "name": n, "playDuration": d} for i, n, d in library],
+                    "totalItemCount": len(library)}
+        if url.endswith("/titles/trophyTitles"):
+            ids = params["npTitleIds"].split(",")
+            asked.append(ids)
+            for i in ids:
+                if i in no_trophies:
+                    raise psn.PSNNotFound(f"Resource not found (npTitleId='{i}')")
+            return {"titles": [{"npTitleId": i, "trophyTitles": [{"npCommunicationId": n} for n in mapping.get(i, [])]}
+                               for i in ids]}
+        if url.endswith("/trophyTitles"):
+            return {"trophyTitles": [{"npCommunicationId": i, "trophyTitleName": n, "trophyTitlePlatform": p}
+                                     for i, n, p in titles], "totalItemCount": len(titles)}
+        raise AssertionError(url)
+    client.get = get
+    return tr, client, asked
+
+
+def test_playtime_by_unique_name_needs_no_lookup():
+    tr, _, asked = _with_library(
+        [("NPWR00001_00", "Astro™", "PS5"), ("NPWR00002_00", "Astro", "PS4"), ("NPWR00003_00", "Alt", "PS3")],
+        [("PPSA00001_00", "Astro", "PT10H"), ("CUSA00001_00", "Astro", "PT30M"), ("CUSA00009_00", "Alt", "PT5H")], {})
+    out = run(TrophyList(tr).playtimes())
+    assert {k: v["seconds"] for k, v in out["playtimes"].items()} == {"NPWR00001_00": 36000, "NPWR00002_00": 1800}
+    assert not out["more"] and not asked
+
+
+def test_playtime_asks_sony_and_remembers(tmp_path):
+    """Gleichnamige Fassungen, Sammlungen und Apps ohne Trophäen: Zuordnung von Sony, nur einmal."""
+    args = ([("NPWR00001_00", "Stack", "PS4"), ("NPWR00002_00", "Stack", "PS4"),
+             ("NPWR00003_00", "Teil 1", "PS4"), ("NPWR00004_00", "Teil 2", "PS4")],
+            [("CUSA00001_00", "Stack", "PT1H"), ("CUSA00002_00", "Stack", "PT2H"),
+             ("CUSA00003_00", "Sammlung", "PT3H"), ("CUSA00004_00", "App", "PT9H")],
+            {"CUSA00001_00": ["NPWR00002_00"], "CUSA00002_00": ["NPWR00001_00"],
+             "CUSA00003_00": ["NPWR00003_00", "NPWR00004_00"]}, ("CUSA00004_00",))
+    file = str(tmp_path / "ids.json")
+    tr, _, asked = _with_library(*args)
+    out = run(TrophyList(tr, ids_file=file).playtimes())
+    play = out["playtimes"]
+    assert play["NPWR00001_00"] == {"seconds": 7200, "shared": False}
+    assert play["NPWR00002_00"] == {"seconds": 3600, "shared": False}
+    assert play["NPWR00003_00"] == play["NPWR00004_00"] == {"seconds": 10800, "shared": True}
+    assert not out["more"] and len(asked) == 2
+    tr, _, asked = _with_library(*args)                       # nach einem Neustart
+    assert run(TrophyList(tr, ids_file=file).playtimes())["playtimes"] == play and not asked
+
+
+def test_playtime_in_steps():
+    n = 40
+    tr, _, asked = _with_library(
+        [(f"NPWR{i:05d}_00", f"Liste {i}", "PS5") for i in range(n)],
+        [(f"PPSA{i:05d}_00", f"Bibliothek {i}", "PT1H") for i in range(n)],
+        {f"PPSA{i:05d}_00": [f"NPWR{i:05d}_00"] for i in range(n)})
+    tl = TrophyList(tr)
+    out = run(tl.playtimes())
+    assert out["more"] and len(out["playtimes"]) == 25 and len(asked) == 5
+    out = run(tl.playtimes())
+    assert not out["more"] and len(out["playtimes"]) == n
+
+
+def test_playtime_private_library():
+    from votebot import psn
+    tr, client, _ = _with_library([("NPWR00001_00", "A", "PS5")], [], {})
+    get = client.get
+
+    async def private(url, params=None, lang=None):
+        if "/gamelist/" in url:
+            raise psn.PSNPrivateError("privat")
+        return await get(url, params, lang)
+    client.get = private
+    assert run(TrophyList(tr).playtimes()) == {"playtimes": {}, "more": False}

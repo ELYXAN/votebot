@@ -29,7 +29,7 @@ from . import igdb, matching, psn
 
 log = logging.getLogger("votebot.psnregion")
 
-GAMELIST = "https://m.np.playstation.com/api/gamelist/v2/users/{acc}/titles"
+GAMELIST = psn.GAMELIST
 CATALOG = "https://m.np.playstation.com/api/catalog/v2/titles/{tid}/concepts"
 # (Region, Land, Sprache) der Stores, die gefragt werden
 STORES = (("EU", "DE", "de"), ("NA", "US", "en"), ("JP", "JP", "ja"), ("Asien", "HK", "en"))
@@ -46,6 +46,12 @@ LIBRARY_RETRY = 86400             # … außer ein gesuchtes Spiel fehlt: dann n
 PRIVATE_DAYS = 7                  # Bibliothek verborgen: so lange nicht neu fragen
 UNKNOWN_DAYS = 7                  # Region nicht gefunden: so lange nicht neu suchen
 MAX_REQUESTS = 30                 # je Durchgang höchstens so viele Anfragen
+
+
+def bad_title_id(error: str) -> str:
+    """Spiel-ID ohne Trophäen aus Sonys Fehlermeldung ("" = keine genannt)."""
+    m = _BAD_ID.search(error)
+    return m.group(1) if m else ""
 
 
 def ps4_or_ps5(platform: str | None) -> bool:

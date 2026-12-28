@@ -48,7 +48,7 @@ COMMANDS = ("psn", "stats", "plat", "letzteplats", "fortschritt", "letzte", "mei
             "ersteplat", "hatplat", "hat100", "plats", "trophaeenzeit", "platnummer", "fastfertig", "backlog", "gemeinsam",
             "laengsteplat", "schnellsteplat", "plattform", "rekordtag", "platrekord", "streak", "platquote",
             "nostalgie", "community", "erstetrophaee", "platdatum", "psnrang", "seltenheit", "dauer",
-            "platinfo", "info100", "unobtainable")
+            "platinfo", "info100", "unobtainable", "recap")
 ALIASES = {
     "!psn": "psn", "!stats": "stats", "!psnstats": "stats", "!profil": "stats",
     "!plat": "plat", "!platin": "plat", "!platins": "plat",
@@ -62,6 +62,7 @@ ALIASES = {
     "!hatplat": "hatplat", "!werhatplat": "hatplat",
     "!hat100%": "hat100", "!hat100": "hat100", "!werhat100%": "hat100", "!werhat100": "hat100",
     "!plats": "plats",
+    "!recap": "recap", "!rückblick": "recap", "!rueckblick": "recap",
     "!trophäenzeit": "trophaeenzeit", "!trophaeenzeit": "trophaeenzeit",
     "!platnummer": "platnummer", "!platnr": "platnummer",
     "!fastfertig": "fastfertig",
@@ -105,6 +106,8 @@ HELP = {
     "hat100": ("!hat100% <Spiel> [PS3|PS4|PS5|Vita]", "wer aus der Community das Spiel zu 100 % abgeschlossen hat, "
                                                     "also mit allen DLC-Trophäen. Fassungen werden getrennt gezählt."),
     "plats": ("!plats [heute|woche|monat|jahr]", "deine Platins im Zeitraum, ohne Zeitraum alle vier im Überblick."),
+    "recap": ("!recap [Jahr]", "dein Platin-Rückblick: alle Platins dieses Jahres mit stärkstem Monat, seltenster und "
+                               "schnellster Platin."),
     "trophaeenzeit": ("!trophäenzeit [heute|woche|monat|jahr]", "deine Trophäen im Zeitraum nach Typ."),
     "platnummer": ("!platnummer <Nr.>", "welches Spiel deine Platin Nr. X war, z. B. !platnummer 100."),
     "fastfertig": ("!fastfertig", "die fünf Spiele, in denen dir am wenigsten Trophäen zur Platin fehlen."),
@@ -135,20 +138,22 @@ HELP = {
 # Reihenfolge und Bereiche im Dashboard; „cost“: was ein Aufruf an PSN-Anfragen kostet.
 GROUPS = (
     ("Profil", ("psn", "stats", "plattform", "psnrang", "vergleich", "gemeinsam")),
-    ("Platins", ("plat", "letzteplats", "ersteplat", "platnummer", "platdatum", "plats", "platrekord",
+    ("Platins", ("plat", "letzteplats", "ersteplat", "platnummer", "platdatum", "plats", "recap", "platrekord",
                  "nostalgie", "laengsteplat", "schnellsteplat", "platquote")),
     ("Trophäen", ("letzte", "trophaeenzeit", "erstetrophaee", "rekordtag", "streak", "meilenstein")),
     ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat", "hat100", "dauer",
                  "platinfo", "info100", "unobtainable")),
     ("Community", ("psntop", "community")),
 )
-ARCHIVE_CMDS = {"ersteplat", "plats", "trophaeenzeit", "platnummer", "laengsteplat", "schnellsteplat", "rekordtag",
+ARCHIVE_CMDS = {"ersteplat", "plats", "recap", "trophaeenzeit", "platnummer", "laengsteplat", "schnellsteplat", "rekordtag",
                 "platrekord", "streak", "nostalgie", "erstetrophaee"}
 FREE_GAP = 3.0                  # Mindestabstand bei Befehlen ohne PSN-Anfrage mit anderer Eingabe
 FREE_CMDS = {"psntop", "community", "hatplat", "hat100", "dauer", "platinfo", "info100", "unobtainable"}
 PERIODS = {"heute": "day", "today": "day", "tag": "day", "woche": "week", "week": "week",
            "monat": "month", "month": "month", "jahr": "year", "year": "year"}
 PERIOD_LABEL = {"day": "heute", "week": "diese Woche", "month": "diesen Monat", "year": "dieses Jahr"}
+MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+          "November", "Dezember")
 PLATFORM_ARGS = {"ps3": "PS3", "ps4": "PS4", "ps5": "PS5", "vita": "PSVITA", "psvita": "PSVITA"}
 DEFAULTS = {
     "enabled": False,
@@ -444,6 +449,18 @@ def split_word(arg: str, words: dict) -> tuple[str | None, str]:
         else:
             rest.append(w)
     return found, " ".join(rest)
+
+
+def fit_names(head: str, names: list[str], limit: int = CHAT_MAX) -> str:
+    """``head`` plus so viele Namen, wie in eine Chat-Nachricht passen: „A · B … und 180 weitere“."""
+    full = head + " · ".join(names)
+    if len(full) <= limit:
+        return full
+    for n in range(len(names) - 1, 0, -1):
+        out = f"{head}{' · '.join(names[:n])} … und {fmt(len(names) - n)} weitere"
+        if len(out) <= limit:
+            return out
+    return full[:limit - 1] + "…"
 
 
 def type_counts(types: list[str]) -> str:
@@ -1714,8 +1731,41 @@ class PSNCommunity:
         label = PERIOD_LABEL[period]
         if not got:
             return f"🏆 {name} hat {label} noch keine Platin geholt."
-        games = " · ".join(p["name"] for p in reversed(got))
-        return f"🏆 {name} hat {label} {plural(len(got), 'Platin', 'Platins')} geholt: {games}"
+        return fit_names(f"🏆 {name} hat {label} {plural(len(got), 'Platin', 'Platins')} geholt: ",
+                         [p["name"] for p in reversed(got)])
+
+    async def cmd_recap(self, arg: str, event: dict) -> str:
+        """Platin-Rückblick eines Jahres. Passt die Liste nicht in den Chat,
+        zeigt er Höhepunkte und die neuesten Spiele."""
+        words = arg.split()
+        this_year = datetime.now().year
+        year = next((int(w) for w in words if re.fullmatch(r"20\d\d", w)), this_year)
+        who = " ".join(w for w in words if not re.fullmatch(r"20\d\d", w))
+        acc, name, _ = await self._resolve(who, event)
+        since, until = datetime(year, 1, 1).timestamp(), datetime(year + 1, 1, 1).timestamp()
+        arc = await self._arc(acc, name, lambda t: bool(t["earned"].get("platinum"))
+                              and (to_ts(t.get("last_updated") or "") or 0) >= since, "Platins")
+        got = [p for p in arc.plats() if since <= p["at"] < until]
+        if not got:
+            return f"🏆 {name} hat {year} {'noch ' if year == this_year else ''}keine Platin geholt."
+        out = f"🏆 Rückblick {year} von {name}: {plural(len(got), 'Platin', 'Platins')}"
+        if len(got) >= 3:
+            months = [local_day(p["at"]).month for p in got]
+            best = max(sorted(set(months)), key=months.count)
+            out += f" · stärkster Monat: {MONTHS[best - 1]} ({months.count(best)})"
+            rated = [p for p in got if p["rate"] is not None]
+            if rated:
+                rare = min(rated, key=lambda p: p["rate"])
+                out += f" · seltenste: {rare['name'][:60]} ({pct(rare['rate'])})"
+            timed = [p for p in got if p["at"] - p["first"] >= 60]
+            if timed:
+                fast = min(timed, key=lambda p: p["at"] - p["first"])
+                out += f" · schnellste: {fast['name'][:60]} ({duration(fast['at'] - fast['first'])})"
+        names = [p["name"] for p in reversed(got)]
+        full = f"{out} · Spiele: {' · '.join(names)}"
+        if len(full) <= CHAT_MAX:
+            return full
+        return fit_names(f"{out} · Zuletzt: ", names)
 
     async def cmd_trophaeenzeit(self, arg: str, event: dict) -> str:
         period, who = split_word(arg, PERIODS)

@@ -22,6 +22,12 @@ eine weitere Anfrage für die englischen.
 
 Trophäen lassen sich auf der Seite eines Spiels auf Englisch umschalten (``english``): die
 offiziellen Texte von PSN, 1–2 Anfragen beim ersten Umschalten je Spiel, danach gemerkt.
+Dieselben Texte nutzt die Google-Suche zu einer fehlenden Trophäe (``search_url``): Auf Englisch
+finden sich deutlich mehr Videos und Guides.
+
+Die Spielzeit (``playtimes``) zählt Sony je Spiel-ID (CUSA…/PPSA…) in der Spielebibliothek, nur für
+PS4 und PS5. Eindeutige Namen ordnet Tally selbst der Trophäenliste zu, den Rest fragt es bei Sony
+nach (5 Spiele je Anfrage) und merkt sich die Zuordnung dauerhaft (``trophy_title_ids.json``).
 
 Nicht mehr erreichbare Trophäen kommen aus der PSNP+-Liste der Community
 (``psnunobtainable``); deren Nummern zählen ab 1 in der Reihenfolge des Spiels, PSN zählt
@@ -35,8 +41,10 @@ import os
 import re
 import time
 from collections import OrderedDict
+from urllib.parse import urlencode
 
-from . import psn, psnguides
+from . import matching, psn, psnguides, psnregion
+from .community import display_name
 from .logging_setup import get_logger
 
 log = get_logger("votebot.trophylist")
@@ -45,16 +53,25 @@ TITLES_TTL = 5 * 60        # Spieleliste fremder Konten so lange merken (eigenes
 EARNED_TTL = 2 * 60        # Stand eines Spiels so lange merken
 DEFS_KEEP = 300            # so viele Spiele (Trophäen + DLC-Namen) im Speicher halten
 EARNED_KEEP = 60
+PLAY_TTL = 5 * 60          # Spielzeiten so lange merken
+PLAY_STEP = 5              # Anfragen für die Zuordnung je Aufruf, danach zeigt das Dashboard den Zwischenstand
+PLAY_RESERVE = 120         # so viele PSN-Anfragen bleiben dabei für Tracker und Trophäen frei
 EN_RETRY = 6 * 3600        # englische Namen fehlen weiter: frühestens dann erneut fragen
 TYPES = ("platinum", "gold", "silver", "bronze")
 PLATFORM_NAME = {"PSVITA": "Vita"}
 
 
 class TrophyList:
-    def __init__(self, tracker, unobtainable=None, shutdowns=None, guides=None, names_file: str | None = None) -> None:
+    def __init__(self, tracker, unobtainable=None, shutdowns=None, guides=None, names_file: str | None = None,
+                 ids_file: str | None = None) -> None:
         self.tracker = tracker
         self.guides = guides
         self.names_file = names_file
+        self.ids_file = ids_file
+        self._title_ids: dict[str, list[str]] = self._load_title_ids()   # Spiel-ID -> NP-IDs ([] = ohne Trophäen)
+        self._no_list: dict[tuple[str, str], float] = {}     # (Konto, Spiel-ID) ohne Liste -> wann gefragt
+        self._library: dict[str, tuple[float, list[dict]]] = {}
+        self._play_lock = asyncio.Lock()
         self._en: dict[str, str] = self._load_names()       # NP-ID -> englischer Spielname
         self._en_asked: dict[str, float] = {}                # Konto -> wann zuletzt englisch gefragt
         self._guide_cache: dict[tuple[str, str], tuple] = {}     # (GameGuides, Kurzform) oder (None, None)
@@ -113,6 +130,118 @@ class TrophyList:
                 "earned_count": n_earned, "count": n_defined, "open": n_defined - n_earned,
                 "complete": sum(1 for t in titles if int(t.get("progress") or 0) >= 100),
                 "started": sum(1 for t in titles if sum((t.get("earned") or {}).values() or [0]))}
+
+    # --- Spielzeit --------------------------------------------------------------
+    def _load_title_ids(self) -> dict[str, list[str]]:
+        if not self.ids_file:
+            return {}
+        try:
+            with open(self.ids_file, encoding="utf-8") as f:
+                data = json.load(f)
+            return {str(k): [str(x) for x in v] for k, v in data.items() if isinstance(v, list)}
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, AttributeError) as e:
+            log.warning("Zuordnung der Spielzeiten nicht lesbar (%s), lade sie neu.", e)
+            return {}
+
+    def _save_title_ids(self) -> None:
+        if not self.ids_file:
+            return
+        tmp = self.ids_file + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self._title_ids, f)
+        os.replace(tmp, self.ids_file)
+
+    async def playtimes(self, online_id: str = "", fresh: bool = False) -> dict:
+        """Spielzeit je NP-ID: ``{"seconds", "shared"}``; ``shared`` = Sammlung mit mehreren
+        Trophäenlisten, für die Sony nur eine gemeinsame Zeit zählt. ``more``: Es sind noch Spiele
+        zuzuordnen, der nächste Aufruf macht weiter."""
+        if fresh:
+            self.tracker.cooldown("list-playtime")
+        titles = (await self.titles(online_id))["titles"]
+        acc = await self._account(online_id)
+        async with self._play_lock:
+            ts, games = self._library.get(acc, (0.0, []))
+            if fresh or time.time() - ts >= PLAY_TTL:
+                try:
+                    games = await self.psn.played_games(acc)
+                except psn.PSNPrivateError:
+                    log.info("Trophäenliste: Spielzeiten dieses Kontos sind nicht öffentlich.")
+                    games = []
+                self._library[acc] = (time.time(), games)
+            found, todo = self._assign(acc, titles, games)
+            more = False
+            if todo:
+                more = await self._ask_title_ids(acc, todo)
+                found, todo = self._assign(acc, titles, games)
+        own = {t["np_id"] for t in titles}
+        out: dict[str, dict] = {}
+        for g in games:
+            nps = [n for n in found.get(g["title_id"], []) if n in own]
+            for np_id in nps:
+                rec = out.setdefault(np_id, {"seconds": 0, "shared": False})
+                rec["seconds"] += g["seconds"]
+                rec["shared"] = rec["shared"] or len(nps) > 1
+        return {"playtimes": out, "more": more and bool(todo)}
+
+    def _assign(self, acc: str, titles: list[dict], games: list[dict]) -> tuple[dict[str, list[str]], list[str]]:
+        """Spiel-IDs den Trophäenlisten zuordnen: (Zuordnung, IDs, nach denen Sony gefragt werden muss)."""
+        def key(name: str) -> str:
+            return matching.normalize(display_name(name))
+
+        found = {g["title_id"]: self._title_ids[g["title_id"]] for g in games if g["title_id"] in self._title_ids}
+        for plat, prefix in (("PS4", "CUSA"), ("PS5", "PPSA")):
+            lists: dict[str, list[str]] = {}
+            for t in titles:
+                if plat in psn.platforms(t.get("platform")):
+                    lists.setdefault(key(t.get("name") or ""), []).append(t["np_id"])
+            same: dict[str, list[str]] = {}
+            for g in games:
+                if g["title_id"].startswith(prefix):
+                    same.setdefault(key(g["name"]), []).append(g["title_id"])
+            for name, tids in same.items():      # nur 1:1, sonst (EU- und US-Fassung …) entscheidet Sony
+                if name and len(tids) == 1 and len(lists.get(name) or []) == 1:
+                    found.setdefault(tids[0], lists[name])
+        done = {n for nps in found.values() for n in nps}
+        missing = [t.get("platform") for t in titles if t["np_id"] not in done]
+        now = time.time()
+        todo = [g["title_id"] for g in games if g["title_id"] not in found
+                and any(psnregion.id_fits(g["title_id"], p) for p in missing)
+                and now - self._no_list.get((acc, g["title_id"]), 0.0) >= EN_RETRY]
+        return found, todo
+
+    async def _ask_title_ids(self, acc: str, todo: list[str]) -> bool:
+        """Bis zu PLAY_STEP Anfragen an Sony. False = vorerst nicht weiterfragen."""
+        try:
+            for _ in range(PLAY_STEP):
+                if not todo:
+                    break
+                if not self.psn.spare(1, PLAY_RESERVE):
+                    return False
+                chunk = todo[:psnregion.MAP_CHUNK]
+                try:
+                    got = await self.psn.lists_for_games(acc, chunk)
+                except psn.PSNNotFound as e:
+                    # Eine Spiel-ID ohne Trophäen lässt Sony die ganze Anfrage ablehnen und nennt sie.
+                    bad = psnregion.bad_title_id(str(e))
+                    if bad not in chunk:
+                        raise
+                    self._title_ids[bad] = []
+                    todo = [t for t in todo if t != bad]
+                    continue
+                for tid in chunk:
+                    if got.get(tid):
+                        self._title_ids[tid] = got[tid]
+                    else:
+                        self._no_list[(acc, tid)] = time.time()
+                todo = todo[len(chunk):]
+            return True
+        except psn.PSNError as e:         # nur Zusatzinfo: beim nächsten Öffnen erneut
+            log.info("Trophäenliste: Spielzeiten gerade nicht vollständig zuzuordnen (%s).", e)
+            return False
+        finally:
+            self._save_title_ids()
 
     # --- Ein Spiel ------------------------------------------------------------
     async def _definitions(self, np_id: str, service: str) -> tuple[list[dict], dict[str, str]]:
@@ -306,6 +435,12 @@ class TrophyList:
     async def english(self, np_id: str, service: str = "", platform: str = "") -> dict:
         """Offizielle englische Namen und Beschreibungen der Trophäen und die DLC-Namen."""
         np_id, service = self._list_key(np_id, service, platform)
+        texts = await self._english_texts(np_id, service)
+        has_dlc = any(t["group"] != "default" for t in texts.values())
+        return {"np_id": np_id, "groups": await self._english_groups(np_id, service) if has_dlc else {},
+                "trophies": {i: {"name": t["name"], "detail": t["detail"]} for i, t in texts.items()}}
+
+    async def _english_texts(self, np_id: str, service: str) -> dict[int, dict]:
         if np_id not in self._en_trophies:
             trophies, _ = await self.psn.title_definitions(np_id, service, groups=False, lang="en-US")
             if not trophies:
@@ -315,10 +450,24 @@ class TrophyList:
             while len(self._en_trophies) > DEFS_KEEP:
                 self._en_trophies.popitem(last=False)
         self._en_trophies.move_to_end(np_id)
-        texts = self._en_trophies[np_id]
-        has_dlc = any(t["group"] != "default" for t in texts.values())
-        return {"np_id": np_id, "groups": await self._english_groups(np_id, service) if has_dlc else {},
-                "trophies": {i: {"name": t["name"], "detail": t["detail"]} for i, t in texts.items()}}
+        return self._en_trophies[np_id]
+
+    async def search_url(self, np_id: str, trophy_id: int, service: str = "", platform: str = "",
+                         name: str = "", trophy: str = "") -> str:
+        """Google-Suche zu einer Trophäe mit den englischen Namen von Spiel und Trophäe. Kennt PSN
+        sie nicht oder ist nicht erreichbar, bleibt es bei ``name`` und ``trophy`` (Anzeigesprache)."""
+        game = self.english_name(np_id)
+        try:
+            np_id, service = self._list_key(np_id, service, platform)
+            texts = await self._english_texts(np_id, service)
+            trophy = (texts.get(trophy_id) or {}).get("name") or trophy
+            if not game:           # Spieleliste noch nie auf Englisch geholt
+                game = (await self._english_groups(np_id, service)).get("default") or ""
+        except (psn.PSNError, ValueError) as e:
+            log.info("Trophäenliste: englischer Name für die Suche gerade nicht abrufbar (%s).", e)
+        words = f"{display_name(game or name)} {trophy} trophy"
+        words = " ".join(re.sub(r"[™®©]", " ", words).split())
+        return "https://www.google.com/search?" + urlencode({"q": words, "hl": "en"})
 
     async def _guides_ready(self) -> bool:
         if not self.guides:

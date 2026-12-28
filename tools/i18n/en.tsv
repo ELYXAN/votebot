@@ -2241,3 +2241,11 @@ Port {} ist nicht verfügbar ({}).	Port {} is not available ({}).
 Das geht aus Sicherheitsgründen nur direkt am PC, auf dem Tally läuft.	For security reasons this only works directly on the PC running Tally.
 Menü öffnen	Open menu
 Menü schließen	Close menu
+Bei Google nach dieser Trophäe suchen	Search Google for this trophy
+Bei Google suchen (verrät die Trophäe)	Search Google (reveals the trophy)
+Deine Spielzeit laut PSN: {} Std. {} Min.	Your playtime according to PSN: {} h {} min
+Deine Spielzeit laut PSN: {} Std. {} Min. (ganze Sammlung)	Your playtime according to PSN: {} h {} min (whole collection)
+Spielzeit laut PSN: {} Std. {} Min.	Playtime according to PSN: {} h {} min
+Spielzeit laut PSN: {} Std. {} Min. (ganze Sammlung)	Playtime according to PSN: {} h {} min (whole collection)
+Dein Platin-Rückblick: alle Platins dieses Jahres mit stärkstem Monat, seltenster und schnellster Platin.	Your platinum recap: all platinums of this year with your best month, rarest and fastest platinum.
+!recap [Jahr]	!recap [year]

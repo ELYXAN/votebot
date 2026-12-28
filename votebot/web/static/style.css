@@ -1848,6 +1848,11 @@ a.tr-step-btn:hover { background: rgba(var(--ink),0.13); }
 .tl-diff { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 20px;
   font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; padding: 0 .45rem;
   border-radius: 999px; border: 1px solid transparent; }
+/* Eigene Spielzeit laut Sony: neutral, damit sie sich von der Guide-Dauer abhebt */
+.tl-play { gap: .28rem; flex: none; white-space: nowrap; color: var(--text-dim); background: rgba(var(--ink),0.07); border-color: rgba(var(--ink),0.16); }
+.tl-play .ic { width: .78rem; height: .78rem; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#tl-game-play { display: inline-flex; }
+#tl-game-play:empty { display: none; }
 .tl-diff.d-easy { color: #5fd38d; background: rgba(95,211,141,0.12); border-color: rgba(95,211,141,0.35); }
 .tl-diff.d-mid { color: #7fb4ff; background: rgba(127,180,255,0.12); border-color: rgba(127,180,255,0.35); }
 .tl-diff.d-hard { color: #ffad5c; background: rgba(255,173,92,0.12); border-color: rgba(255,173,92,0.38); }
@@ -1873,11 +1878,15 @@ a.tr-step-btn:hover { background: rgba(var(--ink),0.13); }
   background: rgba(127,139,255,0.16); color: var(--accent-soft); white-space: nowrap; }
 .tl-note { margin: .9rem 1.2rem 0; }
 #tl-game .panel-tool > .search-box { flex: 1 1 12rem; }
-#tl-list .tr-act { display: grid; grid-template-columns: 7.2rem 6.4rem; gap: 1.4rem; align-items: center; }
+#tl-list .tr-act { display: grid; grid-template-columns: 7.2rem 6.4rem 2rem; gap: 1.4rem; align-items: center; }
+.tl-search-link { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; border-radius: 999px;
+  color: var(--accent-soft); background: rgba(127,139,255,0.14); transition: background .15s, color .15s; }
+.tl-search-link:hover, .tl-search-link:focus-visible { background: rgba(127,139,255,0.28); color: var(--text); }
+.tl-search-link .ic { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .tl-lost-pill { background: rgba(255,107,99,0.14); color: var(--red); border-color: rgba(255,107,99,0.4); white-space: nowrap; }
 .tr-row.lost .li-main b { text-decoration: line-through; text-decoration-color: rgba(255,107,99,0.6); }
 @media (max-width: 900px) {
-  #tl-list .tr-act { grid-template-columns: auto auto; gap: .5rem .8rem; }
+  #tl-list .tr-act { grid-template-columns: auto auto 2rem; gap: .5rem .8rem; justify-content: end; }
   .tl-hero { grid-template-columns: minmax(0, 1fr); }
   .tl-hero-side { justify-content: start; }
   .tl-stat { align-items: flex-start; }

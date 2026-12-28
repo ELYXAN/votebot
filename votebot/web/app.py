@@ -94,7 +94,8 @@ class AppState:
         # Tab „Trophäenliste“: alle Spiele und Trophäen eines Kontos zum Nachschlagen.
         self.trophylist = TrophyList(self.tracker, self.community.unobtainable, self.community.shutdowns,
                                      self.community.guides,
-                                     os.path.join(cfg_mod.DATA_DIR, "trophy_names_en.json"))
+                                     os.path.join(cfg_mod.DATA_DIR, "trophy_names_en.json"),
+                                     os.path.join(cfg_mod.DATA_DIR, "trophy_title_ids.json"))
         self.community.english_name = self.trophylist.english_name   # Guide-Befehle: englische Namen
         # Datensicherung: alle Tally-Daten regelmäßig als ZIP in einen Ordner (z. B. OneDrive).
         self.databackup = databackup.DataBackup(self.cfg, cfg_mod.save_config)
@@ -2054,6 +2055,17 @@ async def trophylist_guides(online_id: str = ""):
         return _psn_error(e)
 
 
+@app.get("/api/trophylist/playtime")
+async def trophylist_playtime(online_id: str = "", fresh: bool = False):
+    """Spielzeit je Spiel laut Sony (getrennt, weil das erste Zuordnen dauern kann)."""
+    if not state.psn.linked:
+        return JSONResponse({"error": "Tally ist noch nicht bei PSN angemeldet."}, status_code=400)
+    try:
+        return await state.trophylist.playtimes(online_id, fresh)
+    except Exception as e:  # noqa: BLE001
+        return _psn_error(e)
+
+
 @app.get("/api/trophylist/game")
 async def trophylist_game(np_id: str, service: str = "", platform: str = "", name: str = "",
                           online_id: str = "", fresh: bool = False):
@@ -2075,6 +2087,15 @@ async def trophylist_english(np_id: str, service: str = "", platform: str = ""):
         return await state.trophylist.english(np_id, service, platform)
     except Exception as e:  # noqa: BLE001
         return _psn_error(e)
+
+
+@app.get("/api/trophylist/search")
+async def trophylist_search(np_id: str, id: int, service: str = "", platform: str = "",
+                            name: str = "", trophy: str = ""):
+    """Leitet zur englischen Google-Suche nach einer Trophäe weiter. Als Weiterleitung statt per
+    Skript, damit der neue Tab überall aufgeht (Pop-up-Sperre auf Handy und iPad)."""
+    return RedirectResponse(await state.trophylist.search_url(np_id, id, service, platform, name, trophy),
+                            status_code=302, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/tracker/now-playing")

@@ -44,6 +44,7 @@ log = get_logger("votebot.psn")
 
 AUTH_BASE = "https://ca.account.sony.com/api/authz/v3/oauth"
 TROPHY_BASE = "https://m.np.playstation.com/api/trophy/v1"
+GAMELIST = "https://m.np.playstation.com/api/gamelist/v2/users/{acc}/titles"
 PROFILE_LEGACY = "https://us-prof.np.community.playstation.net/userProfile/v1/users"
 PROFILE_V2 = "https://m.np.playstation.com/api/userProfile/v2/internal/users"
 NPSSO_URL = "https://ca.account.sony.com/api/v1/ssocookie"
@@ -711,6 +712,28 @@ class PSNClient:
                 "progress": int(g.get("progress") or 0)}
         return out
 
+    async def played_games(self, account_id: str) -> list[dict]:
+        """Spielebibliothek mit Spielzeit (nur PS4/PS5), 1 Anfrage je 200 Spiele. Spiele ohne Zeit fehlen."""
+        raw: list[dict] = []
+        for offset in range(0, 2000, 200):
+            body = await self.get(GAMELIST.format(acc=account_id), {
+                "categories": "ps4_game,ps5_native_game", "limit": 200, "offset": offset})
+            raw += body.get("titles") or []
+            if offset + 200 >= int(body.get("totalItemCount") or 0):
+                break
+        games = [{"title_id": t.get("titleId") or "",
+                  "name": t.get("name") or (t.get("concept") or {}).get("name") or "",
+                  "seconds": duration_seconds(t.get("playDuration"))} for t in raw]
+        return [g for g in games if g["title_id"] and g["seconds"]]
+
+    async def lists_for_games(self, account_id: str, title_ids: list[str]) -> dict[str, list[str]]:
+        """Trophäenlisten (NP-IDs) zu höchstens 5 Spiel-IDs, soweit das Konto sie hat."""
+        body = await self.get(f"{TROPHY_BASE}/users/{account_id}/titles/trophyTitles",
+                              {"npTitleIds": ",".join(title_ids)})
+        return {e.get("npTitleId") or "": [t["npCommunicationId"] for t in e.get("trophyTitles") or []
+                                           if t.get("npCommunicationId")]
+                for e in body.get("titles") or []}
+
     async def now_playing(self, account_id: str) -> list[dict]:
         """Gerade gespielte Spiele laut PSN-Präsenz (nur PS4/PS5)."""
         body = await self.get(f"{PROFILE_V2}/{account_id}/basicPresences",
@@ -731,6 +754,18 @@ class PSNClient:
             for t in entry.get("trophyTitles") or []:
                 return title_from_api(t)
         return None
+
+
+_DURATION = re.compile(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?)?")
+
+
+def duration_seconds(value: str | None) -> int:
+    """Dauer von PSN in Sekunden: „PT228H56M33S“ -> 824193; unlesbar -> 0."""
+    m = _DURATION.fullmatch(value or "")
+    if not m:
+        return 0
+    d, h, mi, s = (int(x or 0) for x in m.groups())
+    return ((d * 24 + h) * 60 + mi) * 60 + s
 
 
 def title_from_api(t: dict) -> dict:

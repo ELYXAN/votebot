@@ -652,3 +652,34 @@ def test_region_mapping_skips_ids_without_trophies(tmp_path):
     run(r._map("1", ["CUSA00001_00", "CUSA00002_00", "CUSA00003_00"]))
     assert calls == [["CUSA00001_00", "CUSA00002_00", "CUSA00003_00"], ["CUSA00001_00", "CUSA00003_00"]]
     assert set(r.titles) == {"CUSA00001_00", "CUSA00003_00"} and r.no_trophies == {"CUSA00002_00"}
+
+
+# --- !recap ---------------------------------------------------------------------
+
+def _many_plats(com, n, year=2024):
+    """n Platins im Jahr ``year`` ins fertige Archiv legen, dazu je eine kurz davor und danach."""
+    rows = [{"np_id": f"X{i}", "name": f"Langer Spielname Nummer {i}", "platform": "PS5",
+             "at": int(L(year, 1 + i % 12, 1 + i % 28).timestamp()), "first": int(L(year, 1 + i % 12, 1 + i % 28, 10).timestamp()),
+             "rate": 5.0 + i} for i in range(n)]
+    rows += [{**rows[0], "at": int(L(year - 1, 12, 31, 23, 59).timestamp())}, {**rows[0], "at": int(L(year + 1, 1, 1, 0).timestamp())}]
+    com.archive.get("1001").plats = lambda: sorted(rows, key=lambda p: p["at"])
+
+
+def test_recap_short_list_is_complete(linked):
+    out = ask(linked, "!recap")
+    assert f"Rückblick {NOW.year} von MaxPower: 1 Platin · Spiele: Astro Bot" in out
+    assert "2022 von MaxPower: 1 Platin · Spiele: Elden Ring" in ask(linked, "!recap 2022")
+    assert "2020 keine Platin" in ask(linked, "!recap 2020")
+
+
+def test_recap_long_list(linked):
+    _many_plats(linked, 200)
+    out = ask(linked, "!recap 2024")
+    assert "200 Platins" in out and "stärkster Monat: Januar (17)" in out
+    assert "seltenste: Langer Spielname Nummer 0 (5,0 %)" in out and "schnellste:" in out
+    assert out.endswith("weitere") and len(out) <= community.CHAT_MAX
+
+
+def test_plats_long_list_ends_cleanly(linked):
+    _many_plats(linked, 200, NOW.year)
+    assert ask(linked, "!plats jahr").endswith("weitere")

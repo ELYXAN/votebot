@@ -57,6 +57,8 @@ psn_links.json
 psn_links.json.tmp
 trophy_names_en.json
 trophy_names_en.json.tmp
+trophy_title_ids.json
+trophy_title_ids.json.tmp
 psn_archive/
 # Zwischenspeicher der Spieledatenbank IGDB
 igdb_cache.json
