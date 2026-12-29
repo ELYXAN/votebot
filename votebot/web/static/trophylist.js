@@ -251,12 +251,12 @@ function renderTrophylistGames() {
     const tag = t.np_id === tracked && _tli.own ? '<span class="li-tag">Im Tracker</span>' : "";
     return `<div class="li tr-title tl-title${t.np_id === _tliSel ? " next" : ""}" data-np="${esc(t.np_id)}" tabindex="0" role="link">
       <span class="li-lead tr-gicon"${icon ? ` style="--bg:url('${esc(encodeURI(icon).replace(/'/g, "%27"))}')"` : ""}>${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
-      <span class="li-main"><span class="tl-name-row"><b>${esc(t.name)}</b>${tlPlayTag(t.np_id)}${tlGuideTags(t, _tliGuides[t.np_id])}</span><small>${esc(trPlatLabel(t.platform))}${last ? ` · zuletzt ${esc(last)}` : ""}${got < total ? ` · ${total - got} offen` : ""}</small></span>
+      <span class="li-main"><span class="tl-name-row"><b>${esc(t.name)}</b>${tlPlayTag(t.np_id)}${tlGuideTags(t, _tliGuides[t.np_id])}${tag}</span><small>${esc(trPlatLabel(t.platform))}${last ? ` · zuletzt ${esc(last)}` : ""}${got < total ? ` · ${total - got} offen` : ""}</small></span>
       <span class="tl-g-prog" title="${got} / ${total} Trophäen · ${pct} % abgeschlossen">
         <span class="tl-g-head"><b class="tl-g-pct${t.earned.platinum ? " plat" : ""}">${t.earned.platinum ? trCup("platinum") : ""}${pct} %</b><small>${got} / ${total}</small></span>
         <span class="tr-group-bar"><span style="width:${pct}%"></span></span></span>
       <span class="tl-g-types">${types}</span>
-      <span class="li-act">${tag}<svg class="ic tl-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+      <span class="li-act"><svg class="ic tl-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
     </div>`;
   }).join("");
   const more = list.length > limit ? `<button class="li-more" id="tl-more">Alle ${list.length} anzeigen</button>` : "";

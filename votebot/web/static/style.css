@@ -1809,6 +1809,7 @@ a.tr-step-btn:hover { background: rgba(var(--ink),0.13); }
 .tl-g-prog .tr-group-bar { height: 7px; }
 .tl-name-row { display: flex; align-items: center; gap: .55rem; min-width: 0; flex-wrap: wrap; }
 .tl-name-row > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tl-name-row > .li-tag { margin: 0; flex: none; white-space: nowrap; }
 .tl-tags { display: inline-flex; gap: .35rem; flex-wrap: wrap; }
 .tl-g-prog small { font-size: .76rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tl-g-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
