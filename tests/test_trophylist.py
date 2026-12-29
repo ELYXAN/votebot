@@ -1,7 +1,7 @@
 """Trophäenliste: Spiele und Trophäen eines Kontos, Zwischenspeicher, unerreichbare Trophäen."""
 from conftest import run
 
-from test_tracker import NP_PS3, NP_PS5, make
+from test_tracker import NP_PS3, NP_PS5, earn, make
 from votebot.trophylist import TrophyList
 
 
@@ -368,3 +368,128 @@ def test_playtime_private_library():
         return await get(url, params, lang)
     client.get = private
     assert run(TrophyList(tr).playtimes()) == {"playtimes": {}, "more": False}
+
+
+# --- Live-Ansicht ---------------------------------------------------------------
+
+def _age(tl, seconds):
+    for k, (ts, data) in list(tl._earned.items()):
+        tl._earned[k] = (ts - seconds, data)
+
+
+def test_live_shows_new_trophy_with_one_request():
+    tr, client = make()
+    tl = TrophyList(tr)
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A"))
+    earn(client, NP_PS5, 1)
+    n = len(client.calls)
+    g = run(tl.game(NP_PS5, "trophy2", "PS5", "A", live=True))     # gerade erst gefragt
+    assert len(client.calls) == n and g["summary"]["earned_count"] == 0
+    _age(tl, 30)
+    g = run(tl.game(NP_PS5, "trophy2", "PS5", "A", live=True))
+    assert len(client.calls) == n + 1 and g["summary"]["earned_count"] == 1
+
+
+def test_live_is_slower_for_ps3():
+    tr, client = make()
+    tl = TrophyList(tr)
+    run(tl.game(NP_PS3, "trophy", "PS3", "B"))
+    n = len(client.calls)
+    _age(tl, 30)
+    run(tl.game(NP_PS3, "trophy", "PS3", "B", live=True))
+    assert len(client.calls) == n
+    _age(tl, 90)
+    run(tl.game(NP_PS3, "trophy", "PS3", "B", live=True))
+    assert len(client.calls) == n + 1
+
+
+def test_live_uses_the_trackers_state():
+    tr, client = make()
+    tl = TrophyList(tr)
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A"))
+    _age(tl, 30)
+    earn(client, NP_PS5, 1)
+    tr.conf["title"] = {"np_id": NP_PS5, "service": "trophy2", "name": "A", "platform": "PS5"}
+    run(tr.sync())
+    n = len(client.calls)
+    g = run(tl.game(NP_PS5, "trophy2", "PS5", "A", live=True))
+    assert len(client.calls) == n and g["summary"]["earned_count"] == 1
+
+
+def test_live_keeps_a_reserve():
+    tr, client = make()
+    tl = TrophyList(tr)
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A"))
+    _age(tl, 30)
+    client.spare = lambda n, reserve=0: False
+    n = len(client.calls)
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A", live=True))
+    assert len(client.calls) == n
+
+
+def test_live_asks_every_second():
+    tr, client = make()
+    tl = TrophyList(tr)
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A"))
+    n = len(client.calls)
+    _age(tl, 0.5)
+    run(tl.game(NP_PS5, "trophy2", "PS5", "A", live=True))
+    assert len(client.calls) == n
+    _age(tl, 0.5)
+    g = run(tl.game(NP_PS5, "trophy2", "PS5", "A", live=True))
+    assert len(client.calls) == n + 1 and g["live_next"] == 1 and g["limit_hit"] is None
+    assert run(tl.game(NP_PS3, "trophy", "PS3", "B", live=True))["live_next"] == 120
+
+
+def test_live_every_second_never_reaches_the_limit(monkeypatch):
+    """Eine Stunde Live jede Sekunde: keine Bremse, und alles andere kommt weiter dran."""
+    from votebot import community, psn, psnarchive, trophylist
+    _, client = make()
+    now, most = [1000.0], 0
+    monkeypatch.setattr(psn.time, "monotonic", lambda: now[0])
+    while now[0] < 1000 + 3600:
+        assert client.spare(1, trophylist.LIVE_RESERVE) and client.pace(trophylist.LIVE_RESERVE) <= 1
+        client._sent.append(now[0])
+        most = max(most, client.budget()["used"])
+        now[0] += 1
+    assert most == client.budget()["max"] == psn.BUDGET_RATE == 900
+    assert client.spare(5, trophylist.PLAY_RESERVE)
+    assert client.spare(5, community.RESERVE + psnarchive.KEEP_FREE)
+
+
+def test_live_slows_down_after_sony_throttled(monkeypatch):
+    """Nach einer Bremse gilt die kleine Grenze: Die Reserve bleibt frei, ohne lange Lücken."""
+    import time
+    from votebot import psn
+    from votebot.trophylist import LIVE_RESERVE
+    _, client = make()
+    client.conf["limit_low_until"] = time.time() + psn.SAFE_FOR
+    now = [1000.0]
+    monkeypatch.setattr(psn.time, "monotonic", lambda: now[0])
+    waits, most = [], 0
+    while now[0] < 1000 + 3600:
+        if client.spare(1, LIVE_RESERVE):
+            client._sent.append(now[0])
+        most = max(most, client.budget()["used"])
+        waits.append(max(1, client.pace(LIVE_RESERVE)))
+        now[0] += waits[-1]
+    assert most <= psn.BUDGET_SAFE - LIVE_RESERVE
+    assert max(waits) < 60
+
+
+def test_first_throttle_is_remembered():
+    import pytest
+    from test_tracker import FakeResp, _ready, client_with
+    from votebot import psn
+    answers = [FakeResp(200, {"ok": True}), FakeResp(429), FakeResp(429)]
+    c, _, _ = client_with(lambda *a: answers.pop(0))
+    _ready(c)
+    run(c.get("https://m.np.playstation.com/api/x"))
+    assert c.limit_hit is None and c.limit == psn.BUDGET_MAX
+    for _ in range(2):
+        with pytest.raises(psn.PSNRateLimit):
+            run(c.get("https://m.np.playstation.com/api/x"))
+        assert c.limit_hit["used"] == 2 and c.limit == psn.BUDGET_SAFE and c.budget()["paused_for"] > 0
+        c._blocked_until = 0
+    c.conf["limit_low_until"] = 0
+    assert c.limit_hit is None

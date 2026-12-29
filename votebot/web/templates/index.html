@@ -923,7 +923,7 @@
               <div class="tr-hero-side">
                 <label class="inline-switch"><input type="checkbox" role="switch" id="tr-active"> Live verfolgen</label>
                 <small class="muted" id="tr-interval"></small>
-                <small class="muted tr-budget" id="tr-budget" title="Sony nennt kein offizielles Limit. Tally hält zum Schutz deines PSN-Kontos höchstens 250 Anfragen je 15 Minuten ein und pausiert automatisch, falls PSN bremst."></small>
+                <small class="muted tr-budget" id="tr-budget" title="Sony nennt kein offizielles Limit. Tally schickt höchstens eine Anfrage pro Sekunde, also 900 in 15 Minuten. Bremst PSN, pausiert Tally automatisch und fragt 24 Stunden lang deutlich seltener."></small>
               </div>
             </div>
             <div class="tr-legacy hidden" id="tr-legacy">
@@ -1182,9 +1182,9 @@
       <!-- ========== Trophäenliste ========== -->
       <section class="view" data-view="trophylist" data-title="Trophäenliste" hidden>
         <header class="view-head">
-          <div><h2>Trophäenliste</h2><p>Alle Spiele und Trophäen eines PSN-Kontos auf einen Blick. Praktisch als Begleiter neben dem Spielen: Hier siehst du sofort, welche Trophäen dir noch fehlen, ohne dich durch die Trophäensammlung der PS5 zu klicken.</p></div>
-          <div class="head-actions">
-            <button class="refresh-btn" data-refresh="trophylist" title="Stand neu von PSN laden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg><span>Neu laden</span></button>
+          <div><h2>Trophäenliste</h2></div>
+          <div class="head-actions tl-head hidden" id="tl-head">
+            <button class="small secondary tl-psn" id="btn-tl-live" aria-pressed="true" title="Neue Trophäen erscheinen von selbst, solange diese Seite sichtbar ist. Tally fragt jede Sekunde nach, bei PS3/Vita alle 2 Minuten. Die Spieleliste kommt jede Minute neu. Anklicken pausiert die Abfragen oder setzt sie fort."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.984 2.596v17.547l3.915 1.261V6.688c0-.69.304-1.151.794-.991.636.18.76.814.76 1.505v5.875c2.441 1.193 4.362-.002 4.362-3.152 0-3.237-1.126-4.675-4.438-5.827-1.307-.448-3.728-1.186-5.39-1.502zm4.656 16.241l6.296-2.275c.715-.258.826-.625.246-.818-.586-.192-1.637-.139-2.357.123l-4.205 1.5V14.98l.24-.085s1.201-.42 2.913-.615c1.696-.18 3.785.03 5.437.661 1.848.601 2.04 1.472 1.576 2.072-.465.6-1.622 1.036-1.622 1.036l-8.544 3.107V18.86zM1.807 18.6c-1.9-.545-2.214-1.668-1.352-2.32.801-.586 2.16-1.052 2.16-1.052l5.615-2.013v2.313L4.205 17c-.705.271-.825.632-.239.826.586.195 1.637.15 2.343-.12L8.247 17v2.074c-.12.03-.256.044-.39.073-1.939.331-3.996.196-6.038-.479z"/></svg><b id="tl-account-name"></b><i class="tl-live-dot" aria-hidden="true"></i></button>
           </div>
         </header>
 
@@ -1193,7 +1193,7 @@
           <div id="tl-overview">
           <div class="tr-hero surface tl-hero">
             <div class="tl-hero-main">
-              <div class="tr-hero-title"><h3 id="tl-account-name"></h3>
+              <div class="tr-hero-title"><h3>Gesamtstand</h3>
                 <form class="tl-account" id="tl-account-form" autocomplete="off">
                   <input type="text" id="tl-account" maxlength="16" placeholder="Anderes Konto (PSN-ID)" aria-label="PSN-ID des Kontos">
                   <button class="small secondary" type="submit">Anzeigen</button>
@@ -1247,7 +1247,7 @@
           <div id="tl-detail" class="hidden">
             <div class="tl-back-bar">
               <button class="small secondary" id="btn-tl-back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Alle Spiele</span></button>
-              <span class="muted" id="tl-detail-account"></span>
+              <small class="muted hidden" id="tl-limit-txt"></small>
             </div>
             <section class="panel tl-detail">
               <div id="tl-game">
@@ -1264,7 +1264,6 @@
                   </div>
                   <div class="tl-game-side">
                     <button class="small secondary" id="btn-tl-track">Im Tracker verfolgen</button>
-                    <small class="muted" id="tl-game-when"></small>
                   </div>
                 </div>
                 <div class="banner warn tl-note hidden" id="tl-lost"></div>
@@ -1571,7 +1570,7 @@
                     <button class="small secondary" id="pc-x-open" type="button">Konto zum Laden hinzufügen</button>
                   </div>
                   <div class="pc-acc-steps hidden" id="pc-x-steps">
-                    <p class="pc-x-why">Jedes weitere PSN-Konto lädt Historien mit, bis zu 250 Anfragen je 15 Minuten. Es fragt nur das Archiv ab, sonst nichts. Ideal sind leere Nebenkonten.</p>
+                    <p class="pc-x-why">Jedes weitere PSN-Konto lädt Historien mit, bis zu 800 Anfragen je 15 Minuten. Es fragt nur das Archiv ab, sonst nichts. Ideal sind leere Nebenkonten.</p>
                     <ol>
                       <li>Im privaten Browserfenster mit dem <b>weiteren</b> Konto bei <a href="https://www.playstation.com/de-de/" target="_blank" rel="noopener">playstation.com</a> anmelden.</li>
                       <li>Die <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noopener">Token-Seite</a> öffnen, alles markieren und kopieren.</li>

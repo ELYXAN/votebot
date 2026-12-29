@@ -205,7 +205,7 @@ function renderCommunityAccounts(d) {
   const shared = rows.find(r => r.reserve);
   setText("pc-budget-txt", shared
     ? `Die Community teilt sich das Konto mit dem Trophy-Tracker. Die letzten ${pcFmt(shared.reserve)} Anfragen (gestreift) bleiben immer für den Tracker frei.`
-    : "Jedes Konto hat bei Sony sein eigenes Kontingent. Tally bleibt bei höchstens 250 Anfragen je Konto und 15 Minuten.");
+    : "Jedes Konto hat bei Sony sein eigenes Kontingent. Tally schickt höchstens 900 Anfragen je Konto und 15 Minuten.");
 }
 
 function renderCommunityAccount(d) {

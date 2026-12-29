@@ -536,10 +536,23 @@ def test_own_account_gets_more_archive_requests():
     m.live = lambda: True
     assert m.limit() == psnarchive.ARCHIVE_MAX
     m.own = lambda: True                        # eigenes Community-Konto: der Tracker fragt dort nicht
-    assert m.limit() == psnarchive.OWN_MAX == psn.BUDGET_MAX - psnarchive.KEEP_FREE
+    assert m.limit() == psnarchive.OWN_MAX == psnarchive.SYNC_MAX - psnarchive.KEEP_FREE
     m._spent(psnarchive.OWN_MAX - 1)
     assert m.may_spend(1) and not m.may_spend(2)   # Platz für Chat-Befehle bleibt
-    assert psnarchive.EXTRA_MAX <= psn.BUDGET_MAX
+    assert psnarchive.EXTRA_MAX <= psn.BUDGET_RATE
+
+
+def test_archive_slows_down_when_sony_throttled_the_account():
+    client, extra = FakePSN(), FakePSN()
+    m = psnarchive.ArchiveManager(client, tempfile.mkdtemp(), reserve=60)
+    assert m.limit() == psnarchive.ARCHIVE_MAX_OFFLINE
+    client._throttled(None)
+    assert m.limit() == psn.BUDGET_SAFE - 60 - psnarchive.KEEP_FREE
+    extra.conf["npsso"] = "x"
+    m.extras = lambda: [extra]
+    assert m.helpers()[0][1] == psnarchive.EXTRA_MAX
+    extra._throttled(None)
+    assert m.helpers()[0][1] == psn.BUDGET_SAFE
 
 
 def test_queue_eta_adds_up_viewers_ahead(com):
@@ -551,8 +564,8 @@ def test_queue_eta_adds_up_viewers_ahead(com):
     etas = com.archive.queue_etas()
     first, second = sorted(etas, key=etas.get)
     left = {a: len(com.archive.get(a).pending()) for a in etas}
-    assert etas[first] == -(-left[first] // 2) * 15
-    assert etas[second] == -(-(left[first] + left[second]) // 2) * 15
+    assert etas[first] == -(-left[first] * 3 // 2) * 5
+    assert etas[second] == -(-(left[first] + left[second]) * 3 // 2) * 5
     snap = {l["online_id"]: l["archive"]["eta"] for l in com.snapshot()["links"]}
     assert set(snap.values()) == set(etas.values())
 
@@ -567,7 +580,7 @@ def test_tick_does_not_slow_down_the_allowed_rate():
     m = psnarchive.ArchiveManager(FakePSN(), tempfile.mkdtemp())
     for own, extras in ((False, 0), (True, 0), (True, 2), (True, 4)):
         m.own = lambda own=own: own
-        m.linked_extras = lambda n=extras: [object()] * n
+        m.linked_extras = lambda n=extras: [FakePSN() for _ in range(n)]
         assert psn.BUDGET_WINDOW / m.tick() >= m.capacity()          # Takt schafft die erlaubte Menge
         assert m.tick() >= psnarchive.MIN_TICK
 

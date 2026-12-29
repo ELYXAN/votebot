@@ -337,7 +337,7 @@ Gerade ist niemand davon im Chat aktiv.	None of them is active in chat right now
 hat damit seine eigenen Anfragen und bleibt auch dann frei, wenn im Chat viel los ist.	then has its own requests and stays free even when chat is busy.
 Höchstens {} Anfragen je 15 Minuten, im Stream {}	At most {} requests per 15 minutes, {} during the stream
 im Chat	in chat
-Jedes Konto hat bei Sony sein eigenes Kontingent. Tally bleibt bei höchstens 250 Anfragen je Konto und 15 Minuten.	Each account has its own quota at Sony. Tally stays at no more than 250 requests per account and 15 minutes.
+Jedes Konto hat bei Sony sein eigenes Kontingent. Tally schickt höchstens 900 Anfragen je Konto und 15 Minuten.	Each account has its own quota at Sony. Tally sends at most 900 requests per account and 15 minutes.
 Jetzt neu abfragen	Refresh now
 Kein PSN-Konto verbunden	No PSN account connected
 Konto	Account
@@ -899,7 +899,7 @@ Integrationen	Integrations
 ist frei wählbar, ohne eigene Farbe gilt die Farbe der Seltenheit. Neue Belohnungen erscheinen hier automatisch.	is up to you, without a custom color the rarity color applies. New rewards appear here automatically.
 Je höher die Punktzahl, desto seltener wird sie gewürfelt – wie Loot im Spiel. Passt zur Seltenheit der Vote-Einblendung.	The higher the score, the rarer it is rolled – like loot in a game. Matches the rarity of the vote overlay.
 Jedes Spiel hat seinen eigenen Zähler. Ist im Trophy-Tracker ein Spiel gewählt, zählt Tally automatisch dort.	Each game has its own counter. If a game is selected in the Trophy Tracker, Tally counts there automatically.
-Jedes weitere PSN-Konto lädt Historien mit, bis zu 250 Anfragen je 15 Minuten. Es fragt nur das Archiv ab, sonst nichts. Ideal sind leere Nebenkonten.	Each additional PSN account helps loading histories, up to 250 requests per 15 minutes. It only queries the archive, nothing else. Empty alt accounts are ideal.
+Jedes weitere PSN-Konto lädt Historien mit, bis zu 800 Anfragen je 15 Minuten. Es fragt nur das Archiv ab, sonst nichts. Ideal sind leere Nebenkonten.	Each additional PSN account helps loading histories, up to 800 requests per 15 minutes. It only queries the archive, nothing else. Empty alt accounts are ideal.
 Jetzt abfragen	Check now
 Jetzt abgleichen	Sync now
 Jetzt bei PSN nachfragen	Ask PSN now
@@ -1067,7 +1067,7 @@ Sobald du auf Twitch live gehst, startet Tally den Bot und den Trophy-Tracker (f
 Solange keine Spiele drinstehen, kann Tally keinen Vote zuordnen und erstattet jede Einlösung. Trag Spiele in Spalte B deines Google Sheets ein, füge sie unter	As long as there are no games in it, Tally can't assign any vote and refunds every redemption. Enter games in column B of your Google Sheet, add them under
 Soll der Tracker umstellen?	Should the tracker switch?
 Sony lässt eine PSN-Anmeldung nur etwa 10 Tage gelten. Tally meldet sich davor mit dem gespeicherten Token selbst neu an, du musst nichts tun. Erst wenn Sony diesen Token nicht mehr annimmt, braucht das Konto einen frischen: Dann wird es hier rot und oben erscheint ein Hinweis. Zusatzkonten fürs Archiv sind optional: Läuft eins ab, lädt das Archiv nur langsamer.	Sony only keeps a PSN sign-in valid for about 10 days. Tally signs in again by itself before that with the stored token, you don't need to do anything. Only when Sony no longer accepts this token does the account need a fresh one: then it turns red here and a notice appears at the top. Extra accounts for the archive are optional: if one expires, the archive just loads more slowly.
-Sony nennt kein offizielles Limit. Tally hält zum Schutz deines PSN-Kontos höchstens 250 Anfragen je 15 Minuten ein und pausiert automatisch, falls PSN bremst.	Sony doesn't name an official limit. To protect your PSN account, Tally keeps to at most 250 requests per 15 minutes and pauses automatically if PSN throttles.
+Sony nennt kein offizielles Limit. Tally schickt höchstens eine Anfrage pro Sekunde, also 900 in 15 Minuten. Bremst PSN, pausiert Tally automatisch und fragt 24 Stunden lang deutlich seltener.	Sony doesn't name an official limit. Tally sends at most one request per second, so 900 per 15 minutes. If PSN throttles, Tally pauses automatically and asks much less often for 24 hours.
 Sortieren	Sort
 Speichern und verbinden	Save and connect
 Spiel anzeigen	Show game
@@ -2133,15 +2133,12 @@ Beispielnachrichten schicken	Send sample messages
 Eigener Leaderboard-Link	Custom leaderboard link
 Votes je Einsatz	Votes per use
 Trophäenliste	Trophy list
-Alle Spiele und Trophäen eines PSN-Kontos auf einen Blick. Praktisch als Begleiter neben dem Spielen: Hier siehst du sofort, welche Trophäen dir noch fehlen, ohne dich durch die Trophäensammlung der PS5 zu klicken.	All games and trophies of a PSN account at a glance. Handy as a companion while playing: see right away which trophies you're still missing, without clicking through the PS5's trophy collection.
-Stand neu von PSN laden	Reload the current state from PSN
 Neu laden	Reload
 Anderes Konto (PSN-ID)	Other account (PSN ID)
 PSN-ID des Kontos	PSN ID of the account
 Anzeigen	Show
 Zurück zu meinem Konto	Back to my account
 Dein Konto	Your account
-{} (anderes Konto)	{} (other account)
 Spiel anklicken, um seine Trophäen zu sehen.	Click a game to see its trophies.
 Spiele sortieren	Sort games
 Zuletzt gespielt	Recently played
@@ -2183,7 +2180,6 @@ Keine Trophäen.	No trophies.
 ⚠️ Server-Abschaltung am {} angekündigt. Online-Trophäen danach nicht mehr erreichbar.	⚠️ Server shutdown announced for {}. Online trophies can no longer be earned after that.
 {} wird jetzt im Trophy-Tracker verfolgt.	{} is now tracked in the Trophy Tracker.
 Alle Spiele	All games
-Konto: {}	Account: {}
 {} / {} · {} offen	{} / {} · {} left
 Versteckt	Hidden
 Versteckt ({})	Hidden ({})
@@ -2249,3 +2245,9 @@ Spielzeit laut PSN: {} Std. {} Min.	Playtime according to PSN: {} h {} min
 Spielzeit laut PSN: {} Std. {} Min. (ganze Sammlung)	Playtime according to PSN: {} h {} min (whole collection)
 Dein Platin-Rückblick: alle Platins dieses Jahres mit stärkstem Monat, seltenster und schnellster Platin.	Your platinum recap: all platinums of this year with your best month, rarest and fastest platinum.
 !recap [Jahr]	!recap [year]
+Neue Trophäen erscheinen von selbst, solange diese Seite sichtbar ist. Tally fragt jede Sekunde nach, bei PS3/Vita alle 2 Minuten. Die Spieleliste kommt jede Minute neu. Anklicken pausiert die Abfragen oder setzt sie fort.	New trophies appear by themselves while this page is visible. Tally checks every second, for PS3/Vita every 2 minutes. The game list is refreshed every minute. Click to pause or resume the checks.
+Neue Trophäe: {}	New trophy: {}
+{} neue Trophäen	{} new trophies
+Sony hat bei {} Anfragen in 15 Min. gebremst, Live pausiert bis {}	Sony throttled at {} requests in 15 min, live is paused until {}
+Sony hat um {} bei {} Anfragen in 15 Min. gebremst, Live fragt bis morgen seltener	Sony throttled at {} after {} requests in 15 min, live checks less often until tomorrow
+Gesamtstand	Overall progress

@@ -34,23 +34,24 @@ from .logging_setup import get_logger
 
 log = get_logger("votebot.psnarchive")
 
-ARCHIVE_MAX = 40               # Anfragen je psn.BUDGET_WINDOW nur fürs Archiv, während des Streams
-ARCHIVE_MAX_OFFLINE = 120      # ... außerhalb des Streams (der Tracker fragt dann nichts ab)
+ARCHIVE_MAX = 250              # Anfragen je psn.BUDGET_WINDOW nur fürs Archiv, während des Streams
+ARCHIVE_MAX_OFFLINE = 600      # ... außerhalb des Streams (der Tracker fragt dann nichts ab)
 KEEP_FREE = 40                 # zusätzlich zur Tracker-Reserve frei für Chat-Befehle
-OWN_MAX = psn.BUDGET_MAX - KEEP_FREE   # eigenes Community-Konto: alles außer dem Platz für Chat-Befehle
+SYNC_MAX = 800                 # höchstens je Konto, etwas unter dem, was Sony nachweislich zulässt (psn.BUDGET_RATE)
+OWN_MAX = SYNC_MAX - KEEP_FREE   # eigenes Community-Konto: alles außer dem Platz für Chat-Befehle
 TITLES_EVERY = 6 * 3600        # Spieleliste neu laden (Zuschauer nicht im Chat)
 TITLES_EVERY_ACTIVE = 30 * 60  # ... wenn er gerade im Chat schreibt oder Befehle nutzt
 RETRY_PRIVATE = 6 * 3600
 SAVE_EVERY = 30                # Sekunden zwischen zwei Speichervorgängen beim Aufbau
 TICK = 5                       # längste Pause zwischen zwei Schritten
-MIN_TICK = 0.3                 # kürzester Abstand (viele Zusatzkonten)
+MIN_TICK = 0.2                 # kürzester Abstand (viele Zusatzkonten)
 # Zusätzliche PSN-Konten nur fürs Archiv (Einstellung „Konten fürs Archiv“): Jedes hat
 # seine eigene Sicherheitsgrenze bei Sony. Sie fragen nichts anderes ab, deshalb dürfen
-# sie bis an Tallys Sicherheitsgrenze BUDGET_MAX gehen (PSNAWP rechnet mit 300).
-EXTRA_MAX = psn.BUDGET_MAX                # Anfragen je psn.BUDGET_WINDOW und Zusatzkonto
+# sie bis SYNC_MAX gehen.
+EXTRA_MAX = SYNC_MAX                # Anfragen je psn.BUDGET_WINDOW und Zusatzkonto
 # Offline pausiert der Trophy-Tracker: Hat die Community ihr eigenes Konto, lädt das Konto
 # des Trackers dann beim Archiv mit (Platz für Klicks im Dashboard bleibt frei).
-TRACKER_OFFLINE_MAX = psn.BUDGET_MAX - 50
+TRACKER_OFFLINE_MAX = SYNC_MAX - 50
 TRACKER_OFFLINE_FREE = 50
 EXTRA_PAUSE = 15 * 60          # nach Fehler (abgelaufene Anmeldung, Bremse von PSN) so lange auslassen
 VERSION = 1
@@ -305,9 +306,8 @@ class ArchiveManager:
         return len(self._sent)
 
     def limit(self) -> int:
-        if self.own():
-            return OWN_MAX
-        return ARCHIVE_MAX if self.live() else ARCHIVE_MAX_OFFLINE
+        top = OWN_MAX if self.own() else ARCHIVE_MAX if self.live() else ARCHIVE_MAX_OFFLINE
+        return max(0, min(top, self.psn.limit - self.reserve - KEEP_FREE))   # weniger, wenn Sony das Konto bremst
 
     def may_spend(self, n: int) -> bool:
         if self.used() + n > self.limit():
@@ -331,7 +331,7 @@ class ArchiveManager:
 
     def eta_minutes(self, requests: int) -> int:
         """Grobe Dauer in Minuten für ``requests`` Anfragen beim aktuellen Tempo."""
-        return max(15, -(-requests // max(1, self.capacity())) * 15)
+        return max(5, -(-requests * 3 // max(1, self.capacity())) * 5)     # auf 5 Minuten aufgerundet
 
     def eta(self, requests: int) -> str:
         """Grobe Dauer für ``requests`` Anfragen beim aktuellen Tempo."""
@@ -358,11 +358,11 @@ class ArchiveManager:
 
     def helpers(self) -> list[tuple]:
         """Konten, die neben dem Community-Konto mitladen: (Konto, Grenze, frei zu lassen)."""
-        out = [(c, EXTRA_MAX, 0) for c in self.linked_extras()]
+        out = [(c, min(EXTRA_MAX, c.limit), 0) for c in self.linked_extras()]
         idle = self.idle_tracker()
         helps = idle is not None and idle is not self.psn and bool(getattr(idle, "linked", False))
         if helps:
-            out.append((idle, TRACKER_OFFLINE_MAX, TRACKER_OFFLINE_FREE))
+            out.append((idle, min(TRACKER_OFFLINE_MAX, idle.limit - TRACKER_OFFLINE_FREE), TRACKER_OFFLINE_FREE))
         if helps != self._idle_helps:
             self._idle_helps = helps
             log.info("PSN-Archiv: Stream ist offline, das Konto des Trophy-Trackers lädt mit." if helps else
@@ -584,7 +584,7 @@ class ArchiveManager:
             done += p["done"]
         now = time.monotonic()
         extras = [{"key": c.key, "online_id": c.conf.get("login_online_id") or "", "used": self.extra_used(c),
-                   "max": EXTRA_MAX, "paused_for": max(0, int(self._xbad.get(c.key, 0) - now)),
+                   "max": min(EXTRA_MAX, c.limit), "paused_for": max(0, int(self._xbad.get(c.key, 0) - now)),
                    "error": self.xerror.get(c.key, "") if self._xbad.get(c.key, 0) > now else ""}
                   for c in self.linked_extras()]
         idle = self.idle_tracker()

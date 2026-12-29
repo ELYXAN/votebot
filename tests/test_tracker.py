@@ -458,6 +458,17 @@ def test_429_pauses_all_requests_and_respects_retry_after():
     assert 590 < c.budget()["paused_for"] <= 600
 
 
+def test_429_lowers_the_limit_for_a_day(monkeypatch):
+    c, _, _ = client_with(lambda *a: FakeResp(429))
+    _ready(c)
+    assert c.limit == psn.BUDGET_MAX
+    with pytest.raises(psn.PSNRateLimit):
+        run(c.get("https://m.np.playstation.com/api/x"))
+    assert c.limit == psn.BUDGET_SAFE
+    c.conf["limit_low_until"] -= psn.SAFE_FOR           # einen Tag später
+    assert c.limit == psn.BUDGET_MAX
+
+
 def test_429_backoff_grows_and_resets_after_success():
     answers = []
 

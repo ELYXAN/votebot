@@ -7,6 +7,7 @@ let _tli = null;                 // Spieleliste + Gesamtstand (/api/trophylist/t
 let _tliGame = null;             // gewähltes Spiel (/api/trophylist/game)
 let _tliInView = false;
 let _tliBusy = false;
+let _tliListAt = 0, _tliGameAt = 0;   // letzter Ladeversuch von Liste und Spiel (ms)
 let _tliAcc = localStorage.getItem("tally-tl-account") || "";
 let _tliSel = localStorage.getItem("tally-tl-game") || "";
 let _tliStatus = "";
@@ -26,6 +27,8 @@ let _tliRevealAll = localStorage.getItem("tally-tl-reveal") === "1";   // alle v
 let _tliLang = localStorage.getItem("tally-tl-lang") === "en" ? "en" : "de";   // Sprache der Trophäentexte (gemerkt)
 const _tliEn = {};               // np_id -> englische Texte (/api/trophylist/english)
 const _tliEnBusy = new Set();
+let _tliLive = localStorage.getItem("tally-tl-live") !== "0";   // Spielseite laufend aktualisieren (gemerkt)
+let _tliLiveTimer = 0, _tliLiveBusy = false;
 
 const tlSum = (o) => TR_TYPES.reduce((n, k) => n + (Number((o || {})[k]) || 0), 0);
 const tlQuery = (o) => Object.entries(o).filter(([, v]) => v !== "" && v != null && v !== false)
@@ -36,14 +39,14 @@ function trophylistViewChanged(name, pane) {
   const inView = name === "trophylist";
   const wasIn = _tliInView;
   _tliInView = inView;
-  if (!inView) return;
+  if (!inView) return tlLiveStop();
   _tliRoute = /^NPWR\d{5}_\d{2}$/i.test(pane || "") ? pane.toUpperCase() : "";
   if (!wasIn || !_tli) loadTrophylist();
   else tlApplyRoute();
 }
 
 // Liste oder Spiel zeigen, je nach Adresse
-function tlApplyRoute(fresh = false) {
+function tlApplyRoute() {
   const t = _tliRoute && ((_tli && _tli.titles) || []).find(x => x.np_id === _tliRoute);
   const detail = !!t;
   const wasDetail = !$("tl-detail").classList.contains("hidden");
@@ -51,9 +54,10 @@ function tlApplyRoute(fresh = false) {
   $("tl-detail").classList.toggle("hidden", !detail);
   if (detail) {
     if (!wasDetail) scrollTo({ top: 0 });
-    if (fresh || !_tliGame || _tliGame.np_id !== t.np_id || _tliGame.error) openTrophylistGame(t, fresh);
-    else renderTrophylistGame();
+    if (!_tliGame || _tliGame.np_id !== t.np_id || _tliGame.error) openTrophylistGame(t);
+    else { _tliGame.title = t; renderTrophylistGame(); tlLiveKick(); }
   } else {
+    tlLiveStop();
     if (_tliRoute && _tli) {   // Spiel gibt es in diesem Konto nicht (mehr)
       _tliRoute = "";
       history.replaceState(null, "", "#trophylist");
@@ -62,9 +66,11 @@ function tlApplyRoute(fresh = false) {
   }
 }
 
-async function loadTrophylist(fresh = false) {
+async function loadTrophylist() {
   if (_tliBusy) return;
   _tliBusy = true;
+  _tliListAt = Date.now();
+  const acc = _tliAcc;
   showMsg("msg-tl", "", "info");
   try {
     let linked = _tr ? _tr.linked : null;
@@ -72,20 +78,29 @@ async function loadTrophylist(fresh = false) {
     $("tl-empty").innerHTML = linked ? "" : 'Tally ist noch nicht bei PSN angemeldet. Im <a href="#tracker/account">Trophy-Tracker unter „PSN-Konto“</a> in drei kurzen Schritten verbinden, dann erscheinen hier alle deine Spiele.';
     $("tl-empty").classList.toggle("hidden", !!linked);
     $("tl-main").classList.toggle("hidden", !linked);
+    $("tl-head").classList.toggle("hidden", !linked || !_tli);
     if (!linked) return;
     if (!_tli) $("tl-games").innerHTML = '<div class="li-empty tr-loading"><span class="tr-spin" aria-hidden="true"></span>Lade die Spiele von PSN …</div>';
+    const old = _tli;
     try {
-      _tli = await api("/api/trophylist/titles?" + tlQuery({ online_id: _tliAcc, fresh }));
+      const d = await api("/api/trophylist/titles?" + tlQuery({ online_id: acc }));
+      if (acc !== _tliAcc) return;
+      _tli = d;
     } catch (e) {
+      if (acc !== _tliAcc) return;
       if (!_tli) $("tl-games").innerHTML = "";
       showMsg("msg-tl", e.message, "err");
       return;
     }
-    renderTrophylist();
-    tlApplyRoute(fresh);
-    loadTrophylistGuides();
-    loadTrophylistPlaytime(fresh);
-  } finally { _tliBusy = false; }
+    $("tl-head").classList.remove("hidden");
+    if (!old || JSON.stringify(old) !== JSON.stringify(_tli)) renderTrophylist();
+    tlApplyRoute();
+    if (!old || old.titles.length !== _tli.titles.length) loadTrophylistGuides();
+    loadTrophylistPlaytime();
+  } finally {
+    _tliBusy = false;
+    if (acc !== _tliAcc) loadTrophylist();     // währenddessen wurde das Konto gewechselt
+  }
 }
 
 // Guide-Werte kommen getrennt, weil das Nachschlagen bei großen Listen einige Sekunden dauert.
@@ -101,11 +116,11 @@ async function loadTrophylistGuides() {
 
 // Spielzeiten ebenfalls getrennt: Beim ersten Mal muss Tally manche Spiele erst bei Sony zuordnen
 // und liefert dann Zwischenstände (more).
-async function loadTrophylistPlaytime(fresh = false) {
+async function loadTrophylistPlaytime() {
   const acc = _tliAcc, req = ++_tliPlayReq;
-  for (let more = true; more; fresh = false) {
+  for (let more = true; more;) {
     try {
-      const r = await api("/api/trophylist/playtime?" + tlQuery({ online_id: acc, fresh }));
+      const r = await api("/api/trophylist/playtime?" + tlQuery({ online_id: acc }));
       if (acc !== _tliAcc || req !== _tliPlayReq) return;
       _tliPlay = r.playtimes || {};
       more = !!r.more;
@@ -152,16 +167,6 @@ function tlGuideTags(t, g) {
   return out ? `<span class="tl-tags" title="${t.defined.platinum ? "Platin" : "100 %"} laut Guides">${out}</span>` : "";
 }
 
-async function trophylistRefresh() {
-  // Auf der Seite eines Spiels nur dieses Spiel neu laden (1 PSN-Anfrage)
-  const t = !$("tl-detail").classList.contains("hidden") && _tliGame && _tliGame.title;
-  if (t) {
-    loadTrophylistPlaytime();      // Spielzeit nur, wenn der gemerkte Stand älter als 5 Minuten ist
-    return openTrophylistGame(t, true);
-  }
-  await loadTrophylist(true);
-}
-
 // --- Konto ------------------------------------------------------------------
 $("tl-account-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
@@ -183,7 +188,7 @@ function tlSetAccount(id) {
 function renderTrophylist() {
   const d = _tli || {};
   const s = d.summary || {};
-  setText("tl-account-name", d.own ? (d.online_id || "Dein Konto") : `${d.online_id} (anderes Konto)`);
+  setText("tl-account-name", d.online_id || "Dein Konto");
   $("tl-account-own").classList.toggle("hidden", !!d.own);
   const pct = s.count ? Math.floor(100 * s.earned_count / s.count) : 0;
   setText("tl-earned", tlNum(s.earned_count));
@@ -288,11 +293,11 @@ for (const [id, attr, set] of [["tl-status", "s", (v) => { _tliStatus = v; }], [
 }
 
 // --- Ein Spiel ---------------------------------------------------------------
-async function openTrophylistGame(t, fresh = false) {
+async function openTrophylistGame(t) {
+  _tliGameAt = Date.now();
   _tliSel = t.np_id;
   localStorage.setItem("tally-tl-game", t.np_id);
   $("tl-games").querySelectorAll(".tl-title").forEach(r => r.classList.toggle("next", r.dataset.np === t.np_id));
-  setText("tl-detail-account", _tli && _tli.online_id ? `Konto: ${_tli.online_id}` : "");
   const req = ++_tliReq;
   if (!_tliGame || _tliGame.np_id !== t.np_id) {
     if (_tliGame) $("tl-search").value = "";
@@ -301,16 +306,10 @@ async function openTrophylistGame(t, fresh = false) {
   }
   try {
     const g = await api("/api/trophylist/game?" + tlQuery({ np_id: t.np_id, service: t.service, platform: t.platform,
-                                                             name: t.name, online_id: _tliAcc, fresh }));
+                                                             name: t.name, online_id: _tliAcc }));
     if (req !== _tliReq) return;
-    _tliGame = { ...g, title: t };
-    // Stand in der Spieleliste gleich mitziehen
-    if (g.summary) {
-      t.earned = { ...g.summary.earned };
-      const n = g.summary.count, e = g.summary.earned_count;
-      if (t.progress < 100 || e < n) t.progress = e >= n ? 100 : Math.min(99, Math.round(100 * e / n));
-      _tliListKey = "";
-    }
+    tlTakeGame(g, t);
+    _tliListKey = "";
     showMsg("msg-tl-game", "", "info");
   } catch (e) {
     if (req !== _tliReq) return;
@@ -319,7 +318,98 @@ async function openTrophylistGame(t, fresh = false) {
   }
   renderTrophylistGame();
   loadTrophylistEnglish();
+  tlLiveNext();
 }
+
+function tlTakeGame(g, t) {
+  _tliGame = { ...g, title: t };
+  if (!g.summary) return;
+  // Stand in der Spieleliste gleich mitziehen
+  t.earned = { ...g.summary.earned };
+  const n = g.summary.count, e = g.summary.earned_count;
+  if (t.progress < 100 || e < n) t.progress = e >= n ? 100 : Math.min(99, Math.round(100 * e / n));
+}
+
+// --- Live: neue Trophäen erscheinen von selbst ------------------------------------
+// Nur solange die Seite eines Spiels sichtbar ist; je Abfrage höchstens 1 PSN-Anfrage.
+const tlLiveOn = () => _tliLive && _tliInView && !document.hidden && _tliGame && _tliGame.trophies
+  && !$("tl-detail").classList.contains("hidden");
+const TL_LIVE_EVERY = 1;         // Sekunden, wie LIVE_EVERY in trophylist.py
+let _tliLiveWait = 0;            // vom Limit erzwungener Abstand in Sekunden, 0 = keiner
+const tlLiveLegacy = (t) => String(t.platform || "").split(",").every(p => ["PS3", "PSVITA"].includes(p.trim()));
+
+function tlLiveStop() { clearTimeout(_tliLiveTimer); }
+function tlLiveNext(failed = false, took = 0) {
+  tlLiveStop();
+  if (!tlLiveOn()) return;
+  // live_next: Tally streckt den Abstand, wenn das PSN-Limit knapp wird. Nach Fehlern mindestens 30 s.
+  const sec = Math.max(tlLiveLegacy(_tliGame.title) ? 120 : TL_LIVE_EVERY, _tliLiveWait, failed ? 30 : 0);
+  // Takt ab Beginn der letzten Abfrage, sonst käme ihre Laufzeit jedes Mal obendrauf
+  _tliLiveTimer = setTimeout(tlLiveTick, Math.max(250, sec * 1000 - took));
+}
+// Gleich nachsehen (Seite wieder sichtbar, Live eingeschaltet); Tally bremst zu häufige Abfragen selbst.
+function tlLiveKick() {
+  tlLiveStop();
+  if (tlLiveOn()) tlLiveTick();
+}
+async function tlLiveTick() {
+  if (!tlLiveOn() || _tliLiveBusy) return;
+  _tliLiveBusy = true;
+  const start = Date.now();
+  const old = _tliGame, t = old.title, req = _tliReq;
+  let failed = false;
+  try {
+    const g = await api("/api/trophylist/game?" + tlQuery({ np_id: t.np_id, service: t.service, platform: t.platform,
+                                                             name: t.name, online_id: _tliAcc, live: true }));
+    if (req !== _tliReq || _tliGame !== old) return;      // inzwischen anderes Spiel oder neu geladen
+    _tliLiveWait = !tlLiveLegacy(t) && g.live_next > TL_LIVE_EVERY ? g.live_next : 0;
+    const had = new Set(old.trophies.filter(r => r.earned).map(r => r.id));
+    const fresh = g.trophies.filter(r => r.earned && !had.has(r.id));
+    tlTakeGame(g, t);
+    renderTrophylistGame();
+    if (fresh.length) {
+      renderTrophylistGames();
+      const en = _tliLang === "en" && _tliEn[g.np_id];
+      const name = (r) => (en && en.trophies[r.id] && en.trophies[r.id].name) || r.name;
+      toast(fresh.length === 1 ? `Neue Trophäe: ${name(fresh[0])}` : `${fresh.length} neue Trophäen`);
+    }
+  } catch (e) {
+    failed = true;         // still weiterversuchen, der letzte Stand bleibt stehen
+  } finally {
+    _tliLiveBusy = false;
+    tlLiveNext(failed, Date.now() - start);
+  }
+}
+function tlRenderLive() {
+  $("btn-tl-live").setAttribute("aria-pressed", _tliLive ? "true" : "false");
+  // Nur wenn Sony das Konto gebremst hat: Dann fragt Tally vorübergehend seltener.
+  const hit = _tliLive && _tliGame && !tlLiveLegacy(_tliGame.title) && _tliGame.limit_hit;
+  const time = (ms) => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  $("btn-tl-live").classList.toggle("slow", !!hit);
+  $("tl-limit-txt").classList.toggle("hidden", !hit);
+  $("tl-limit-txt").textContent = !hit ? ""       // setText (app.js) gibt es beim Laden dieser Datei noch nicht
+    : _tliLiveWait >= 60 ? `Sony hat bei ${hit.used} Anfragen in 15 Min. gebremst, Live pausiert bis ${time(Date.now() + _tliLiveWait * 1000)}`
+    : `Sony hat um ${time(hit.at * 1000)} bei ${hit.used} Anfragen in 15 Min. gebremst, Live fragt bis morgen seltener`;
+}
+$("btn-tl-live").addEventListener("click", () => {
+  _tliLive = !_tliLive;
+  localStorage.setItem("tally-tl-live", _tliLive ? "1" : "0");
+  tlRenderLive();
+  tlLiveKick();
+  tlKeepFresh();
+});
+document.addEventListener("visibilitychange", () => { tlLiveKick(); tlKeepFresh(); });
+// Spieleliste jede Minute neu holen (Tally merkt sie sich 60 s, je Abruf 1–2 PSN-Anfragen).
+// Was wegen eines Fehlers fehlt, versucht Tally auch ohne Live alle 30 s wieder.
+function tlKeepFresh() {
+  if (!_tliInView || document.hidden || _tliBusy) return;
+  const now = Date.now();
+  if (_tli && !$("tl-detail").classList.contains("hidden")) {
+    if (_tliGame && _tliGame.error && now - _tliGameAt > 30000) openTrophylistGame(_tliGame.title);
+  } else if (_tli ? _tliLive && now - _tliListAt > 62000 : now - _tliListAt > 30000) loadTrophylist();
+}
+setInterval(tlKeepFresh, 5000);
+tlRenderLive();
 
 // --- Sprache der Trophäen (DE/EN) ----------------------------------------------
 // Englische Texte erst holen, wenn sie gebraucht werden; bis dahin bleiben die deutschen stehen.
@@ -364,6 +454,7 @@ function renderTrophylistGame() {
   setText("tl-game-name", t.name);
   setText("tl-game-plat", trPlatLabel(t.platform));
   tlRenderGamePlaytime();
+  tlRenderLive();
   const s = g.summary || { earned_count: tlSum(t.earned), count: tlSum(t.defined), total: t.defined, earned: t.earned };
   // wie bei PSN gerundet, aber 100 % erst, wenn wirklich alles da ist
   const pct = !s.count ? 0 : s.earned_count >= s.count ? 100 : Math.min(99, Math.round(100 * s.earned_count / s.count));
@@ -378,7 +469,6 @@ function renderTrophylistGame() {
   btn.classList.toggle("hidden", !(_tli && _tli.own));
   btn.disabled = !!tracked;
   btn.textContent = tracked ? "Wird im Tracker verfolgt" : "Im Tracker verfolgen";
-  setText("tl-game-when", g.loaded_at ? `Stand: ${trAgo(g.loaded_at)}` : "");
 
   const lost = g.unobtainable || {};
   const lostTxt = lost.whole ? "Dieses Spiel ist laut PSNP+ komplett nicht mehr erreichbar."
@@ -446,7 +536,9 @@ function renderTrophylistTrophies() {
     : _tliFilter === "hidden" ? all.filter(r => r.hidden) : all.slice();
   if (q) rows = rows.filter(r => (r.name + " " + r.detail).toLowerCase().includes(q) && !tlSecret(r));
   rows.sort(TL_SORTS[_tliSort] || TL_SORTS.game);
-  const key = JSON.stringify([g.np_id, g.loaded_at, rows.map(r => r.id), [..._tliReveal], _tliRevealAll, _tliFilter, _tliSort, !!en]);
+  // Nur neu zeichnen, wenn sich sichtbar etwas geändert hat (die Live-Ansicht kommt jede Sekunde vorbei)
+  const key = JSON.stringify([g.np_id, rows.map(r => [r.id, r.earned, r.source, r.earned_at, r.progress, r.rate, r.lost]),
+    all.filter(r => r.earned).length, g.guide, [..._tliReveal], _tliRevealAll, _tliFilter, _tliSort, !!en]);
   if (key === _tliListKey) return;
   _tliListKey = key;
   // Zähler in den Filtern

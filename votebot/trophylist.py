@@ -9,6 +9,12 @@ ersten Öffnen 3 (Trophäen, DLC-Namen, Stand des Kontos), danach nur noch den S
 Die Trophäen eines Spiels ändern sich nie und bleiben im Speicher; den Stand fragt
 Tally erst nach ``EARNED_TTL`` Sekunden oder auf Knopfdruck neu ab.
 
+Live (``live``): Solange die Seite eines Spiels sichtbar ist, fragt das Dashboard jede Sekunde nach
+(``LIVE_EVERY``, PS3/Vita alle 2 Minuten). Das kostet je 1 Anfrage, und keine, wenn der Trophy-Tracker
+dasselbe Spiel gerade selbst abgefragt hat oder ein zweites Gerät dieselbe Seite offen hat. Hat Sony
+das Konto gebremst, gilt eine kleinere Grenze: Dann streckt Tally den Abstand (``psn.pace``) und lässt
+``LIVE_RESERVE`` Anfragen für alles andere frei. ``live_next`` nennt den nächsten Abstand.
+
 Schwierigkeit, Stunden und Durchgänge für Platin und 100 % kommen aus der Guide-Sammlung
 von PSNP+ (``psnguides``, wie bei !platinfo und !100%info). Das Nachschlagen dauert bei großen
 Listen einige Sekunden; die Spieleliste holt die Werte deshalb getrennt (``guides``) und Tally
@@ -51,6 +57,10 @@ log = get_logger("votebot.trophylist")
 
 TITLES_TTL = 5 * 60        # Spieleliste fremder Konten so lange merken (eigenes Konto: Tracker-Cache)
 EARNED_TTL = 2 * 60        # Stand eines Spiels so lange merken
+LIVE_EVERY = 1             # Live-Ansicht: Takt in Sekunden
+LIVE_LEGACY = 120          # PS3/Vita: ändert sich nur beim Sync der Konsole
+LIVE_SLACK = 0.85          # Stand gilt schon knapp vor Ablauf des Takts als alt (Laufzeit der Abfrage)
+LIVE_RESERVE = 80          # so viele PSN-Anfragen lässt die Live-Ansicht für alles andere frei
 DEFS_KEEP = 300            # so viele Spiele (Trophäen + DLC-Namen) im Speicher halten
 EARNED_KEEP = 60
 PLAY_TTL = 5 * 60          # Spielzeiten so lange merken
@@ -258,12 +268,18 @@ class TrophyList:
                 self._defs.popitem(last=False)
         return data
 
-    async def _earned_for(self, acc: str, np_id: str, service: str, fresh: bool) -> tuple[float, dict[int, dict]]:
+    async def _earned_for(self, acc: str, np_id: str, service: str, fresh: bool,
+                          ttl: float = EARNED_TTL, reserve: int = 0,
+                          own: bool = False) -> tuple[float, dict[int, dict]]:
         key = (acc, np_id)
+        tr = self.tracker
+        if own and tr.loaded_for == np_id and tr.earned and tr.last_sync > self._earned.get(key, (0.0, {}))[0]:
+            self._earned[key] = (tr.last_sync, tr.earned)      # der Tracker hat schon einen neueren Stand
         ts, data = self._earned.get(key, (0.0, {}))
-        if fresh or key not in self._earned or time.time() - ts >= EARNED_TTL:
+        stale = time.time() - ts >= ttl and (not reserve or self.psn.spare(1, reserve))
+        if fresh or key not in self._earned or stale:
+            ts = time.time()          # Beginn der Abfrage, sonst zählte ihre Laufzeit beim Live-Takt mit
             data = await self.psn.earned(acc, np_id, service)
-            ts = time.time()
             self._earned[key] = (ts, data)
             while len(self._earned) > EARNED_KEEP:
                 self._earned.popitem(last=False)
@@ -280,7 +296,7 @@ class TrophyList:
         return np_id, service if service in ("trophy", "trophy2") else psn.service_for(platform)
 
     async def game(self, np_id: str, service: str = "", platform: str = "", name: str = "",
-                   online_id: str = "", fresh: bool = False) -> dict:
+                   online_id: str = "", fresh: bool = False, live: bool = False) -> dict:
         np_id, service = self._list_key(np_id, service, platform)
         if fresh:
             self.tracker.cooldown("list-" + np_id)
@@ -288,7 +304,10 @@ class TrophyList:
         trophies, groups = await self._definitions(np_id, service)
         if not trophies:
             raise ValueError("PSN liefert für dieses Spiel keine Trophäen.")
-        ts, earned = await self._earned_for(acc, np_id, service, fresh)
+        every = LIVE_LEGACY if psn.is_legacy(platform) else LIVE_EVERY
+        ttl = max(every, self.psn.pace(LIVE_RESERVE)) * LIVE_SLACK if live else EARNED_TTL
+        ts, earned = await self._earned_for(acc, np_id, service, fresh, ttl, LIVE_RESERVE if live else 0,
+                                            self._own(online_id))
         # Von Hand abgehakte PS3-Trophäen des Trackers gelten für das eigene Konto mit.
         marks = self.tracker.manual.get(np_id, {}) if self._own(online_id) else {}
         await self._ensure(self.shutdowns)
@@ -312,6 +331,8 @@ class TrophyList:
             if info:
                 guide = {**info, "groups": await self._guide_groups(gg, np_id, service, name, trophies, groups)}
         return {"np_id": np_id, "groups": groups, "trophies": rows, "loaded_at": ts, "guide": guide,
+                "live_next": round(max(every, self.psn.pace(LIVE_RESERVE)), 1),
+                "limit_hit": self.psn.limit_hit,
                 "summary": self.tracker._summary(rows),
                 "unobtainable": {"reason": lost["reason"], "whole": lost["whole"], "count": len(lost["ids"]),
                                  "platin": lost["platin"]},

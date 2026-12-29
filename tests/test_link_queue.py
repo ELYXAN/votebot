@@ -332,7 +332,7 @@ def test_accounts_overview_lists_every_account():
     c.extras = [extra("psn_archive1"), extra("psn_archive2", linked=False)]
     rows = c.accounts_overview()
     assert [r["role"] for r in rows] == ["Trophy-Tracker", "Community", "Archiv 1"]
-    assert all(r["reserve"] == 0 and r["max"] == psn.BUDGET_MAX for r in rows)
+    assert all(r["reserve"] == 0 and r["max"] == psn.BUDGET_RATE for r in rows)
     assert "accounts" in c.snapshot()
 
 

@@ -1555,8 +1555,7 @@ document.querySelector('section[data-view="settings"]').addEventListener("change
 
 // --- Aktualisieren-Knöpfe: drehen sich, solange geladen wird ---
 const REFRESHERS = { standings: () => loadStandings(true), trophy: () => loadTrophy(true),
-                     tracker: () => trackerSyncNow(), titles: () => loadTrackerTitles(true),
-                     trophylist: () => trophylistRefresh() };
+                     tracker: () => trackerSyncNow(), titles: () => loadTrackerTitles(true) };
 document.addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button.refresh-btn[data-refresh]");
   if (!btn || btn.classList.contains("busy")) return;

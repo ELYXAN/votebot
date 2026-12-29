@@ -170,7 +170,7 @@ function renderTracker() {
     : paused ? `Schutzpause: noch ${trWait(b.paused_for)}`
     : d.syncing ? "fragt gerade nach …" : `alle ${d.interval} s`);
   setText("tr-budget", b.max ? `${b.used} / ${b.max} PSN-Anfragen (15 Min.)` : "");
-  $("tr-budget").classList.toggle("warn", paused || b.used >= b.max * 0.8);
+  $("tr-budget").classList.toggle("warn", paused || (b.max < 900 && b.used >= b.max * 0.8));
   $("tr-legacy").classList.toggle("hidden", !t.legacy);
   setText("tr-list-sub", t.legacy ? "Erhaltene Trophäen abhaken, solange die PS3 nicht synchronisiert hat." : "");
   renderTrackerList();

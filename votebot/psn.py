@@ -66,11 +66,16 @@ API_HEADERS = {
 }
 
 MIN_GAP = 1.0          # Sekunden zwischen zwei Anfragen an PSN (Sony drosselt sonst)
-# Sicherheitsgrenze: Sony nennt kein offizielles Limit; üblich (PSNAWP) sind
-# 300 Anfragen je 15 Minuten. Tally bleibt mit Abstand darunter, damit das
-# PSN-Konto des Streamers nie wegen zu vieler Anfragen gesperrt wird.
-BUDGET_MAX = 250
 BUDGET_WINDOW = 15 * 60
+# Sony nennt kein offizielles Limit; üblich (PSNAWP) sind 300 Anfragen je 15 Minuten. Gemessen am
+# 29.12.2026: 900 in 15 Minuten (eine je Sekunde, ein Konto) ohne Bremse. Mehr lässt MIN_GAP nicht zu.
+BUDGET_RATE = int(BUDGET_WINDOW / MIN_GAP)
+# Rechengröße für die Reserven (``spare``): so weit über BUDGET_RATE, dass die Trophäenliste dauerhaft
+# jede Sekunde fragen kann und Chat-Befehle, Tracker und Spielzeiten trotzdem noch drankommen.
+BUDGET_MAX = 1100
+# Bremst Sony doch (429), gilt für dieses Konto so lange die frühere, vorsichtige Grenze.
+BUDGET_SAFE = 250
+SAFE_FOR = 24 * 3600
 # Meldet PSN trotzdem „zu viele Anfragen“ (429), pausiert Tally alle Anfragen
 # - mit jeder weiteren 429 länger (bzw. so lange, wie PSN per Retry-After sagt).
 THROTTLE_STEPS = (120, 300, 900)
@@ -219,6 +224,7 @@ class PSNClient:
         self._blocked_until = 0.0         # monotonic: bis dahin keine Anfragen (nach 429)
         self.renew_error = ""             # automatische Erneuerung fehlgeschlagen (fürs Dashboard)
         self._keepalive: asyncio.Task | None = None
+        self._noted = 0.0                 # monotonic: letzte Log-Zeile über viele Anfragen
         self._strikes = 0                 # 429 in Folge -> längere Pause
         self._cid = str(uuid.UUID(int=uuid.getnode()))
         self._ids: dict[str, str] = {}    # PSN-ID (klein) -> accountId
@@ -227,6 +233,18 @@ class PSNClient:
     @property
     def conf(self) -> dict:
         return self.cfg.setdefault(self.key, {})
+
+    @property
+    def limit(self) -> int:
+        """Erlaubte Anfragen je BUDGET_WINDOW."""
+        if time.time() < float(self.conf.get("limit_low_until") or 0):
+            return min(BUDGET_SAFE, BUDGET_MAX)
+        return BUDGET_MAX
+
+    @property
+    def limit_hit(self) -> dict | None:
+        """Letzte Bremse von Sony ({"used", "at"}), solange deshalb die vorsichtige Grenze gilt."""
+        return self.conf.get("limit_hit") if self.limit < BUDGET_MAX else None
 
     @property
     def linked(self) -> bool:
@@ -346,6 +364,7 @@ class PSNClient:
                                "kopieren (Strg+C) und hier einfügen.")
         async with self._lock:
             await self._login_npsso(npsso)
+        self.conf.pop("limit_low_until", None)
         if self.conf.get("npsso") != npsso:
             self.conf["npsso_at"] = time.time()      # seit wann dieser Token gespeichert ist
             self.conf["npsso_uses"] = 0              # wie oft Tally sich damit schon neu angemeldet hat
@@ -386,7 +405,7 @@ class PSNClient:
 
     def unlink(self) -> None:
         for k in ("npsso", "npsso_at", "npsso_uses", "refresh_token", "refresh_expires_at", "refresh_lifetime", "login_online_id",
-                  "login_account_id", "renewed_at"):
+                  "login_account_id", "renewed_at", "limit_hit", "limit_low_until"):
             self.conf.pop(k, None)
         self._access, self._access_exp = "", 0.0
         self._ids.clear()
@@ -481,9 +500,9 @@ class PSNClient:
             raise PSNRateLimit("PSN hat zu viele Anfragen gemeldet. Tally pausiert zum Schutz deines Kontos "
                                f"alle PSN-Abfragen (noch {_wait_text(left)}).", left)
         self._prune(now)
-        if len(self._sent) >= BUDGET_MAX:
+        if len(self._sent) >= self.limit:
             left = BUDGET_WINDOW - (now - self._sent[0])
-            raise PSNRateLimit(f"Sicherheitsgrenze erreicht ({BUDGET_MAX} PSN-Anfragen in 15 Minuten). "
+            raise PSNRateLimit(f"Sicherheitsgrenze erreicht ({self.limit} PSN-Anfragen in 15 Minuten). "
                                f"Tally fragt zum Schutz deines Kontos erst in {_wait_text(left)} wieder nach.", left)
 
     def _throttled(self, retry_after: str | None) -> float:
@@ -495,14 +514,22 @@ class PSNClient:
             pass
         self._strikes += 1
         self._blocked_until = time.monotonic() + pause
-        log.warning("PSN meldet zu viele Anfragen - Tally pausiert PSN-Abfragen für %s.", _wait_text(pause))
+        self._prune(time.monotonic())
+        log.warning("PSN meldet zu viele Anfragen (%d in den letzten 15 Minuten) - Tally pausiert PSN-Abfragen "
+                    "für %s.", len(self._sent), _wait_text(pause))
+        if not self.limit_hit:             # die erste zählt: Danach fragt Tally ohnehin seltener
+            self.conf["limit_hit"] = {"used": len(self._sent), "at": time.time()}
+        self.conf["limit_low_until"] = time.time() + SAFE_FOR
+        self._save(self.cfg)
+        log.warning("PSN-Konto %s: Für 24 Stunden gelten höchstens %d Anfragen in 15 Minuten.",
+                    self.conf.get("login_online_id") or self.key, self.limit)
         return pause
 
     def budget(self) -> dict:
         """Stand der Sicherheitsgrenze fürs Dashboard."""
         now = time.monotonic()
         self._prune(now)
-        return {"used": len(self._sent), "max": BUDGET_MAX, "window": BUDGET_WINDOW,
+        return {"used": len(self._sent), "max": min(self.limit, BUDGET_RATE), "window": BUDGET_WINDOW,
                 "paused_for": max(0, int(self._blocked_until - now + 0.999))}
 
     # --- Anfragen ------------------------------------------------------------
@@ -520,7 +547,7 @@ class PSNClient:
                 self._last = time.monotonic()
                 self._sent.append(self._last)
                 if log.isEnabledFor(logging.DEBUG):
-                    log.debug("PSN-Anfrage %s (%d/%d in 15 Min.)", _short(url), len(self._sent), BUDGET_MAX)
+                    log.debug("PSN-Anfrage %s (%d/%d in 15 Min.)", _short(url), len(self._sent), self.limit)
                 try:
                     async with self.session_factory() as s:
                         async with s.get(url, params=params,
@@ -545,6 +572,9 @@ class PSNClient:
                                    f"Kontos alle PSN-Abfragen für {_wait_text(pause)}.", pause)
             if status < 400:
                 self._strikes = 0
+                if len(self._sent) >= BUDGET_SAFE and self._last - self._noted >= BUDGET_WINDOW:
+                    self._noted = self._last
+                    log.info("PSN: %d Anfragen in den letzten 15 Minuten, keine Bremse von Sony.", len(self._sent))
             if status >= 500:
                 raise PSNError(f"Sonys PSN-Server hatte gerade eine Störung (Fehler {status}). Das liegt nicht an "
                                "Tally; der nächste Versuch klappt meist wieder.")
@@ -626,7 +656,22 @@ class PSNClient:
         if now < self._blocked_until:
             return False
         self._prune(now)
-        return len(self._sent) + n <= BUDGET_MAX - reserve
+        return len(self._sent) + n <= self.limit - reserve
+
+    def pace(self, reserve: int = 0) -> float:
+        """Mindestabstand (Sekunden) für laufende Abfragen, damit sie bis zum Ende des Zeitfensters
+        reichen. 0 = keine Bremse, solange noch über die Hälfte (ohne ``reserve``) frei ist."""
+        now = time.monotonic()
+        if now < self._blocked_until:
+            return self._blocked_until - now
+        self._prune(now)
+        usable = self.limit - reserve
+        left = usable - len(self._sent)
+        if left * 2 > usable:
+            return 0.0
+        if left <= 0:                       # warten, bis genug alte Anfragen aus dem Fenster fallen
+            return BUDGET_WINDOW - (now - self._sent[-left])
+        return (BUDGET_WINDOW - (now - self._sent[0])) / left
 
     # --- Trophäen ------------------------------------------------------------
     async def trophy_summary(self, account_id: str) -> dict:

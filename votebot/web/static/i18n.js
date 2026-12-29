@@ -23,7 +23,8 @@
     try { localStorage.setItem("tally-lang", next); } catch (e) { /* egal */ }
     const u = new URL(location.href);
     u.searchParams.delete("lang");
-    location.replace(u.toString());   // neu laden: alle Texte kommen frisch
+    history.replaceState(null, "", u);
+    location.reload();   // alle Texte kommen frisch; location.replace lädt bei gleicher Adresse mit #… nicht neu
   };
   const dict = window.TALLY_EN || {};
   if (lang !== "en") { window.tr = (s) => s; return; }

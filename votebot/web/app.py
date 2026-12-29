@@ -2068,12 +2068,12 @@ async def trophylist_playtime(online_id: str = "", fresh: bool = False):
 
 @app.get("/api/trophylist/game")
 async def trophylist_game(np_id: str, service: str = "", platform: str = "", name: str = "",
-                          online_id: str = "", fresh: bool = False):
-    """Alle Trophäen eines Spiels mit dem Stand des Kontos."""
+                          online_id: str = "", fresh: bool = False, live: bool = False):
+    """Alle Trophäen eines Spiels mit dem Stand des Kontos (``live``: laufende Aktualisierung)."""
     if not state.psn.linked:
         return JSONResponse({"error": "Tally ist noch nicht bei PSN angemeldet."}, status_code=400)
     try:
-        return await state.trophylist.game(np_id, service, platform, name, online_id, fresh)
+        return await state.trophylist.game(np_id, service, platform, name, online_id, fresh, live)
     except Exception as e:  # noqa: BLE001
         return _psn_error(e)
 
