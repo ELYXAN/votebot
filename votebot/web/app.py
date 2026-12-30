@@ -10,7 +10,6 @@ import html as html_mod
 import os
 import re
 import secrets
-import sys
 import time
 from contextlib import asynccontextmanager
 
@@ -337,7 +336,6 @@ async def api_state():
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
-    pub["mac"] = sys.platform == "darwin"
     # Unter systemd gestartet (Linux-Dienst)? Dann braucht der Neustart systemctl.
     pub["service"] = lifecycle.under_systemd()
     return pub
@@ -3196,7 +3194,6 @@ def _full_status() -> dict:
     pub["update"] = state.updates.state()
     # Windows-Version ohne Konsolenfenster: "Tally beenden" im Dashboard zeigen.
     pub["background"] = os.environ.get("TALLY_BACKGROUND") == "1"
-    pub["mac"] = sys.platform == "darwin"
     # Unter systemd gestartet (Linux-Dienst)? Dann braucht der Neustart systemctl.
     pub["service"] = lifecycle.under_systemd()
     return pub

@@ -1741,7 +1741,6 @@ window.TALLY_EN = {
 "Wie viele Votes ein Sub oder Bits bringen": "How many votes a sub or bits bring",
 "Wie viele begonnene Platin-Spiele noch ohne Platin sind.": "How many started platinum games are still without a platinum.",
 "Wie viele deiner begonnenen Platin-Spiele du platiniert hast.": "How many of your started platinum games you platinumed.",
-"Wieder starten mit einem Doppelklick auf Tally im Programme-Ordner.": "Start again by double-clicking Tally in the Applications folder.",
 "Wieder starten mit: python run.py": "Start again with: python run.py",
 "Wieder starten über das Startmenü oder die Desktop-Verknüpfung.": "Start again from the Start menu or the desktop shortcut.",
 "Wieder verdecken": "Hide again",

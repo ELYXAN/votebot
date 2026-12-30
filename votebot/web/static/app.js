@@ -275,7 +275,7 @@ function applyStatus(s) {
 
   if (s.update && changed("update", s.update)) renderUpdate(s.update);
   if (s.update) setText("app-version", "v" + s.update.current);
-  _runMode = { background: !!s.background, service: !!s.service, mac: !!s.mac };
+  _runMode = { background: !!s.background, service: !!s.service };
 
   // Vote-Event: Anzeige im Widget und Countdown in der Kopfzeile.
   _event = bot.event || null;
@@ -959,9 +959,8 @@ async function pollUpdate() {
 
 // --- Tally beenden (Windows-Version ohne Konsolenfenster) ---
 // Wie Tally wieder gestartet wird, hängt davon ab, wie es läuft.
-let _runMode = { background: false, service: false, mac: false };
+let _runMode = { background: false, service: false };
 function restartHint() {
-  if (_runMode.background && _runMode.mac) return "Wieder starten mit einem Doppelklick auf Tally im Programme-Ordner.";
   if (_runMode.background) return "Wieder starten über das Startmenü oder die Desktop-Verknüpfung.";
   if (_runMode.service) return "Tally läuft als Dienst. Wieder starten mit: systemctl --user start votebot";
   return "Wieder starten mit: python run.py";
