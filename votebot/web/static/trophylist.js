@@ -167,6 +167,24 @@ function tlGuideTags(t, g) {
   return out ? `<span class="tl-tags" title="${t.defined.platinum ? "Platin" : "100 %"} laut Guides">${out}</span>` : "";
 }
 
+// Nicht mehr erreichbare Trophäen und angekündigte Server-Abschaltungen laut PSNP+
+function tlLostText(lost) {
+  if (!lost || !(lost.whole || lost.count)) return "";
+  if (lost.whole) return "🚫 Dieses Spiel ist laut PSNP+ komplett nicht mehr erreichbar.";
+  return (lost.count === 1 ? "🚫 1 Trophäe ist laut PSNP+ nicht mehr erreichbar."
+    : `🚫 ${lost.count} Trophäen sind laut PSNP+ nicht mehr erreichbar.`)
+    + (lost.platin ? " Die Platin ist damit auch nicht mehr möglich." : "");
+}
+const tlShutDay = (shut) => new Date(shut.at * 1000).toLocaleDateString("de-DE");
+const tlShutText = (shut) => shut ? `⚠️ Server-Abschaltung am ${tlShutDay(shut)} angekündigt. Online-Trophäen danach nicht mehr erreichbar.` : "";
+function tlWarnTags(np) {
+  const w = ((_tli && _tli.warnings) || {})[np];
+  if (!w) return "";
+  const lost = w.unobtainable, shut = w.shutdown;
+  return (lost ? `<span class="tl-diff tl-warn tl-lost-pill" title="${esc(tlLostText(lost))}">${lost.whole ? "nicht erreichbar" : `${lost.count} nicht erreichbar`}</span>` : "")
+    + (shut ? `<span class="tl-diff tl-warn d-hard" title="${esc(tlShutText(shut))}">Abschaltung am ${tlShutDay(shut)}</span>` : "");
+}
+
 // --- Konto ------------------------------------------------------------------
 $("tl-account-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
@@ -251,7 +269,7 @@ function renderTrophylistGames() {
     const tag = t.np_id === tracked && _tli.own ? '<span class="li-tag">Im Tracker</span>' : "";
     return `<div class="li tr-title tl-title${t.np_id === _tliSel ? " next" : ""}" data-np="${esc(t.np_id)}" tabindex="0" role="link">
       <span class="li-lead tr-gicon"${icon ? ` style="--bg:url('${esc(encodeURI(icon).replace(/'/g, "%27"))}')"` : ""}>${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
-      <span class="li-main"><span class="tl-name-row"><b>${esc(t.name)}</b>${tlPlayTag(t.np_id)}${tlGuideTags(t, _tliGuides[t.np_id])}${tag}</span><small>${esc(trPlatLabel(t.platform))}${last ? ` · zuletzt ${esc(last)}` : ""}${got < total ? ` · ${total - got} offen` : ""}</small></span>
+      <span class="li-main"><span class="tl-name-row"><b>${esc(t.name)}</b>${tlPlayTag(t.np_id)}${tlGuideTags(t, _tliGuides[t.np_id])}${tlWarnTags(t.np_id)}${tag}</span><small>${esc(trPlatLabel(t.platform))}${last ? ` · zuletzt ${esc(last)}` : ""}${got < total ? ` · ${total - got} offen` : ""}</small></span>
       <span class="tl-g-prog" title="${got} / ${total} Trophäen · ${pct} % abgeschlossen">
         <span class="tl-g-head"><b class="tl-g-pct${t.earned.platinum ? " plat" : ""}">${t.earned.platinum ? trCup("platinum") : ""}${pct} %</b><small>${got} / ${total}</small></span>
         <span class="tr-group-bar"><span style="width:${pct}%"></span></span></span>
@@ -471,14 +489,11 @@ function renderTrophylistGame() {
   btn.textContent = tracked ? "Wird im Tracker verfolgt" : "Im Tracker verfolgen";
 
   const lost = g.unobtainable || {};
-  const lostTxt = lost.whole ? "Dieses Spiel ist laut PSNP+ komplett nicht mehr erreichbar."
-    : lost.count === 1 ? "1 Trophäe ist laut PSNP+ nicht mehr erreichbar."
-    : lost.count ? `${lost.count} Trophäen sind laut PSNP+ nicht mehr erreichbar.` : "";
-  const platTxt = lost.platin && !lost.whole ? " Die Platin ist damit auch nicht mehr möglich." : "";
-  $("tl-lost").innerHTML = lostTxt ? `<div><span>🚫 ${esc(lostTxt)}${esc(platTxt)}</span>${lost.reason ? ` <span class="tl-reason">(${esc(lost.reason)})</span>` : ""}</div>` : "";
+  const lostTxt = tlLostText(lost);
+  $("tl-lost").innerHTML = lostTxt ? `<div><span>${esc(lostTxt)}</span>${lost.reason ? ` <span class="tl-reason">(${esc(lost.reason)})</span>` : ""}</div>` : "";
   $("tl-lost").classList.toggle("hidden", !lostTxt);
   const shut = g.shutdown;
-  $("tl-shutdown").textContent = shut ? `⚠️ Server-Abschaltung am ${new Date(shut.at * 1000).toLocaleDateString("de-DE")} angekündigt. Online-Trophäen danach nicht mehr erreichbar.` : "";
+  $("tl-shutdown").textContent = tlShutText(shut);
   $("tl-shutdown").classList.toggle("hidden", !shut);
   renderTrophylistTrophies();
 }
@@ -553,6 +568,8 @@ function renderTrophylistTrophies() {
   $("btn-tl-reveal").setAttribute("aria-pressed", _tliRevealAll ? "true" : "false");
   $("btn-tl-reveal").querySelector("span").textContent = _tliRevealAll ? "Wieder verdecken" : "Alle aufdecken";
 
+  // Erhaltene Trophäen zeigen rechts das Datum, der Hinweis steht dort deshalb neben dem Namen
+  const LOST_TAG = '<span class="tl-hid-tag tl-lost-pill" title="Laut PSNP+ nicht mehr erreichbar">nicht erreichbar</span>';
   const rowHtml = (r) => {
     const secret = tlSecret(r);
     const icon = trImg(r.icon);
@@ -568,7 +585,7 @@ function renderTrophylistTrophies() {
     }
     return `<div class="li tr-row${r.earned ? " got" : ""}${secret ? " secret" : ""}${r.lost && !r.earned ? " lost" : ""}" data-id="${r.id}">
       ${lead}
-      <span class="li-main"><b>${trCup(r.type)}${esc(secret ? "Versteckte Trophäe" : r.name)}${r.hidden && !secret ? '<span class="tl-hid-tag" title="Versteckte Trophäe">versteckt</span>' : ""}</b><small>${esc(secret ? "Zum Aufdecken anklicken" : r.detail)}</small></span>
+      <span class="li-main"><b>${trCup(r.type)}${esc(secret ? "Versteckte Trophäe" : r.name)}${r.hidden && !secret ? '<span class="tl-hid-tag" title="Versteckte Trophäe">versteckt</span>' : ""}${r.lost && r.earned ? LOST_TAG : ""}</b><small>${esc(secret ? "Zum Aufdecken anklicken" : r.detail)}</small></span>
       <span class="li-act tr-act"><span class="tr-c-info">${info}</span><span class="tr-c-rate">${trRate(r.rate)}</span>${tlSearch(g.title, r, secret)}</span>
     </div>`;
   };

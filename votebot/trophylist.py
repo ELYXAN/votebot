@@ -37,7 +37,8 @@ nach (5 Spiele je Anfrage) und merkt sich die Zuordnung dauerhaft (``trophy_titl
 
 Nicht mehr erreichbare Trophäen kommen aus der PSNP+-Liste der Community
 (``psnunobtainable``); deren Nummern zählen ab 1 in der Reihenfolge des Spiels, PSN zählt
-ab 0 – Nummer n ist also Trophäe n-1.
+ab 0 – Nummer n ist also Trophäe n-1. Die Spieleliste markiert betroffene Spiele schon in der
+Übersicht (``warnings``); das kostet keine Anfrage an PSN.
 """
 from __future__ import annotations
 
@@ -89,6 +90,7 @@ class TrophyList:
         self._en_trophies: OrderedDict[str, dict[int, dict]] = OrderedDict()   # NP-ID -> englische Trophäentexte
         self._guide_version = 0.0
         self.unobtainable = unobtainable
+        self.region = lambda np_id: ""      # bekannte Region einer Liste (setzt die App), "" = unbekannt
         self.shutdowns = shutdowns
         self._titles: dict[str, tuple[float, list[dict]]] = {}
         self._defs: OrderedDict[str, tuple[list[dict], dict[str, str]]] = OrderedDict()
@@ -129,6 +131,26 @@ class TrophyList:
             titles, shown = data, online_id
         return {"online_id": shown, "own": self._own(online_id), "titles": titles,
                 "summary": self.summary(titles)}
+
+    async def warnings(self, titles: list[dict]) -> dict[str, dict]:
+        """Je NP-ID, was in der Spieleliste markiert wird: nicht mehr erreichbare Trophäen
+        (``unobtainable``) und angekündigte Server-Abschaltung (``shutdown``)."""
+        await asyncio.gather(self._ensure(self.unobtainable), self._ensure(self.shutdowns))
+
+        def work() -> dict[str, dict]:
+            out = {}
+            for t in titles:
+                name, platform, np_id = t.get("name") or "", t.get("platform") or "", t["np_id"]
+                lost, shut = self._lost(name, platform, np_id), self.shutdown(name, platform, np_id)
+                rec = {}
+                if lost["whole"] or lost["ids"]:
+                    rec["unobtainable"] = self._lost_info(lost)
+                if shut:
+                    rec["shutdown"] = shut
+                if rec:
+                    out[np_id] = rec
+            return out
+        return await asyncio.to_thread(work)
 
     @staticmethod
     def summary(titles: list[dict]) -> dict:
@@ -311,7 +333,7 @@ class TrophyList:
         # Von Hand abgehakte PS3-Trophäen des Trackers gelten für das eigene Konto mit.
         marks = self.tracker.manual.get(np_id, {}) if self._own(online_id) else {}
         await self._ensure(self.shutdowns)
-        lost = await self.lost(name, platform)
+        lost = await self.lost(name, platform, np_id)
         rows = []
         for t in trophies:
             e = earned.get(t["id"], {})
@@ -334,9 +356,8 @@ class TrophyList:
                 "live_next": round(max(every, self.psn.pace(LIVE_RESERVE)), 1),
                 "limit_hit": self.psn.limit_hit,
                 "summary": self.tracker._summary(rows),
-                "unobtainable": {"reason": lost["reason"], "whole": lost["whole"], "count": len(lost["ids"]),
-                                 "platin": lost["platin"]},
-                "shutdown": self.shutdown(name, platform)}
+                "unobtainable": self._lost_info(lost),
+                "shutdown": self.shutdown(name, platform, np_id)}
 
     @staticmethod
     async def _ensure(lst) -> None:
@@ -526,24 +547,27 @@ class TrophyList:
     def _platforms(self, platform: str) -> set[str]:
         return {PLATFORM_NAME.get(p, p) for p in psn.platforms(platform)}
 
-    async def lost(self, name: str, platform: str) -> dict:
+    def _plus_names(self, np_id: str, name: str) -> list[str]:
+        """Namen für die PSNP+-Listen: Die sind englisch, PSN nennt manche Spiele deutsch."""
+        return list(dict.fromkeys(n for n in (self.english_name(np_id), name) if n))
+
+    @staticmethod
+    def _lost_info(lost: dict) -> dict:
+        return {"reason": lost["reason"], "whole": lost["whole"], "count": len(lost["ids"]), "platin": lost["platin"]}
+
+    async def lost(self, name: str, platform: str, np_id: str = "") -> dict:
         """Nicht mehr erreichbare Trophäen dieses Spiels auf dieser Plattform laut PSNP+."""
+        await self._ensure(self.unobtainable)
+        return self._lost(name, platform, np_id)
+
+    def _lost(self, name: str, platform: str, np_id: str = "") -> dict:
         out = {"ids": set(), "whole": False, "reason": "", "platin": False}
         lst = self.unobtainable
-        if not lst or not name:
-            return out
-        await self._ensure(lst)
-        if not lst.ready:
+        if not lst or not name or not lst.ready:
             return out
         from . import psnunobtainable
-        plats = self._platforms(platform)
         reasons = []
-        for e in lst.find([name]):
-            mine = set(e.platforms)
-            if "VR" in mine:
-                mine |= {"PS4", "PS5"}
-            if plats and not plats & mine:
-                continue
+        for e in psnunobtainable.entries_for(lst, self._plus_names(np_id, name), platform, self.region(np_id)):
             if e.whole:
                 out["whole"] = True
             out["ids"] |= {n - 1 for n in e.trophies if n > 0}
@@ -554,14 +578,15 @@ class TrophyList:
         out["reason"] = " · ".join(reasons)
         return out
 
-    def shutdown(self, name: str, platform: str) -> dict | None:
+    def shutdown(self, name: str, platform: str, np_id: str = "") -> dict | None:
         """Angekündigte Server-Abschaltung (in der Zukunft) für dieses Spiel."""
         lst = self.shutdowns
         if not lst or not name or not lst.ready:
             return None
         plats = self._platforms(platform)
         now = time.time()
-        soon = [s for s in lst.find([name]) if s.at > now and (not s.platforms or not plats or plats & set(s.platforms))]
+        soon = [s for s in lst.find(self._plus_names(np_id, name))
+                if s.at > now and (not s.platforms or not plats or plats & set(s.platforms))]
         if not soon:
             return None
         return {"at": min(s.at for s in soon)}

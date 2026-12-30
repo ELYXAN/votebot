@@ -102,6 +102,39 @@ def test_unobtainable_by_platform():
     assert g3["unobtainable"]["whole"] and all(r["lost"] for r in g3["trophies"])
 
 
+def test_warnings_in_the_game_list():
+    import time
+    tr, client = make()
+    tl = TrophyList(tr, unobtainable=FakeLost([Entry(["PS3"], [1, 39, 40])]))
+    titles = run(tl.titles())["titles"]
+    n = len(client.calls)
+    w = run(tl.warnings(titles))
+    assert set(w) == {NP_PS3}                              # nur die betroffene Plattform
+    assert w[NP_PS3] == {"unobtainable": {"reason": "", "whole": False, "count": 3, "platin": True}}
+    assert len(client.calls) == n                          # keine Anfrage an PSN
+
+    class Shut:
+        platforms, at = ["PS5"], time.time() + 86400
+
+    tl = TrophyList(tr, shutdowns=FakeLost([Shut()]))
+    w = run(tl.warnings(titles))
+    assert set(w) == {NP_PS5} and w[NP_PS5]["shutdown"]["at"] == Shut.at
+    assert run(TrophyList(tr).warnings(titles)) == {}      # ohne Listen
+
+
+def test_unobtainable_uses_the_english_name():
+    tr, _ = make()
+
+    class ByName(FakeLost):
+        def find(self, names):
+            return self.entries if "The Game" in names else []
+
+    tl = TrophyList(tr, unobtainable=ByName([Entry(["PS5"], [2])]))
+    assert not run(tl.lost("Das Spiel", "PS5", NP_PS5))["ids"]
+    tl._en[NP_PS5] = "The Game"
+    assert run(tl.lost("Das Spiel", "PS5", NP_PS5))["ids"] == {1}
+
+
 class FakeGuides:
     """Wie psnguides.GuideDB, nur ohne Netz."""
 

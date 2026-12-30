@@ -48,7 +48,7 @@ COMMANDS = ("psn", "stats", "plat", "letzteplats", "fortschritt", "letzte", "mei
             "ersteplat", "hatplat", "hat100", "plats", "trophaeenzeit", "platnummer", "fastfertig", "backlog", "gemeinsam",
             "laengsteplat", "schnellsteplat", "plattform", "rekordtag", "platrekord", "streak", "platquote",
             "nostalgie", "community", "erstetrophaee", "platdatum", "psnrang", "seltenheit", "dauer",
-            "platinfo", "info100", "unobtainable", "recap")
+            "platinfo", "info100", "unobtainable", "unobtainablegames", "recap")
 ALIASES = {
     "!psn": "psn", "!stats": "stats", "!psnstats": "stats", "!profil": "stats",
     "!plat": "plat", "!platin": "plat", "!platins": "plat",
@@ -86,6 +86,9 @@ ALIASES = {
     "!100%schwierigkeit": "info100",
     "!unobtainable": "unobtainable", "!unerreichbar": "unobtainable", "!unobtainables": "unobtainable",
     "!nichterreichbar": "unobtainable",
+    "!unobtainablegames": "unobtainablegames", "!unobtainableplats": "unobtainablegames",
+    "!unobtainableplatins": "unobtainablegames", "!unerreichbarespiele": "unobtainablegames",
+    "!unerreichbareplats": "unobtainablegames",
     "!seltenheit": "seltenheit", "!rarity": "seltenheit", "!rarität": "seltenheit", "!raritaet": "seltenheit",
 }
 # Erklärungen für !befehle <befehl>: (So schreibt man ihn, was er macht)
@@ -133,6 +136,8 @@ HELP = {
                                     "Platin und jede DLC einzeln, laut Trophäen-Guides."),
     "unobtainable": ("!unobtainable [Spiel]", "welche Trophäen eines Spiels nicht mehr erreichbar sind (z. B. weil "
                                               "die Server abgeschaltet wurden) und angekündigte Abschaltungen, laut PSNP+."),
+    "unobtainablegames": ("!unobtainablegames", "wie viele deiner Platins und Spiele auf 100 % heute nicht mehr "
+                                                "erreichbar sind, laut PSNP+."),
     "seltenheit": ("!seltenheit [Spiel]", "die durchschnittliche Seltenheit der Trophäen eines Spiels, ohne Spiel die des Stream-Spiels."),
 }
 # Reihenfolge und Bereiche im Dashboard; „cost“: was ein Aufruf an PSN-Anfragen kostet.
@@ -142,7 +147,7 @@ GROUPS = (
                  "nostalgie", "laengsteplat", "schnellsteplat", "platquote")),
     ("Trophäen", ("letzte", "trophaeenzeit", "erstetrophaee", "rekordtag", "streak", "meilenstein")),
     ("Spiele", ("fortschritt", "fastfertig", "backlog", "seltenheit", "hatplat", "hat100", "dauer",
-                 "platinfo", "info100", "unobtainable")),
+                 "platinfo", "info100", "unobtainable", "unobtainablegames")),
     ("Community", ("psntop", "community")),
 )
 ARCHIVE_CMDS = {"ersteplat", "plats", "recap", "trophaeenzeit", "platnummer", "laengsteplat", "schnellsteplat", "rekordtag",
@@ -1571,6 +1576,61 @@ class PSNCommunity:
             out = out[:CHAT_MAX - 1] + "…"
         return out
 
+    def _unobtainable_missing(self) -> str:
+        if self.unobtainable.failed_at:
+            return "Die Liste unerreichbarer Trophäen ist gerade nicht erreichbar. Versuch es später nochmal."
+        return "Die Liste unerreichbarer Trophäen wird gerade geladen. Versuch es gleich nochmal."
+
+    async def _english_titles(self, acc: str, titles: list[dict]) -> dict[str, str]:
+        """NP-ID -> englischer Spielname (die PSNP+-Listen sind englisch). Kennt Tally nicht alle,
+        holt es die Spieleliste einmal am Tag auf Englisch; ohne PSN bleibt es bei den bekannten."""
+        known = {t["np_id"]: (self.english_name(t["np_id"]) if self.english_name else "") for t in titles}
+        if all(known.values()):
+            return known
+        try:
+            en = await self._cached(("titles_en", acc), TTL_DEFS, 2, lambda: self.psn.trophy_titles(acc, lang="en-US"))
+        except psn.PSNError as e:                       # nur Zusatzinfo
+            log.info("PSN-Community: englische Spielnamen gerade nicht abrufbar (%s).", e)
+            return known
+        return {**known, **{t["np_id"]: t["name"] for t in en if t.get("name")}}
+
+    async def cmd_unobtainablegames(self, arg: str, event: dict) -> str:
+        """Platins und 100 % im Profil, die man heute nicht mehr holen könnte (PSNP+)."""
+        acc, name, _ = await self._resolve(arg, event)
+        await self.unobtainable.ensure()
+        if not self.unobtainable.ready:
+            return self._unobtainable_missing()
+        done = [t for t in await self.titles(acc) if t["earned"].get("platinum") or (t.get("progress") or 0) >= 100]
+        if not done:
+            return f"🚫 {name} hat noch keine Platin und kein Spiel auf 100 %."
+        english = await self._english_titles(acc, done)
+
+        def work() -> tuple[int, int, list[str], list[str]]:
+            plats = full = 0
+            both, only_full = [], []
+            for t in done:
+                names = [english.get(t["np_id"]), t["name"], re.sub(r"^(?:die|der|das)\s+", "The ", t["name"], flags=re.I)]
+                entries = psnunobtainable.entries_for(self.unobtainable, [n for n in names if n], t.get("platform") or "",
+                                                      self.regions.region(t["np_id"]))
+                entries = [e for e in entries if e.trophies]
+                # Ist nur ein DLC betroffen, wäre die Platin noch machbar, 100 % aber nicht mehr.
+                plat = bool(t["earned"].get("platinum")) and any(e.whole or e.first for e in entries)
+                hundred = (t.get("progress") or 0) >= 100 and bool(entries)
+                plats += plat
+                full += hundred
+                label = f"{display_name(t['name'])} ({version_label(t)})"
+                if plat:
+                    both.append(label)
+                elif hundred:
+                    only_full.append(f"{label}, nur 100 %")
+            return plats, full, both, only_full
+        # Bei Tausenden Spielen dauert der Namensvergleich spürbar: nicht den Bot aufhalten
+        plats, full, both, only_full = await asyncio.to_thread(work)
+        if not both and not only_full:
+            return f"✅ {name}: Alle Platins und Spiele auf 100 % sind laut PSNP+ auch heute noch erreichbar."
+        return fit_names(f"🚫 {name} hat {plural(plats, 'Platin', 'Platins')} und {plural(full, 'Spiel', 'Spiele')} auf 100 %, "
+                         "die heute nicht mehr erreichbar sind: ", both + only_full)
+
     async def cmd_unobtainable(self, arg: str, event: dict) -> str:
         """Nicht mehr erreichbare Trophäen und angekündigte Server-Abschaltungen (PSNP+)."""
         await asyncio.gather(self.unobtainable.ensure(), self.shutdowns.ensure())
@@ -1579,9 +1639,7 @@ class PSNCommunity:
         except NotReady as e:
             return str(e)
         if not self.unobtainable.ready:
-            if self.unobtainable.failed_at:
-                return "Die Liste unerreichbarer Trophäen ist gerade nicht erreichbar. Versuch es später nochmal."
-            return "Die Liste unerreichbarer Trophäen wird gerade geladen. Versuch es gleich nochmal."
+            return self._unobtainable_missing()
         entries = self.unobtainable.find(names)
         now = time.time()
         shut = self.shutdowns.find(names)

@@ -17,7 +17,7 @@ from __future__ import annotations
 import datetime
 import re
 
-from . import igdb
+from . import igdb, psn
 from .psnguides import DailyFile, FUZZY_MIN
 
 LIST_URL = "https://psnp-plus.huskycode.dev/list.json"
@@ -130,6 +130,30 @@ def _find(index: dict[str, list], names: list[str]) -> list:
         if hit and igdb.numbers(hit[0]) == igdb.numbers(k):
             return index[hit[0]]
     return []
+
+
+# Kürzel von PSNP+ -> Regionen aus psnregion; alles andere (GER, FR …) gilt immer
+REGIONS = {"EU": "EU", "NA": "NA", "JP": "JP", **dict.fromkeys(("AS", "HK", "CN", "KR", "PH", "TW"), "Asien")}
+
+
+def _in_region(entry, region: str) -> bool:
+    mine = REGIONS.get(getattr(entry, "region", ""))
+    return not mine or mine in (region.split("/") if region else ("EU", "NA"))
+
+
+def entries_for(lst, names: list[str], platform: str, region: str = "") -> list[Entry]:
+    """Einträge zu einem Spiel, die seine Plattform (wie bei PSN, z. B. „PS4,PSVITA“) und Region
+    (``psnregion``: „EU“, „EU/NA“) betreffen. Ist die Region der Trophäenliste unbekannt, zählen
+    Einträge nur für Japan oder Asien nicht: Borderlands (PS3) ist nur dort betroffen."""
+    plats = {platform_name(p) for p in psn.platforms(platform)}
+    out = []
+    for e in lst.find(names):
+        mine = set(e.platforms)
+        if "VR" in mine:
+            mine |= {"PS4", "PS5"}
+        if (not plats or plats & mine) and _in_region(e, region):
+            out.append(e)
+    return out
 
 
 class _VersionedList(DailyFile):

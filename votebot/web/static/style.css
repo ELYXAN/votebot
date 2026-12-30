@@ -1854,6 +1854,7 @@ a.tr-step-btn:hover { background: rgba(var(--ink),0.13); }
 .tl-play .ic { width: .78rem; height: .78rem; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 #tl-game-play { display: inline-flex; }
 #tl-game-play:empty { display: none; }
+.tl-warn { flex: none; white-space: nowrap; }
 .tl-diff.d-easy { color: #5fd38d; background: rgba(95,211,141,0.12); border-color: rgba(95,211,141,0.35); }
 .tl-diff.d-mid { color: #7fb4ff; background: rgba(127,180,255,0.12); border-color: rgba(127,180,255,0.35); }
 .tl-diff.d-hard { color: #ffad5c; background: rgba(255,173,92,0.12); border-color: rgba(255,173,92,0.38); }

@@ -106,6 +106,53 @@ def test_command_uses_community_lists(com):
                    "Server abgeschaltet am 16.12.2021 · PS4: alles erreichbar · Platin auf PS3 noch geholt: Zuschauer")
 
 
+def test_entries_by_platform_and_region(tmp_path):
+    write(tmp_path / "u.json", {"list": {
+        "1": {"title": "Borderlands", "platforms": ["PS3"], "region": "JP", "trophies": [1]},
+        "2": {"title": "Warface", "platforms": ["PS4"], "region": "NA", "trophies": [1]},
+        "3": {"title": "VR Game", "platforms": ["VR"], "trophies": [2]}}})
+    db = U.UnobtainableList(str(tmp_path / "u.json"))
+
+    def ids(name, platform, region=""):
+        return [e.id for e in U.entries_for(db, [name], platform, region)]
+    assert ids("Borderlands", "PS3") == []                 # Region unbekannt: nur Japan zählt nicht
+    assert ids("Borderlands", "PS3", "JP") == ["1"]
+    assert ids("Warface", "PS4") == ids("Warface", "PS4", "EU/NA") == ["2"]
+    assert ids("Warface", "PS4", "EU") == [] == ids("Warface", "PS5")
+    assert ids("VR Game", "PS4") == ["3"]
+
+
+def test_games_in_profile(com):
+    """!unobtainablegames: Platins und 100 %, die heute nicht mehr gehen."""
+    from test_community_archive import ask
+    ask(com, "!psn link maxpower")
+
+    def game(np_id, name, platform, plat, progress):
+        return {"np_id": np_id, "name": name, "platform": platform, "progress": progress,
+                "earned": {"platinum": int(plat)}, "defined": {"platinum": 1}}
+    games = []
+    asked = []
+
+    async def titles(acc, fresh=False):
+        return games
+
+    async def english(acc, lang=None):
+        asked.append(lang)
+        return [{"np_id": "N5", "name": "MAG"}]
+    com.titles, com.psn.trophy_titles = titles, english
+    assert "noch keine Platin" in ask(com, "!unobtainablegames")
+    games += [game("N0", "Bloodborne", "PS4", True, 100)]
+    assert ask(com, "!unobtainablegames").startswith("✅ MaxPower: Alle Platins")
+    games += [game("N1", "Grand Theft Auto V", "PS3", True, 100), game("N2", "Grand Theft Auto V", "PS4", True, 100),
+              game("N3", "FIFA 19", "PS4", True, 80),            # Platin ja, 100 % nein
+              game("N4", "FIFA 19", "PS3", False, 40),           # nicht geschafft: zählt nicht
+              game("N5", "Deutscher Name", "PS3", False, 100)]   # nur über den englischen Namen zu finden
+    out = ask(com, "!unobtainableplats")
+    assert out == ("🚫 MaxPower hat 2 Platins und 2 Spiele auf 100 %, die heute nicht mehr erreichbar sind: "
+                   "Grand Theft Auto V (PS3) · FIFA 19 (PS4) · Deutscher Name (PS3), nur 100 %")
+    assert asked == ["en-US"]                              # einmal am Tag, nicht je Aufruf
+
+
 def test_not_loaded_yet(tmp_path):
     from test_community_archive import FakePSN, ask
     from votebot.community import LinkStore, PSNCommunity

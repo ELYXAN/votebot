@@ -2016,6 +2016,7 @@ Weihnachtsvote ausgeblendet.	Christmas vote hidden.
 Weiter →	Next →
 Weitere Bots	Other bots
 Welche Trophäen eines Spiels nicht mehr erreichbar sind (z. B. weil die Server abgeschaltet wurden) und angekündigte Abschaltungen, laut PSNP+.	Which trophies of a game can no longer be earned (e.g. because the servers were shut down) and announced shutdowns, according to PSNP+.
+Wie viele deiner Platins und Spiele auf 100 % heute nicht mehr erreichbar sind, laut PSNP+.	How many of your platinums and 100 % games can no longer be obtained today, according to PSNP+.
 Welches Spiel deine Platin Nr. X war, z. B. !platnummer 100.	Which game your platinum no. X was, e.g. !platnummer 100.
 Weniger anzeigen	Show less
 Wer aus der Community das Spiel platiniert hat, getrennt nach Fassung (PS3, PS4, Remastered …).	Who in the community platinumed the game, split by version (PS3, PS4, Remastered …).
@@ -2166,6 +2167,8 @@ Fortschritt (PS5)	Progress (PS5)
 abgehakt	checked off
 Im Tracker von Hand abgehakt	Checked off by hand in the tracker
 nicht erreichbar	unobtainable
+{} nicht erreichbar	{} unobtainable
+Abschaltung am {}	Shutdown on {}
 Laut PSNP+ nicht mehr erreichbar	No longer obtainable according to PSNP+
 Kein Spiel passt zum Filter.	No game matches the filter.
 In dieser Liste sind noch keine Spiele.	There are no games in this list yet.

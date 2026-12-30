@@ -183,6 +183,8 @@ with more than 30 commands (see [Chat commands](#-chat-commands)). Some highligh
   with the reason (e.g. "Server abgeschaltet am 16.12.2021"), who in the community still got the platinum in time,
   and announced server shutdowns. Data from the community-maintained lists of [PSNP+](https://psnp-plus.huskycode.dev/),
   checked once a day.
+- `!unobtainablegames` (also `!unobtainableplats`): how many platinums and 100 % games in your profile can no
+  longer be obtained today, and which ones.
 - `!streak`, `!rekordtag`, `!nostalgie`, `!platnummer 100`: stats that come from a **trophy archive** Tally
   builds for each linked viewer in the background.
 - **Live announcements:** during the stream Tally checks the viewers who are active in chat and announces
@@ -328,6 +330,7 @@ Most commands also take `@viewer` or a PSN ID to look at someone else. Periods a
 | `!platinfo [game]` | How hard the platinum is: difficulty 1–10, hours and playthroughs from trophy guides |
 | `!100%info [game]` | How hard 100 % is: difficulty and hours for the platinum and each DLC separately |
 | `!unobtainable [game]` | Trophies that can no longer be earned (server shutdowns …) and announced shutdowns |
+| `!unobtainablegames` | How many of your platinums and 100 % games can no longer be obtained today |
 | `!dauer [game]` | How long the community needed for the platinum |
 | `!psntop` | Ranking of linked viewers by platinums |
 | `!community` | Totals across all linked viewers |

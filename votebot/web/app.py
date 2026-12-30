@@ -95,6 +95,7 @@ class AppState:
                                      self.community.guides,
                                      os.path.join(cfg_mod.DATA_DIR, "trophy_names_en.json"),
                                      os.path.join(cfg_mod.DATA_DIR, "trophy_title_ids.json"))
+        self.trophylist.region = self.community.regions.region
         self.community.english_name = self.trophylist.english_name   # Guide-Befehle: englische Namen
         # Datensicherung: alle Tally-Daten regelmäßig als ZIP in einen Ordner (z. B. OneDrive).
         self.databackup = databackup.DataBackup(self.cfg, cfg_mod.save_config)
@@ -2049,7 +2050,8 @@ async def trophylist_titles(online_id: str = "", fresh: bool = False):
     if not state.psn.linked:
         return JSONResponse({"error": "Tally ist noch nicht bei PSN angemeldet."}, status_code=400)
     try:
-        return await state.trophylist.titles(online_id, fresh)
+        data = await state.trophylist.titles(online_id, fresh)
+        return {**data, "warnings": await state.trophylist.warnings(data["titles"])}
     except Exception as e:  # noqa: BLE001
         return _psn_error(e)
 
