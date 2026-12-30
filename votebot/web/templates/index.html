@@ -1658,6 +1658,48 @@
             </div>
           </div>
           <div class="msg" id="msg-pc-live"></div>
+
+          <h3 class="sec-title">Platin-Einblendung in OBS</h3>
+          <div class="va-layout">
+            <div class="va-main">
+              <div class="set-list" id="pc-ov-set">
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Neue Platins im Stream einblenden</span><span class="sr-desc">Zeigt im Stream, wer gerade welche Platin geholt hat. Unabhängig von der Chat-Nachricht oben.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="pc-ov-enabled"></span>
+                </label>
+                <label class="set-row">
+                  <span class="sr-text"><span class="sr-label">Ton</span><span class="sr-desc">Heller, glitzernder Platin-Klang zur Einblendung.</span></span>
+                  <span class="sr-ctrl"><input type="checkbox" role="switch" id="pc-ov-sound"></span>
+                </label>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Lautstärke</div><div class="sr-desc">In Prozent (0–100). Feinabstimmung zusätzlich im OBS-Mixer.</div></div>
+                  <div class="sr-ctrl"><input type="number" id="pc-ov-volume" min="0" max="100" step="5" aria-label="Lautstärke"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Anzeigedauer</div><div class="sr-desc">Sekunden (3–20).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="pc-ov-seconds" min="3" max="20" aria-label="Anzeigedauer"></div>
+                </div>
+                <div class="set-row">
+                  <div class="sr-text"><div class="sr-label">Größe</div><div class="sr-desc">In Prozent (50–200).</div></div>
+                  <div class="sr-ctrl"><input type="number" id="pc-ov-scale" min="50" max="200" step="10" aria-label="Größe"></div>
+                </div>
+              </div>
+              <div class="msg" id="msg-pc-ov"></div>
+            </div>
+            <aside class="va-side">
+              <section class="panel va-stage-panel">
+                <header class="panel-head">
+                  <div><h3>Vorschau</h3><p>So erscheint die Einblendung im Stream. „Test“ zeigt sie hier und in OBS.</p></div>
+                  <button class="small secondary" id="pc-ov-test">Test</button>
+                </header>
+                <div class="va-stage"><iframe id="pc-ov-frame" title="Vorschau der Platin-Einblendung"></iframe></div>
+              </section>
+              <section class="panel">
+                <header class="panel-head"><div><h3>Browserquelle in OBS</h3><p>Quellen → <b>+</b> → <b>Browser</b>, Breite <b>520</b>, Höhe <b>220</b>, „Audio über OBS steuern“ anhaken.</p></div></header>
+                <div class="va-url"><div class="code"><span id="pc-ov-url"></span><button class="small secondary" id="pc-ov-copy">Kopieren</button></div></div>
+              </section>
+            </aside>
+          </div>
         </div>
       </section>
 

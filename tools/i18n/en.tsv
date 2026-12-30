@@ -2251,3 +2251,8 @@ Neue Trophäe: {}	New trophy: {}
 Sony hat bei {} Anfragen in 15 Min. gebremst, Live pausiert bis {}	Sony throttled at {} requests in 15 min, live is paused until {}
 Sony hat um {} bei {} Anfragen in 15 Min. gebremst, Live fragt bis morgen seltener	Sony throttled at {} after {} requests in 15 min, live checks less often until tomorrow
 Gesamtstand	Overall progress
+Platin-Einblendung in OBS	Platinum alert in OBS
+Neue Platins im Stream einblenden	Show new platinums on stream
+Zeigt im Stream, wer gerade welche Platin geholt hat. Unabhängig von der Chat-Nachricht oben.	Shows on stream who just earned which platinum. Independent of the chat message above.
+Heller, glitzernder Platin-Klang zur Einblendung.	Bright, sparkling platinum chime with the alert.
+Vorschau der Platin-Einblendung	Platinum alert preview

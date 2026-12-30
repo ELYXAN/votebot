@@ -186,7 +186,8 @@ with more than 30 commands (see [Chat commands](#-chat-commands)). Some highligh
 - `!streak`, `!rekordtag`, `!nostalgie`, `!platnummer 100`: stats that come from a **trophy archive** Tally
   builds for each linked viewer in the background.
 - **Live announcements:** during the stream Tally checks the viewers who are active in chat and announces
-  new platinums and milestones.
+  new platinums and milestones. New platinums can also pop up on stream as an OBS alert with a chime
+  (**PSN community → Live**, separate switch, off by default).
 
 All lookups go through a PSN account and share its rate limit. Tally leaves headroom for the trophy tracker
 and caches answers, so many identical commands cost few requests. For big communities you can add a separate
@@ -236,6 +237,7 @@ Add each one in OBS as a **Browser** source:
 | Overlay | URL | Size |
 |---|---|---|
 | Vote alerts | `http://localhost:17563/overlay/votes` | 520 × 220 |
+| Community platinum | `http://localhost:17563/overlay/community` | 520 × 220 |
 | Trophy card | `http://localhost:17563/overlay/trophies` | 480 × 620 |
 | Platinum celebration | `http://localhost:17563/overlay/platinum` | 1920 × 1080 |
 | PSN profile | `http://localhost:17563/overlay/profile` | as needed |
@@ -464,6 +466,7 @@ votebot/
   psnguides.py      Guide difficulty and hours for !platinfo / !100%info (PSNP+ guide collection)
   psnunobtainable.py Unobtainable trophies and server shutdowns for !unobtainable (PSNP+ lists)
   igdb.py           IGDB game database: which game does a PSN command mean
+  platalerts.py     Community platinum alerts for the OBS overlay
   alerts.py         Vote alerts for the OBS overlay (colour, rarity)
   deaths.py         Death counter (per game, session, automatic detection)
   obs.py            Client for the OBS WebSocket server

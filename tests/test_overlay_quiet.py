@@ -42,3 +42,15 @@ def test_unknown_mode_rejected(quiet):
     assert run(appmod.overlay_quiet_set({"mode": "laut"})).status_code == 400
     quiet["overlay_quiet"] = "kaputt"
     assert appmod._overlay_quiet() == "off"
+
+
+def test_community_platinum_follows_quiet(quiet, monkeypatch):
+    monkeypatch.setitem(appmod.state.community.conf, "overlay", {"enabled": True, "sound": True})
+    assert "quiet" not in run(appmod.overlay_community_data())
+    run(appmod.overlay_quiet_set({"mode": "mute"}))
+    s = run(appmod.overlay_community_data())["settings"]
+    assert s["enabled"] and not s["sound"]
+    run(appmod.overlay_quiet_set({"mode": "pause"}))
+    assert not run(appmod.overlay_community_data())["settings"]["enabled"]
+    ov = appmod.state.community.conf["overlay"]
+    assert ov["enabled"] and ov["sound"]          # gespeicherte Einstellung bleibt

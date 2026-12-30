@@ -1,6 +1,7 @@
 // Töne für die Vote-Einblendungen, im Browser erzeugt (Web Audio, keine Dateien).
 // Je seltener, desto reicher: Häufig = kurzes „Pling“, Legendär = Fanfare mit Funkeln.
-// Genutzt vom OBS-Overlay (/overlay/votes) und vom Test-Knopf im Dashboard.
+// Dazu „platinum“ (große Platin-Feier) und „bling“ (Platin aus der PSN-Community).
+// Genutzt von den OBS-Overlays (votes, platinum, community) und vom Test-Knopf im Dashboard.
 const TallySounds = (() => {
   let ctx = null;
   function audio() {
@@ -43,6 +44,12 @@ const TallySounds = (() => {
     }
   }
 
+  // Heller Glockenton: Grundton plus leicht verstimmte Obertöne, die schneller verklingen.
+  function bell(c, out, { f, t, dur, gain }) {
+    [[1, 1, 1], [2.003, 0.45, 0.7], [3.01, 0.22, 0.45], [5.42, 0.1, 0.2]].forEach(([mult, level, len]) =>
+      tone(c, out, { f: f * mult, t, dur: dur * len, gain: gain * level, attack: 0.003 }));
+  }
+
   function echo(c, out, time = 0.17, feedback = 0.3) {
     const d = c.createDelay(1), fb = c.createGain(), wet = c.createGain();
     d.delayTime.value = time; fb.gain.value = feedback; wet.gain.value = 0.35;
@@ -61,7 +68,7 @@ const TallySounds = (() => {
     // Alles geht direkt raus; ab „Selten“ zusätzlich in ein leichtes Echo.
     const bus = c.createGain();
     bus.connect(master);
-    if (["rare", "epic", "legendary"].includes(rarity)) bus.connect(echo(c, master));
+    if (["rare", "epic", "legendary", "bling"].includes(rarity)) bus.connect(echo(c, master));
 
     if (rarity === "common") {
       tone(c, bus, { f: note(7), t, dur: 0.22, gain: 0.22 });
@@ -89,6 +96,11 @@ const TallySounds = (() => {
       [0, 4, 7, 12, 16, 19].forEach(s => tone(c, bus, { f: note(s - 12), t: t + 1.5, dur: 3.2, type: "sawtooth", lp: 2800, gain: 0.06, attack: 0.05, vibrato: 0.005 }));
       [12, 16, 19, 24, 28, 31].forEach((s, i) => tone(c, bus, { f: note(s), t: t + 1.5 + i * 0.07, dur: 0.8, type: "triangle", gain: 0.09 }));
       sparkle(c, bus, t + 1.5, 28, 2.6, 0.06);
+    } else if (rarity === "bling") {   // Community-Platin: zwei schnelle Glocken, dann ein glitzernder Akkord
+      bell(c, bus, { f: note(11), t, dur: 0.5, gain: 0.13 });
+      bell(c, bus, { f: note(16), t: t + 0.09, dur: 0.6, gain: 0.14 });
+      [12, 19, 23, 28].forEach((s, i) => bell(c, bus, { f: note(s), t: t + 0.24 + i * 0.045, dur: 2.2 - i * 0.2, gain: 0.1 }));
+      sparkle(c, bus, t + 0.3, 14, 1.1, 0.035);
     } else {   // legendary: Fanfare (kurz-kurz-lang), großer Akkord, tiefer Schlag, viel Funkeln
       tone(c, bus, { f: 90, f2: 40, t, dur: 0.6, gain: 0.35, attack: 0.005 });
       [[0, 0], [0, 0.14], [7, 0.28]].forEach(([s, at]) =>

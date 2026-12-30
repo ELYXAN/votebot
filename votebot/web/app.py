@@ -279,6 +279,12 @@ async def overlay_votes_page():
     return _page("overlay-votes.html")
 
 
+@app.get("/overlay/community", response_class=HTMLResponse)
+async def overlay_community_page():
+    """OBS-Browserquelle: Zuschauer der PSN-Community hat eine Platin geholt (transparent, mit Ton)."""
+    return _page("overlay-community.html")
+
+
 @app.get("/overlay/deaths", response_class=HTMLResponse)
 async def overlay_deaths_page():
     """OBS-Browserquelle: Death Counter (transparent)."""
@@ -1931,6 +1937,12 @@ async def community_settings(payload: dict):
     return state.community.snapshot()
 
 
+@app.post("/api/community/test-overlay")
+async def community_test_overlay():
+    """Beispiel-Einblendung im Overlay (zum Einrichten in OBS)."""
+    return {"ok": True, "event": state.community.plat_alerts.test()}
+
+
 @app.post("/api/community/refresh/{uid}")
 async def community_refresh(uid: str):
     link = state.community.store.get(uid)
@@ -2272,6 +2284,16 @@ async def vote_alerts_test(payload: dict):
 @app.get("/api/overlay/votes")
 async def overlay_votes_data():
     d = state.bot.alerts.overlay()
+    q = _overlay_quiet()
+    if q != "off":
+        d = {**d, "settings": {**d["settings"], "sound": False, **({"enabled": False} if q == "pause" else {})},
+             "quiet": q}
+    return d
+
+
+@app.get("/api/overlay/community")
+async def overlay_community_data():
+    d = state.community.plat_alerts.overlay()
     q = _overlay_quiet()
     if q != "off":
         d = {**d, "settings": {**d["settings"], "sound": False, **({"enabled": False} if q == "pause" else {})},

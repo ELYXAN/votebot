@@ -38,7 +38,7 @@ from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable
 
 from . import config as cfg_mod
-from . import igdb, matching, psn, psnarchive, psnguides, psnregion, psnunobtainable
+from . import igdb, matching, platalerts, psn, psnarchive, psnguides, psnregion, psnunobtainable
 from .psnarchive import plat_capable, started, to_ts
 from .logging_setup import get_logger
 
@@ -161,6 +161,7 @@ DEFAULTS = {
     "cooldown": 20,            # Sekunden, bis derselbe Zuschauer denselben PSN-Befehl wieder nutzen kann
     "live_platinum": True,     # neue Platins aktiver Zuschauer im Chat melden
     "live_milestones": True,   # Meilensteine (Platins, Trophäen, Level) melden
+    "overlay": platalerts.DEFAULTS,   # neue Platins zusätzlich als OBS-Einblendung zeigen
     "live_interval": 10,       # Minuten zwischen zwei Runden
     "active_minutes": 30,      # so lange nach der letzten Chat-Nachricht gilt jemand als aktiv
     "max_users": 25,           # höchstens so viele Zuschauer je Runde
@@ -207,6 +208,10 @@ def settings(cfg: dict) -> dict:
             cmds = s.setdefault("commands", {})
             for c in COMMANDS:
                 cmds.setdefault(c, True)
+        elif k == "overlay":
+            ov = s.setdefault("overlay", {})
+            for name, value in v.items():
+                ov.setdefault(name, value)
         else:
             s.setdefault(k, v)
     return s
@@ -534,6 +539,7 @@ class PSNCommunity:
         self.extras = list(extras or [])   # zusätzliche Konten nur fürs Archiv (optional)
         self.store = store or LinkStore()
         self.say: Callable[[str], Awaitable[None]] | None = None   # Nachricht in den Chat
+        self.plat_alerts = platalerts.PlatAlerts(lambda: self.conf["overlay"])   # OBS-Einblendung
         self.stream_live: Callable[[], bool] = lambda: False
         self.bot_running: Callable[[], bool] = lambda: False
         self.current_game: Callable[[], dict | None] = lambda: None  # Spiel des Streamers
@@ -2149,18 +2155,22 @@ class PSNCommunity:
         who = link.get("twitch") or link["online_id"]
         msgs: list[str] = []
         gained = new["platinum"] - old["platinum"]
-        if gained > 0 and c.get("live_platinum"):
-            games = []
+        if gained > 0 and (c.get("live_platinum") or c["overlay"].get("enabled")):
+            plats: list[dict] = []
             try:
                 titles = await self.titles(link["account_id"], fresh=True)
-                games = [p["title"]["name"] for p in await self._latest_plats(link["account_id"], gained, titles)]
+                plats = await self._latest_plats(link["account_id"], gained, titles)
             except psn.PSNError:
                 pass
-            game = " und ".join(games) if games else ""
+            game = " und ".join(p["title"]["name"] for p in plats)
             nr = new["platinum"]
             marks = crossed(old["platinum"], nr, PLAT_STEPS, PLAT_EVERY) if c.get("live_milestones") else []
-            extra = f" Das ist Platin Nr. {fmt(nr)}{' – Meilenstein! 🎉' if marks else '!'}"
-            msgs.append(f"🏆 @{who} hat gerade Platin{' in ' + game if game else ''} geholt!{extra} GG!")
+            self.plat_alerts.push(
+                user=who, number=nr, milestone=bool(marks),
+                games=[{"name": p["title"]["name"], "icon": p["title"].get("icon"), "rate": p["rate"]} for p in plats])
+            if c.get("live_platinum"):
+                extra = f" Das ist Platin Nr. {fmt(nr)}{' – Meilenstein! 🎉' if marks else '!'}"
+                msgs.append(f"🏆 @{who} hat gerade Platin{' in ' + game if game else ''} geholt!{extra} GG!")
         if c.get("live_milestones"):
             for m in crossed(old["total"], new["total"], TROPHY_STEPS, TROPHY_EVERY)[-1:]:
                 msgs.append(f"🎉 @{who} hat die {fmt(m)}. Trophäe geholt!")
@@ -2209,7 +2219,8 @@ class PSNCommunity:
 
     def _live_wanted(self) -> bool:
         c = self.conf
-        return self._may_announce() and bool(c.get("live_platinum") or c.get("live_milestones"))
+        return self._may_announce() and bool(
+            c.get("live_platinum") or c.get("live_milestones") or c["overlay"].get("enabled"))
 
     async def _loop(self) -> None:
         while True:
@@ -2292,6 +2303,8 @@ class PSNCommunity:
                     c[k] = max(lo, min(hi, int(payload[k])))
                 except (TypeError, ValueError):
                     pass
+        if isinstance(payload.get("overlay"), dict):
+            platalerts.update(c["overlay"], payload["overlay"])
         for name, on in (payload.get("commands") or {}).items():
             if name in COMMANDS:
                 c["commands"][name] = bool(on)

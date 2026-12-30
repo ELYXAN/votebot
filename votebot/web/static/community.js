@@ -84,7 +84,14 @@ async function loadCommunity() {
   renderCommunity();
 }
 
-function communityViewChanged(name) {
+const pcOverlayUrl = () => `${TALLY_LOCAL}/overlay/community`;
+
+function communityViewChanged(name, pane) {
+  const live = name === "community" && pane === "live";
+  const frame = $("pc-ov-frame");
+  if (!live) frame.removeAttribute("src");
+  else if (!frame.getAttribute("src")) frame.src = "/overlay/community?mute=1";   // Ton kommt vom Dashboard
+  watchOverlayFrame(frame, live);
   clearInterval(_pcTimer);
   _pcTimer = setInterval(loadCommunity, name === "community" ? 5000 : 30000);
   if (name === "community") loadCommunity();
@@ -115,6 +122,10 @@ function renderCommunity() {
   pcFill("pc-interval", s.live_interval);
   pcFill("pc-active", s.active_minutes);
   pcFill("pc-max", s.max_users);
+  $("pc-ov-enabled").checked = !!s.overlay.enabled;
+  $("pc-ov-sound").checked = !!s.overlay.sound;
+  for (const k of ["volume", "seconds", "scale"]) pcFill(`pc-ov-${k}`, s.overlay[k]);
+  setText("pc-ov-url", pcOverlayUrl());
 
   renderCommunityList(d);
   renderCommunitySide(d);
@@ -319,7 +330,7 @@ function renderCommunityLive(d) {
   const l = d.live, s = d.settings;
   let state, kind;
   if (!s.enabled) { state = "Die PSN-Community ist ausgeschaltet."; kind = "off"; }
-  else if (!s.live_platinum && !s.live_milestones) { state = "Live-Ansagen sind ausgeschaltet."; kind = "off"; }
+  else if (!s.live_platinum && !s.live_milestones && !s.overlay.enabled) { state = "Live-Ansagen sind ausgeschaltet."; kind = "off"; }
   else if (!l.bot_running) { state = "Wartet: Der Bot läuft gerade nicht."; kind = "wait"; }
   else if (!l.stream_live) { state = "Wartet: Du bist gerade nicht live."; kind = "wait"; }
   else {
@@ -368,6 +379,24 @@ $("pc-live-set").addEventListener("input", (ev) => {
   if (ev.target.type !== "number") return;
   pcDebounced(() => ({ live_interval: $("pc-interval").value, active_minutes: $("pc-active").value,
                        max_users: $("pc-max").value }), "msg-pc-live");
+});
+
+// „change“ statt „input“: Zahlen erst speichern, wenn sie fertig eingegeben sind.
+$("pc-ov-set").addEventListener("change", () => communitySave({ overlay: {
+  enabled: $("pc-ov-enabled").checked, sound: $("pc-ov-sound").checked,
+  volume: $("pc-ov-volume").value, seconds: $("pc-ov-seconds").value, scale: $("pc-ov-scale").value,
+} }, "msg-pc-ov"));
+$("pc-ov-copy").addEventListener("click", () => {
+  navigator.clipboard.writeText(pcOverlayUrl()).then(() => toast("Adresse kopiert.")).catch(() => {});
+});
+$("pc-ov-test").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  try {
+    await api("/api/community/test-overlay", "POST");
+    if ($("pc-ov-sound").checked) TallySounds.play("bling", Number($("pc-ov-volume").value));
+  } catch (e) { showMsg("msg-pc-ov", e.message, "err"); }
+  setTimeout(() => { btn.disabled = false; }, 800);
 });
 
 $("pc-search").addEventListener("input", () => { if (_pc) renderCommunityList(_pc); });

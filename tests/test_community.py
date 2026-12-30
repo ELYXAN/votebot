@@ -239,6 +239,38 @@ def test_live_platinum_and_milestones(com):
     assert com.said == []
 
 
+def _new_platinum(com):
+    com.bot_running = lambda: True
+    com.stream_live = lambda: True
+    ask(com, "!psn link maxpower")
+    com.seen(ev("42", "Zuschauer"))
+    com.said.clear()
+    com.psn.summaries["1001"]["earnedTrophies"]["platinum"] = 88
+    com.psn.titles["1001"].insert(0, title("NPWR3", "Astro Bot", 100, 1, "2026-12-13T20:00:00Z"))
+    run(com.live_round())
+
+
+def test_platinum_overlay_is_off_by_default(com):
+    _new_platinum(com)
+    assert com.said and com.plat_alerts.overlay()["events"] == []
+
+
+def test_platinum_overlay_works_without_chat_message(com):
+    com.update_settings({"live_platinum": False, "live_milestones": False, "overlay": {"enabled": True}})
+    _new_platinum(com)
+    assert com.said == [] and com._live_wanted()
+    (e,) = com.plat_alerts.overlay()["events"]
+    assert (e["user"], e["game"], e["number"], e["more"], e["test"]) == ("Zuschauer", "Astro Bot", 88, 0, False)
+
+
+def test_platinum_overlay_settings(com):
+    ov = com.update_settings({"overlay": {"volume": 500, "seconds": "x", "scale": 10, "sound": False}})["overlay"]
+    assert ov == {"enabled": False, "sound": False, "volume": 100, "seconds": 8, "scale": 50}
+    # Vorgaben bleiben unberührt, der Test geht auch bei ausgeschalteter Einblendung
+    assert PSNCommunity({}, FakePSN(), com.store).conf["overlay"]["volume"] == 70
+    assert com.plat_alerts.test()["test"] and len(com.plat_alerts.overlay()["events"]) == 1
+
+
 def test_live_only_active_viewers(com):
     com.bot_running = lambda: True
     com.stream_live = lambda: True
